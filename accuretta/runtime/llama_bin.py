@@ -49,6 +49,53 @@ def llama_knows_arch(arch: str, bin_path: str = "") -> bool | None:
     arch = str(arch or "").strip()
     if not _ARCH_NAME_RE.fullmatch(arch):
         return None
+    data = _llama_name_table(bin_path)
+    if data is None:
+        return None
+    return (b"\x00" + arch.encode("utf-8") + b"\x00") in data
+
+
+# Tokenizer models llama.cpp reads as BPE: only those look up a pre-tokenizer
+# by name (tokenizer.ggml.pre) and refuse one they don't know.
+_BPE_TOKENIZER_MODELS = frozenset({"gpt2", "hybriddna", "whitespace"})
+
+
+def llama_knows_pre_tokenizer(pre: str, bin_path: str = "") -> bool | None:
+    """Whether the configured llama.cpp build knows a BPE pre-tokenizer name
+    (the GGUF's tokenizer.ggml.pre). A build can know a model's architecture
+    and still not its tokenizer (seen 2026-12-04: b12669 had qwen4exp but not
+    the "qwen4" tokenizer, so Qwen4 failed with "unknown pre-tokenizer type").
+    The names are C strings in the library too, but the linker may store one
+    as the end of a longer string ("qwen2", "tekken"), so a name counts as
+    known when any string ends with it: that never flags a name the build
+    knows. None when that can't be told."""
+    pre = str(pre or "").strip()
+    if not _ARCH_NAME_RE.fullmatch(pre):
+        return None
+    data = _llama_name_table(bin_path)
+    if data is None:
+        return None
+    return (pre.encode("utf-8") + b"\x00") in data
+
+
+def llama_lacks(keys: dict, bin_path: str = "") -> str:
+    """What the configured llama.cpp build lacks to load a model with these
+    GGUF keys, for a "needs a newer llama.cpp" message: its architecture name,
+    or "<pre> tokenizer"; "" when nothing missing can be told."""
+    keys = keys or {}
+    arch = str(keys.get("general.architecture") or "")
+    if arch and llama_knows_arch(arch, bin_path) is False:
+        return arch
+    pre = str(keys.get("tokenizer.ggml.pre") or "")
+    if (str(keys.get("tokenizer.ggml.model") or "") in _BPE_TOKENIZER_MODELS and pre
+            and llama_knows_pre_tokenizer(pre, bin_path) is False):
+        return f"{pre} tokenizer"
+    return ""
+
+
+def _llama_name_table(bin_path: str = "") -> bytes | None:
+    """The bytes of the library holding llama.cpp's name tables (cached per
+    file version), or None when no such file is found."""
     server = bin_path or find_llama_bin() or ""
     if not server:
         return None
@@ -75,7 +122,7 @@ def llama_knows_arch(arch: str, bin_path: str = "") -> bool | None:
         # "llama" is in every build's table; without it this file isn't the one.
         if b"\x00llama\x00" not in data:
             continue
-        return (b"\x00" + arch.encode("utf-8") + b"\x00") in data
+        return data
     return None
 
 

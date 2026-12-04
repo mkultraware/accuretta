@@ -67,14 +67,18 @@ def _layer_passes(profile: dict) -> list[int]:
 
 
 def _speculative_choice(settings: dict, has_mtp: bool, is_moe: bool, nextn: int,
-                        pair: dict, draft_kind: str) -> tuple[str, str]:
+                        pair: dict, draft_kind: str, experts_in_ram: bool = False) -> tuple[str, str]:
     """Pick the speculative-decoding strategy and its auto-tune note.
 
     A MANUAL choice always wins — auto-tuning and the setup advisor must never
     replace what the user explicitly selected. Otherwise a metadata-validated
     DFlash/DSpark pair on disk beats MTP: measured ~+50% decode (112 vs 75
     tok/s) on the reference Qwen3.8-27B + DFlash2 pair at equal context.
-    Falls back to MTP heads → n-gram (dense) → off (MoE)."""
+    Falls back to MTP heads → n-gram (dense) → off (MoE). An MoE whose expert
+    layers run from system RAM gets no MTP: checking a draft reads every
+    drafted token's experts from RAM. Measured 2026-12-04 on a 4090 with
+    Qwen4-35B-A3B Q6_K, 24-28 of 41 expert layers in RAM: 14 tok/s with MTP
+    (3 drafts, 27% accepted), 46-53 tok/s without."""
     manual = str((settings or {}).get("spec_strategy_source") or "").strip().lower() == "manual"
     saved = str((settings or {}).get("spec_strategy") or "").strip().lower()
     if manual and saved in {"off", "ngram-mod", "draft-mtp", "dflash", "dspark"}:
@@ -88,6 +92,9 @@ def _speculative_choice(settings: dict, has_mtp: bool, is_moe: bool, nextn: int,
         name = os.path.basename(str(pair.get("path") or "")) or "draft"
         return kind, (f"speculative decoding: {kind} (validated draft {name}; "
                       "measured faster than draft-mtp on this setup).")
+    if has_mtp and is_moe and experts_in_ram:
+        return "off", ("speculative decoding: OFF (MTP heads are there, but with expert layers in "
+                       "system RAM, checking drafts reads extra experts from RAM and is slower).")
     if has_mtp:
         if nextn:
             return "draft-mtp", (

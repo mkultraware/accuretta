@@ -29,6 +29,7 @@ from accuretta.runtime.model_config import _models_config
 from accuretta.runtime.model_config import _proven_cfg
 from accuretta.runtime.model_config import _save_model_config
 from accuretta.runtime.model_inspect import inspect_model
+from accuretta.runtime.model_presets import _model_no_think_preset
 from accuretta.runtime.model_presets import _model_preset_entry
 from accuretta.runtime.settings_update import _SAMPLING_KEYS
 from accuretta.runtime.settings_update import _SETTINGS_LOCK
@@ -56,9 +57,13 @@ def _mark_model_reasoning_observed(model: str) -> None:
             pass
 
 
-def llama_too_old_message(arch: str) -> str:
-    return (f"This model needs a newer llama.cpp: your build doesn't support its "
-            f"architecture ({arch}). Update llama.cpp, then load it again.")
+def llama_too_old_message(lacks: str) -> str:
+    """`lacks`: what llama_lacks found missing (an architecture name, or
+    "<name> tokenizer")."""
+    what = (f"its tokenizer ({lacks[:-len(' tokenizer')]})" if lacks.endswith(" tokenizer")
+            else f"its architecture ({lacks})")
+    return (f"This model needs a newer llama.cpp: your build doesn't support {what}. "
+            f"Update llama.cpp, then load it again.")
 
 
 def draft_match_payload(match: dict) -> dict:
@@ -91,6 +96,21 @@ def _model_no_tools_sampling(model_path: str = "") -> dict:
     if isinstance(saved, dict):
         no_tools = {k: v for k, v in no_tools.items() if k not in saved}
     return no_tools
+
+
+def _model_no_think_sampling(model_path: str = "") -> dict:
+    """Vendor sampling for rounds that don't think, minus any key the user
+    has set for this model themselves (their edit wins)."""
+    if not model_path:
+        try:
+            model_path = str(get_settings().get("model_path") or "")
+        except Exception:
+            return {}
+    no_think = _model_no_think_preset(model_path)
+    saved = (_models_config().get(model_path) or {}).get("sampling")
+    if isinstance(saved, dict):
+        no_think = {k: v for k, v in no_think.items() if k not in saved}
+    return no_think
 
 
 def _apply_model_sampling(model_path: str) -> str:

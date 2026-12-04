@@ -31,8 +31,10 @@ def _fake_build(folder: Path, archs, lib_name="llama.dll") -> str:
     return str(server)
 
 
-def _gguf(path: Path, arch: str) -> str:
+def _gguf(path: Path, arch: str, pre: str = "", tok_model: str = "gpt2") -> str:
     kvs = [("general.architecture", arch), ("general.name", "toy")]
+    if pre:
+        kvs += [("tokenizer.ggml.model", tok_model), ("tokenizer.ggml.pre", pre)]
     out = bytearray(b"GGUF") + struct.pack("<IQQ", 3, 0, len(kvs))
     for key, val in kvs:
         out += struct.pack("<Q", len(key)) + key.encode() + struct.pack("<I", 8)
@@ -68,6 +70,24 @@ class ArchTableTests(unittest.TestCase):
         self.assertIsNone(bridge.llama_knows_arch("qwen35", str(self.dir / "nope" / "llama-server.exe")))
         self.assertIsNone(bridge.llama_knows_arch("", server))
         self.assertIsNone(bridge.llama_knows_arch("bad name!", server))
+
+    def test_tokenizer_names(self):
+        # Seen 2026-12-04: b12669 knew qwen4exp but not the "qwen4" tokenizer.
+        # A linker can store a name as the end of a longer string ("qwen2"
+        # inside "deepseek-r1-qwen2"), so that still counts as known.
+        server = _fake_build(self.dir, ["llama", "qwen4exp", "qwen35", "deepseek-r1-qwen2"])
+        self.assertTrue(bridge.llama_knows_pre_tokenizer("qwen35", server))
+        self.assertTrue(bridge.llama_knows_pre_tokenizer("qwen2", server))
+        self.assertFalse(bridge.llama_knows_pre_tokenizer("qwen4", server))
+        keys = {"general.architecture": "qwen4exp", "tokenizer.ggml.model": "gpt2",
+                "tokenizer.ggml.pre": "qwen4"}
+        self.assertEqual(bridge.llama_lacks(keys, server), "qwen4 tokenizer")
+        self.assertEqual(bridge.llama_lacks({**keys, "general.architecture": "qwen5"}, server), "qwen5")
+        # Only BPE tokenizers look their pre-tokenizer up; others never fail on it.
+        self.assertEqual(bridge.llama_lacks({**keys, "tokenizer.ggml.model": "llama"}, server), "")
+        self.assertEqual(bridge.llama_lacks({**keys, "tokenizer.ggml.pre": ""}, server), "")
+        self.assertIn("its tokenizer (qwen4)", bridge.llama_too_old_message("qwen4 tokenizer"))
+        self.assertIn("its architecture (qwen5)", bridge.llama_too_old_message("qwen5"))
 
     def test_a_new_build_is_reread(self):
         server = _fake_build(self.dir, ["llama"])
@@ -158,6 +178,37 @@ class TooOldEndpointTests(unittest.TestCase):
         self.assertIn("inkling2_loop", res["error"])
         self.assertEqual(self.calls, [])                       # no tune, no stop, no spawn
         self.assertEqual(bridge.load_json(bridge.SETTINGS_FILE, {}), before)
+
+    def test_a_tokenizer_the_build_lacks_is_caught_before_loading(self):
+        models = Path(self.old_model).parent
+        q4 = _gguf(models / "Qwen4-Toy-Q4_K_M.gguf", "qwen35", pre="qwen4")
+        listed = {m["name"]: m for m in json.loads(self._request("GET", "/api/models")[1])["models"]}
+        self.assertFalse(listed["Qwen4-Toy-Q4_K_M.gguf"]["llama_supported"])
+        self.assertEqual(listed["Qwen4-Toy-Q4_K_M.gguf"]["llama_lacks"], "qwen4 tokenizer")
+        self.assertTrue(listed["Qwen-Toy-Q4_K_M.gguf"]["llama_supported"])
+        status, raw = self._request("POST", "/api/models/load", {"path": q4})
+        self.assertEqual(status, 409)
+        self.assertIn("its tokenizer (qwen4)", json.loads(raw)["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_a_split_model_with_a_missing_part_is_refused(self):
+        models = Path(self.old_model).parent
+        first = _gguf(models / "Split-Q4_K_M-00001-of-00002.gguf", "qwen35")
+        status, raw = self._request("POST", "/api/models/load", {"path": first})
+        res = json.loads(raw)
+        self.assertEqual((status, res["parts_missing"]), (409, 1))
+        self.assertIn("Split-Q4_K_M-00002-of-00002.gguf", res["error"])
+        second = _gguf(models / "Split-Q4_K_M-00002-of-00002.gguf", "qwen35")
+        status, raw = self._request("POST", "/api/models/load", {"path": second})
+        self.assertEqual(status, 409)
+        self.assertIn("pick Split-Q4_K_M-00001-of-00002.gguf", json.loads(raw)["error"])
+        self.assertEqual(self.calls, [])
+        listed = {m["name"]: m for m in json.loads(self._request("GET", "/api/models")[1])["models"]}
+        self.assertNotIn("Split-Q4_K_M-00002-of-00002.gguf", listed)
+        self.assertTrue(listed["Split-Q4_K_M-00001-of-00002.gguf"]["llama_supported"])
+        Path(second).unlink()
+        listed = {m["name"]: m for m in json.loads(self._request("GET", "/api/models")[1])["models"]}
+        self.assertFalse(listed["Split-Q4_K_M-00001-of-00002.gguf"]["llama_supported"])
 
     def test_supported_models_still_go_through(self):
         self._request("POST", "/api/models/load", {"path": self.old_model})

@@ -191,6 +191,18 @@ def _kv_total_bytes(profile: dict, kv_dtype: str, ctx_tokens: int, v_dtype: str 
         return 0
     v_dim = profile.get("value_length", 0) or head_dim
     per_layer_per_tok = n_kv * (head_dim * db_k + v_dim * db_v)
+    # Sparse-attention indexer (Qwen4, GLM-5-style DSA): its own cache, one key
+    # head of indexer.key_length per token on every attention layer, at the K
+    # type; a pooling indexer (compress ratio > 1) stores the pooled key beside
+    # it in the same row.
+    _keys = profile.get("keys") or {}
+    _arch = profile.get("architecture") or ""
+    _idx_k = _keys.get(f"{_arch}.attention.indexer.key_length")
+    if isinstance(_idx_k, (int, float)) and _idx_k > 0:
+        _ratios = _keys.get(f"{_arch}.attention.compress_ratios")
+        _pooled = isinstance(_ratios, list) and any(
+            isinstance(r, (int, float)) and r > 1 for r in _ratios)
+        per_layer_per_tok += int(_idx_k) * (2 if _pooled else 1) * db_k
 
     if hy["hybrid"] and hy["interval"]:
         # Full attention applies only to every Nth layer — KV cache lives on

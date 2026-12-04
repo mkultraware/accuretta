@@ -40,7 +40,7 @@
     "num_ctx", "num_gpu", "num_batch", "num_thread", "kv_cache_type", "kv_cache_type_v", "model_path", "vision_model",
     "n_cpu_moe", "n_ubatch", "n_parallel", "flash_attn",
     "spec_strategy", "spec_draft_model", "spec_draft_mode", "no_warmup", "enable_metrics", "llama_extra_args",
-    "spec_draft_n_max", "moe_cache_mib",
+    "spec_draft_n_max", "moe_cache_mib", "ple_mode",
     // mmproj_path changes how the server is launched (--mmproj <path>) so it
     // also requires a relaunch to take effect.
     "mmproj_mode", "mmproj_auto", "mmproj_path", "mmproj_device",

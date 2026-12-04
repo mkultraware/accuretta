@@ -171,7 +171,8 @@ window.Acc.sections["draft-picker"] = ({
         for (const m of list) {
           const o = document.createElement("option");
           o.value = m.path; o.textContent = m.name + (m.size_gb ? `  (${m.size_gb} GB)` : "")
-            + (m.needs_maya ? "  · needs the Maya engine"
+            + (m.parts_missing ? "  · a part of it is missing"
+              : m.needs_maya ? "  · needs the Maya engine"
               : m.llama_supported === false ? "  · needs a newer llama.cpp" : "");
           if (m.path === loaded || m.loaded) o.selected = true;
           modelSel.appendChild(o);
@@ -345,7 +346,7 @@ window.Acc.sections["draft-picker"] = ({
   // Drawer controls that feed load-time keys, and every payload key each one
   // owns. Save only sends (and only reloads for) the ones touched since the
   // drawer opened. Comparing the whole form against state.settings would reload
-  // on every save: keys the form never sends (spec_draft_n_max, moe_cache_mib)
+  // on every save: keys the form never sends (spec_draft_n_max, moe_cache_mib, ple_mode)
   // always look changed, and a background auto-tune that moved num_ctx makes the
   // stale form value look like an edit.
   const LOAD_CONTROL_KEYS = Object.freeze({

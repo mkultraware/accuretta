@@ -42,7 +42,8 @@ from accuretta.runtime.maya_sizing import _maya_vision_on_gpu
 from accuretta.runtime.maya_sizing import _maya_weights_gib
 from accuretta.runtime.maya_sizing import maya_fit
 from accuretta.runtime.model_advisor import MODEL_RUNTIME_FILE
-from accuretta.runtime.model_advisor import _FIT_CTX_CAP
+from accuretta.runtime.gguf_split import ple_rows_per_token as _ple_rows_per_token
+from accuretta.runtime.storage_probe import storage_read_iops
 from accuretta.runtime.model_advisor import _fit_ceiling_for
 from accuretta.runtime.model_advisor import _model_profile_key
 from accuretta.runtime.model_config import _models_config
@@ -320,11 +321,28 @@ def _effective_gpu_bw(gpus: list[dict]) -> float:
 
 
 def _decode_tok_s(gpu_bytes: float, cpu_bytes: float, *, gpu_bw_gbps: float, ram_bw_gbps: float,
-                  spec_gain: float = 1.0, calib: float = 1.0) -> float:
+                  spec_gain: float = 1.0, calib: float = 1.0, disk_s: float = 0.0) -> float:
+    """`disk_s`: seconds each token waits on disk reads (a per-layer table
+    read from disk on demand, see _ple_rows_per_token); every token pays it,
+    drafted or not."""
     t = gpu_bytes / (max(gpu_bw_gbps, 1.0) * 1e9 * _DECODE_BW_EFFICIENCY)
     if cpu_bytes > 0:
         t += cpu_bytes / (max(ram_bw_gbps, 1.0) * 1e9 * _CPU_DECODE_EFFICIENCY)
-    return (spec_gain * calib / t) if t > 0 else float("inf")
+    if t <= 0:
+        return float("inf")
+    return 1.0 / (t / (spec_gain * calib) + max(disk_s, 0.0))
+
+
+# A table read from disk is worth it while those reads cost at most this share
+# of a token at the user's speed floor (an NVMe drive: ~1%; a spinning disk:
+# several times the token itself).
+_PLE_DISK_SHARE_MAX = 0.10
+
+
+# Context ceiling for models trained for 256k or less: many run fine past their
+# trained length (RoPE/YaRN), so that is not enforced. A model trained for more
+# (Qwen4: 1,048,576) gets its own trained length as the ceiling.
+_CTX_CEILING_DEFAULT = 262144
 
 
 def _decode_observations(model_path: str) -> list[tuple[dict, dict]]:
@@ -744,11 +762,18 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             )
 
     size_mb = size_gb * 1024
-    # Tier ladder. The GGUF-reported trained context is deliberately not
-    # enforced: many GGUFs report a conservative value the model handles fine past
-    # (RoPE/YaRN), so it is shown in notes only.
+    # Tier ladder. Up to 256k the GGUF-reported trained context is deliberately
+    # not enforced: many GGUFs report a conservative value the model handles fine
+    # past (RoPE/YaRN), so it is shown in notes only. A model trained for longer
+    # gets tiers up to its trained length: when memory and the speed floor allow
+    # it, that context is the user's to have.
     trained_max = int(profile.get("context_length", 0) or 0)
-    ctx_tiers = (262144, 131072, 98304, 65536, 49152, 32768, 24576, 16384, 12288, 8192, 4096)
+    ctx_cap = (trained_max // 1024 * 1024 if trained_max > _CTX_CEILING_DEFAULT
+               else _CTX_CEILING_DEFAULT)
+    ctx_tiers = tuple(sorted({ctx_cap, *(t for t in (4194304, 3145728, 2097152, 1572864, 1048576,
+                                                       786432, 524288, 393216) if t < ctx_cap),
+                              262144, 131072, 98304, 65536, 49152, 32768, 24576, 16384,
+                              12288, 8192, 4096}, reverse=True))
 
     # -- Compute buffer + runtime overhead reserve --
     # Three deterministic parts:
@@ -921,24 +946,92 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                 f"CPU offload capped at {ram_cap_mb/1024:.1f} GB (OS reserve kept)."
             )
 
+    # -- Per-layer embedding table: RAM or disk --
+    # llama.cpp keeps these tables (Qwen4's 11.5 GB n-gram "engram", Gemma's
+    # per-layer inputs) off the GPU, so they never cost VRAM (size_gb leaves
+    # them out). A hashed n-gram table can also stay on disk: llama.cpp's lazy
+    # read fetches the few rows each token needs from the file. That leaves
+    # its RAM to expert layers, which leaves VRAM to context, for one small
+    # disk read per row; measured per drive, it is ~1% of a token on an NVMe
+    # drive. Placement never touches the weights or their precision.
+    #   * a table that must sit in RAM (Gemma's; or a drive too slow for row
+    #     reads) is charged to RAM before any expert layer is;
+    #   * otherwise it stays on disk while experts need the RAM, and moves into
+    #     RAM at the end if RAM is plentiful even with every offloaded layer
+    #     (no disk reads at all, and the first read of a long prompt is faster).
+    ple_mb = float(profile.get("ple_gb") or 0) * 1024
+    ple_rows = _ple_rows_per_token(profile)
+    ple_mode = ""             # "lazy" | "resident" | "" (no table, or nothing to choose)
+    ple_disk_s = 0.0          # seconds per token the row reads cost while on disk
+    ple_iops = 0.0
+    ple_settled = True        # False: on disk for now, may move into RAM at the end
+    if ple_mb > 0:
+        can_lazy = ple_rows > 0 and bool(_tune_caps.get("lazy_mode"))
+        if can_lazy:
+            try:
+                ple_iops = storage_read_iops(profile.get("ple_file") or model_path)
+            except Exception:
+                ple_iops = 0.0
+            if ple_iops > 0:
+                ple_disk_s = ple_rows / ple_iops
+        slow_disk = ple_disk_s * min_tok_s > _PLE_DISK_SHARE_MAX
+        # RAM the weights need at the least, beside the GPU (smallest context):
+        # a table charged to RAM must leave that, or the model can't load at all.
+        _need_cpu_mb = max(size_mb + compute_buf_mb + embed_mb + _kvx(out["kv_cache_type"], 4096)
+                           - budget_mb, 0.0)
+        if can_lazy and not slow_disk:
+            ple_mode, ple_settled = "lazy", False
+            notes.append(
+                f"per-layer table: {ple_mb / 1024:.1f} GB, {ple_rows} rows per token — expert layers get "
+                f"first claim on RAM, and the table is read from disk as needed if RAM runs short "
+                + (f"({ple_iops:,.0f} random reads/s measured on its drive, "
+                   f"~{ple_disk_s * 1000:.2f} ms per token)." if ple_iops else
+                   "(drive speed not measurable here; assumed fast)."))
+        elif can_lazy and ram_cap_mb is not None and ram_cap_mb < ple_mb + _need_cpu_mb:
+            ple_mode = "lazy"
+            notes.append(
+                f"per-layer table: {ple_mb / 1024:.1f} GB doesn't fit in free RAM beside the weights "
+                f"that need it, so it is read from its drive, which answers only {ple_iops:,.0f} random "
+                f"reads/s (~{ple_disk_s * 1000:.0f} ms per token). On an SSD this model would run much "
+                f"faster.")
+        else:
+            ple_mode = "resident" if can_lazy else ""
+            ple_disk_s = 0.0
+            if ram_cap_mb is not None:
+                ram_cap_mb = max(ram_cap_mb - ple_mb, 0.0)
+            notes.append(
+                f"per-layer table: {ple_mb / 1024:.1f} GB kept in system RAM "
+                + (f"(its drive answers only {ple_iops:,.0f} random reads/s, too slow to read it "
+                   f"per token)" if can_lazy else
+                   "(this llama.cpp can't be told to read it from disk, so it is counted in RAM)"
+                   if ple_rows else "(llama.cpp keeps this kind in RAM)")
+                + f"; RAM left for expert layers: "
+                + (f"{ram_cap_mb / 1024:.1f} GB." if ram_cap_mb is not None else "unknown."))
+
     # -- decode speed prediction (see _decode_tok_s) --
     tune_gpus = _tune_gpus(vram)
     gpu_bw_gbps = _effective_gpu_bw(tune_gpus)
     spec_for_speed, _ = _speculative_choice(_s_tune, has_mtp, is_moe, nextn, _auto_pair, _draft_kind)
+    # The pick changes once expert layers move to RAM (see _speculative_choice).
+    spec_for_speed_ram, _ = _speculative_choice(_s_tune, has_mtp, is_moe, nextn, _auto_pair, _draft_kind,
+                                                experts_in_ram=True)
 
     def _predict(fill: int, *, n_off: int = 0, num_gpu: int = 99, kv_k: str = "", kv_v: str = "",
-                 spec: str = "", draft_n: int = 3, calib_factor: float = 1.0) -> float:
+                 spec: str = "", draft_n: int = 3, calib_factor: float = 1.0,
+                 disk_s: float | None = None) -> float:
         kv_k = kv_k or out.get("kv_cache_type") or "q8_0"
         gpu_b, cpu_b = _decode_bytes_per_token(
             profile, size_mb, kv_dtype=kv_k, v_dtype=kv_v, fill=fill, n_cpu_moe=n_off,
             num_gpu=num_gpu, dense_share=dense_share, active_expert_bytes=active_expert_bytes)
-        gain = _SPEC_GAIN_DEFAULT.get(spec or spec_for_speed, 1.0)
-        if (spec or spec_for_speed) == "draft-mtp":
+        spec = spec or (spec_for_speed_ram if n_off > 0 else spec_for_speed)
+        gain = _SPEC_GAIN_DEFAULT.get(spec, 1.0)
+        if spec == "draft-mtp":
             gain *= _MTP_LEN_FACTOR.get(min(max(int(draft_n or 3), 1), 6), 1.0)
         if is_moe:
             gain = min(gain, _SPEC_GAIN_MOE)
         return _decode_tok_s(gpu_b, cpu_b, gpu_bw_gbps=gpu_bw_gbps, ram_bw_gbps=ram_bw_gbps,
-                             spec_gain=gain, calib=calib_factor)
+                             spec_gain=gain, calib=calib_factor,
+                             disk_s=ple_disk_s if disk_s is None else disk_s)
 
     def _predict_settings(cfg: dict, fill: int) -> float:
         """Uncalibrated prediction for a recorded config (calibration input). Turns
@@ -949,7 +1042,8 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                         num_gpu=int(cfg.get("num_gpu") or 99),
                         kv_k=str(cfg.get("kv_cache_type") or "q8_0"),
                         kv_v=str(cfg.get("kv_cache_type_v") or ""),
-                        spec=str(cfg.get("spec_strategy") or "off"), draft_n=_dn)
+                        spec=str(cfg.get("spec_strategy") or "off"), draft_n=_dn,
+                        disk_s=0.0 if cfg.get("ple_mode") == "resident" else None)
 
     calib, calib_n = _decode_calibration(model_path, _predict_settings)
     typical_fill, fill_src = _typical_fill_tokens(model_path)
@@ -1346,7 +1440,8 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     # One decision table (see _speculative_choice): manual wins, then a
     # validated DFlash/DSpark pair, then MTP, then n-gram/off.
     out["spec_strategy"], _spec_note = _speculative_choice(
-        _s_tune, has_mtp, is_moe, nextn, _auto_pair, _draft_kind)
+        _s_tune, has_mtp, is_moe, nextn, _auto_pair, _draft_kind,
+        experts_in_ram=is_moe and out["n_cpu_moe"] > 0)
     notes.append(_spec_note)
 
     # -- batch / ubatch / threads --
@@ -1482,7 +1577,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                 """Context llama.cpp's estimate says fits, extrapolated from c0."""
                 n = _need(ma, c0)
                 g = min(((avail[d] - n[d]) / sl[d] for d in devs if sl.get(d, 0) > 0), default=0.0)
-                return min(max(int((c0 + g) // 1024 * 1024), _ctx_floor_exact), _FIT_CTX_CAP)
+                return min(max(int((c0 + g) // 1024 * 1024), _ctx_floor_exact), ctx_cap)
 
             m1 = _fit(alt)
             slopes = _slopes(m0, m1) if m1 else {}
@@ -1521,7 +1616,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             room = {d: avail[d] - n0[d] for d in devs}
             grow = min((room[d] / slopes[d] for d in devs if slopes.get(d, 0) > 0), default=0.0)
             target = int((c0 + grow) // 1024 * 1024)
-            target = min(max(target, _ctx_floor_exact), _FIT_CTX_CAP)
+            target = min(max(target, _ctx_floor_exact), ctx_cap)
             if honored_proven:
                 target = max(target, c0)          # a booted combo is trusted, never shrunk
             # Verify the extrapolation and back off if it overshoots.
@@ -1592,7 +1687,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             # Context is at the ceiling and memory is left: on MoE, pull expert
             # layers back from system RAM — every reply gets faster.
             if (is_moe and dense_share and n_layer and out["n_cpu_moe"] > 0
-                    and out["num_ctx"] >= _FIT_CTX_CAP):
+                    and out["num_ctx"] >= ctx_cap):
                 per_layer = size_mb * (1 - dense_share) / n_layer
                 shed_from_moe = out["n_cpu_moe"]
 
@@ -1613,13 +1708,13 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                     _mf = _fit(out["num_ctx"])
                     if _mf:
                         exact_mem = (sum(_need(_mf, out["num_ctx"]).values()), total_avail)
-                    notes.append(f"context is at the {_FIT_CTX_CAP:,} ceiling, so spare VRAM pulled expert "
+                    notes.append(f"context is at the {ctx_cap:,} ceiling, so spare VRAM pulled expert "
                                  f"layers back from RAM: n_cpu_moe {shed_from_moe} → {out['n_cpu_moe']}.")
             # Context is maxed and memory is left: spend it on prompt speed.
             # ubatch 2048 roughly doubles prefill on big cards but its compute
             # buffer costs ~2 GB, so it only wins when context can't grow.
             cpu_off = out["n_cpu_moe"] > 0 or (not is_moe and out["num_gpu"] < 99)
-            if out["num_ctx"] >= _FIT_CTX_CAP and not cpu_off and _ub < 2048:
+            if out["num_ctx"] >= ctx_cap and not cpu_off and _ub < 2048:
                 mu = _fit(out["num_ctx"], ub=2048, b=2048)
                 if mu and all(v <= avail[d] for d, v in _need(mu, out["num_ctx"]).items()):
                     out["num_batch"], out["n_ubatch"] = 2048, 2048
@@ -1629,6 +1724,29 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             notes.append("exact fit: llama-fit-params unavailable — using the analytic estimate.")
 
     out["moe_cache_mib"] = int(cache_mb)
+
+    # -- Per-layer table, settled --
+    # On disk so far, so expert layers had first claim on RAM. With the final
+    # offload known: if the same RAM cap holds the table beside them, keep it
+    # in RAM instead (no disk reads per token, and the first read of a long
+    # prompt isn't slowed by them). Mapped from the file, it stays pageable.
+    if ple_mode == "lazy" and not ple_settled and ram_cap_mb is not None:
+        if is_moe and dense_share and n_layer:
+            _cpu_mb = out["n_cpu_moe"] * size_mb * (1 - dense_share) / n_layer
+        elif not is_moe and n_layer and 0 < out["num_gpu"] < n_layer:
+            _cpu_mb = (n_layer - out["num_gpu"]) * size_mb / n_layer
+        else:
+            _cpu_mb = 0.0
+        if _cpu_mb + ple_mb <= ram_cap_mb:
+            ple_mode, ple_disk_s = "resident", 0.0
+            notes.append(f"per-layer table: RAM holds it too ({_cpu_mb / 1024:.1f} GB of expert layers "
+                         f"+ {ple_mb / 1024:.1f} GB table within the {ram_cap_mb / 1024:.1f} GB cap), so "
+                         f"it is kept in RAM — no disk reads per token.")
+        elif ple_iops:
+            notes.append(f"per-layer table: stays on disk; the first read of a long prompt waits on "
+                         f"~{ple_rows * typical_fill / ple_iops:.0f} s of row reads at your usual chat "
+                         f"size (~{typical_fill:,} tokens), less once the drive's hot rows are cached.")
+    out["ple_mode"] = ple_mode
 
     # -- Measured ceiling (dense) --
     # A context the load-time speed check measured slow on this machine (part
@@ -1675,6 +1793,14 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         summary.append(f"{out['n_cpu_moe']} of {n_layer} expert layers run from system RAM")
     elif not is_moe and n_layer and out["num_gpu"] < 99 and out["num_gpu"] < n_layer:
         summary.append(f"{n_layer - out['num_gpu']} of {n_layer} layers run from system RAM (slow)")
+    if ple_mb > 0:
+        if ple_mode == "lazy" and ple_disk_s * min_tok_s > _PLE_DISK_SHARE_MAX:
+            summary.append(f"Its {ple_mb / 1024:.1f} GB lookup table doesn't fit in RAM, and reading it "
+                           f"from this slow drive limits the speed (an SSD would fix that)")
+        else:
+            summary.append(f"Its {ple_mb / 1024:.1f} GB lookup table "
+                           + ("is read from disk as needed, leaving RAM for the model"
+                              if ple_mode == "lazy" else "is kept in system RAM"))
     if out["spec_strategy"] == "draft-mtp":
         summary.append(f"MTP drafting {out.get('spec_draft_n_max') or 3} tokens ahead")
     summary.append(f"Memory checked with llama.cpp's own estimate ({exact_mem[0] / 1024:.1f} of "

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from accuretta.runtime.gguf import read_gguf_metadata
+from accuretta.runtime.gguf_split import model_storage_layout
 from pathlib import Path
 
 
@@ -62,6 +63,13 @@ def inspect_model(model_path: str) -> dict:
         "has_mtp": False,                 # GGUF carries built-in MTP heads (nextn_predict_layers > 0)
         "nextn_predict_layers": 0,
         "keys": {},                       # raw GGUF metadata KV scalars (empty on filename fallback)
+        # Where the bytes live. size_gb is what can go on the GPU: every part of
+        # a split model, minus its per-layer embedding table (ple_gb), which
+        # llama.cpp keeps in system memory or reads from disk (see auto_tune).
+        "file_gb": 0.0,                   # every part on disk together
+        "ple_gb": 0.0,                    # per_layer_token_embd (Qwen4's n-gram "engram")
+        "ple_file": "",                   # the file holding it
+        "parts_missing": [],              # parts of a split model not on disk
     }
     if not model_path:
         return out
@@ -69,6 +77,7 @@ def inspect_model(model_path: str) -> dict:
         p = Path(model_path)
         out["name"] = p.name
         out["size_gb"] = round(p.stat().st_size / (1024 ** 3), 2)
+        out["file_gb"] = out["size_gb"]
     except Exception:
         return out
     name_lc = out["name"].lower()
@@ -78,6 +87,17 @@ def inspect_model(model_path: str) -> dict:
 
     # Try GGUF header first — authoritative when present.
     gg = read_gguf_metadata(model_path)
+    try:
+        layout = model_storage_layout(model_path, gg.get("keys") or {})
+    except Exception:
+        layout = {}
+    if layout.get("file_bytes"):
+        gib = 1024 ** 3
+        out["file_gb"] = round(layout["file_bytes"] / gib, 2)
+        out["ple_gb"] = round(layout["ple_bytes"] / gib, 2)
+        out["ple_file"] = layout.get("ple_file") or ""
+        out["size_gb"] = round((layout["file_bytes"] - layout["ple_bytes"]) / gib, 2)
+    out["parts_missing"] = list(layout.get("missing") or [])
     if gg.get("ok"):
         out["metadata_source"] = "gguf"
         out["architecture"] = gg["architecture"]

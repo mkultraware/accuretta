@@ -239,5 +239,20 @@ class LlamaErrorTextTests(unittest.TestCase):
         self.assertEqual(bridge._llama_error_text('{"other": 1}'), '{"other": 1}')
 
 
+class ReplyEndScrollTests(unittest.TestCase):
+    """A finished reply's row must keep its remembered height. With
+    contain-intrinsic-size: none while streaming, the row fell back to the 220px
+    placeholder for one frame when it ended, which shrank the chat and bounced
+    the scroll (2026-12-04, measured 82px up on a short reply, more on long ones)."""
+
+    def test_streaming_row_keeps_its_remembered_height(self):
+        row = APP_CSS[APP_CSS.index(".bubble-row {"):]
+        self.assertIn("contain-intrinsic-size: auto 220px;", row[:row.index("}")])
+        streaming = APP_CSS[APP_CSS.index(".bubble-row:has(.bubble-meta.streaming) {"):]
+        streaming = streaming[:streaming.index("}")]
+        self.assertIn("content-visibility: visible;", streaming)
+        self.assertNotIn("contain-intrinsic-size", streaming)
+
+
 if __name__ == "__main__":
     unittest.main()

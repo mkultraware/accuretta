@@ -44,7 +44,37 @@ _MODEL_SAMPLING_PRESETS: tuple[tuple[re.Pattern, dict, frozenset, dict], ...] = 
       "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0},
      frozenset({"vendor_agentic_sampling"}),
      {}),
+    # Qwen4 model card (2026-12): thinking mode temp 1.0, top_p 0.95, top_k 20,
+    # min_p 0, no penalties; the card gives no separate agentic set, so tool
+    # turns keep it too. Its template keeps earlier reasoning by default
+    # (preserve_thinking), so earlier reasoning goes back verbatim, which also
+    # keeps the cached prompt intact between turns. Non-thinking rounds get
+    # the card's other set (_NO_THINK_SAMPLING_PRESETS). "Qwen4" only, not a
+    # later Qwen4.5, whose card may differ.
+    (re.compile(r"qwen[-_ ]?4(?![\d.])", re.I),
+     {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
+      "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0},
+     frozenset({"vendor_agentic_sampling", "native_prior_thinking"}),
+     {}),
 )
+
+
+# Sampling for rounds that don't think (thinking switched off, or a round
+# forced to answer directly), for vendors that publish a separate set.
+_NO_THINK_SAMPLING_PRESETS: tuple[tuple[re.Pattern, dict], ...] = (
+    # Qwen4 model card, non-thinking mode.
+    (re.compile(r"qwen[-_ ]?4(?![\d.])", re.I),
+     {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0,
+      "repeat_penalty": 1.0, "presence_penalty": 1.5}),
+)
+
+
+def _model_no_think_preset(model_path: str) -> dict:
+    name = Path(str(model_path or "")).name
+    for pattern, sampling in _NO_THINK_SAMPLING_PRESETS:
+        if name and pattern.search(name):
+            return dict(sampling)
+    return {}
 
 
 def _model_preset_entry(model_path: str) -> tuple[dict, frozenset, dict]:

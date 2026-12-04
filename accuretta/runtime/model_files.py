@@ -15,6 +15,9 @@ from accuretta.core.safe_fs import safe_rglob_files
 from accuretta.core.settings import _normalized_mmproj_mode
 from accuretta.core.settings import get_settings
 from accuretta.runtime.gguf import read_gguf_metadata
+from accuretta.runtime.gguf_split import gguf_split_parts
+from accuretta.runtime.gguf_split import gguf_split_size
+from accuretta.runtime.gguf_split import is_secondary_split
 from pathlib import Path
 
 
@@ -372,18 +375,32 @@ def scan_gguf_dir(root: str, include_drafts: bool = False) -> list[dict]:
             continue
         if not include_drafts and _is_draft_name(p.name):
             continue
-        try:
-            st = p.stat()
-            out.append({
-                "name": p.name,
-                "path": str(p.resolve()),
-                "size": st.st_size,
-                "modified_at": int(st.st_mtime),
-            })
-        except Exception:
-            continue
+        entry = _model_file_entry(p)
+        if entry:
+            out.append(entry)
     out.sort(key=lambda m: m["name"].lower())
     return out
+
+
+def _model_file_entry(p: Path) -> dict | None:
+    """One selectable model for the lists, or None. A model split over several
+    files (name-00001-of-00002.gguf) is listed once, by its first file: llama.cpp
+    loads the rest from beside it, and a later part can't be loaded on its own.
+    Its size is every part together; `parts_missing` counts parts not on disk."""
+    if is_secondary_split(p.name):
+        return None
+    try:
+        st = p.stat()
+    except Exception:
+        return None
+    entry = {"name": p.name, "path": str(p.resolve()), "size": st.st_size,
+             "modified_at": int(st.st_mtime)}
+    split = gguf_split_parts(str(p))
+    if split["count"] > 1:
+        entry["size"] = gguf_split_size(str(p))
+        entry["parts"] = split["count"]
+        entry["parts_missing"] = len(split["missing"])
+    return entry
 
 
 def find_all_gguf_files() -> list[dict]:
@@ -465,16 +482,9 @@ def find_all_gguf_files() -> list[dict]:
                 p_abs = str(p.resolve())
                 if p_abs not in seen_files:
                     seen_files.add(p_abs)
-                    try:
-                        st = p.stat()
-                        all_files.append({
-                            "name": p.name,
-                            "path": p_abs,
-                            "size": st.st_size,
-                            "modified_at": int(st.st_mtime),
-                        })
-                    except Exception:
-                        continue
+                    entry = _model_file_entry(p)
+                    if entry:
+                        all_files.append(entry)
         except Exception:
             continue
             

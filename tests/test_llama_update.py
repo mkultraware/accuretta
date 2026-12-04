@@ -104,7 +104,7 @@ class UpdateFlowTests(unittest.TestCase):
                 ("llama_build_number", lambda path: self.builds.get(str(Path(path).resolve()),
                                                                     self.builds.get(path, 0))),
                 ("read_gguf_metadata", lambda *a, **k: {"keys": {"general.architecture": "qwen35"}}),
-                ("llama_knows_arch", lambda arch, path="": True),
+                ("llama_lacks", lambda keys, path="": ""),
                 ("_maya_engine_for", lambda path: {}),
                 ("_model_busy", lambda: False),
                 ("broadcast_event", lambda event: None)):
@@ -168,11 +168,19 @@ class UpdateFlowTests(unittest.TestCase):
 
     def test_a_build_that_doesnt_know_the_model_is_not_used(self):
         llama = FakeLlama(self.model)
-        with patch.object(lu, "llama_knows_arch", lambda arch, path="": False):
+        with patch.object(lu, "llama_lacks", lambda keys, path="": keys["general.architecture"]):
             state = self._run(llama)
         self.assertEqual(state["status"], "failed")
-        self.assertIn("qwen35", state["message"])
+        self.assertIn("architecture (qwen35)", state["message"])
         self.assertEqual(llama.starts, [])
+        self.assertEqual(lu.get_settings()["llama_bin"], self.old)
+
+    def test_a_build_that_doesnt_know_the_tokenizer_is_not_used(self):
+        llama = FakeLlama(self.model)
+        with patch.object(lu, "llama_lacks", lambda keys, path="": "qwen4 tokenizer"):
+            state = self._run(llama)
+        self.assertEqual(state["status"], "failed")
+        self.assertIn("qwen4 tokenizer", state["message"])
         self.assertEqual(lu.get_settings()["llama_bin"], self.old)
 
     def test_a_model_on_maya_is_left_running(self):
@@ -283,7 +291,7 @@ class FrontendTests(unittest.TestCase):
         src = frontend_source()
         index = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="btn-llama-update"', index)
-        self.assertIn("offerLlamaUpdate(name, entry.architecture)", src)   # the too-old warning
+        self.assertIn("offerLlamaUpdate(name, entry.llama_lacks || entry.architecture)", src)   # the too-old warning
         self.assertIn('fetch("/api/llama/update"', src.replace('api("/api/llama/update"', 'fetch("/api/llama/update"'))
 
 

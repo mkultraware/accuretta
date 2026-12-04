@@ -117,9 +117,11 @@ window.Acc.sections["llama-update"] = ({ api, confirmModal, refreshModels, toast
   }
 
   // A model the build can't load: say so, with a button that updates.
+  // `arch`: the architecture name, or "<name> tokenizer" (llama_lacks).
   function offerLlamaUpdate(name, arch) {
-    const row = toast(`${name} needs a newer llama.cpp: your build doesn't support its architecture `
-      + `(${arch}).`, "warn", 20000, "model-load");
+    const what = / tokenizer$/.test(arch || "") ? `its ${arch}` : `its architecture (${arch})`;
+    const row = toast(`${name} needs a newer llama.cpp: your build doesn't support ${what}.`,
+      "warn", 20000, "model-load");
     const right = row?.querySelector?.(".status-tab-right");
     if (right && !right.querySelector("[data-llama-update]")) {
       const btn = document.createElement("button");

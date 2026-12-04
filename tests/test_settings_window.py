@@ -290,5 +290,26 @@ class ComposerInboxTests(unittest.TestCase):
         self.assertIn("if (deck) deck.after(banner);", banner)
 
 
+class SettingsNoticeTests(unittest.TestCase):
+    """Settings covers the composer, so its notices also show in the window."""
+
+    def test_every_notice_also_shows_in_settings_while_it_is_open(self):
+        toast = APP[APP.index("  function toast(msg"):]
+        self.assertIn("showSettingsNotice(msg, kind, ms, key, html);", toast[:toast.index("const deck =")])
+        notice = APP[APP.index("  function showSettingsNotice("):]
+        notice = notice[:notice.index("function hideSettingsNotice")]
+        self.assertIn('drawer.classList.contains("open")', notice)
+        self.assertIn('bar.querySelector(".settings-notice")', notice)
+
+    def test_hiding_a_notice_hides_its_settings_copy(self):
+        hide = APP[APP.index("  function hideToast(key) {"):]
+        self.assertIn("hideSettingsNotice(key);", hide[:hide.index("_toasts.delete(key)")])
+
+    def test_a_page_with_no_save_button_shows_the_bar_for_a_notice(self):
+        css = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")
+        self.assertIn(".settings-savebar:has(.settings-notice.is-shown) { display: flex; }", css)
+        self.assertIn(".settings-window .settings-notice.is-shown { opacity: 1; }", css)
+
+
 if __name__ == "__main__":
     unittest.main()

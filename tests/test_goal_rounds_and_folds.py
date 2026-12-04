@@ -152,7 +152,7 @@ class GoalRoundCheckpointTests(unittest.TestCase):
 
 
 def run_scripted(script, *, goal: bool, plan=None, invoke_results=None, cancel_after=None,
-                 max_rounds: int = 40, stream_errors=None, extra_mocks=None):
+                 max_rounds: int = 40, stream_errors=None, extra_mocks=None, effort: str = "auto"):
     """Drive run_chat_turn with one scripted reply per model request.
 
     Each step is {"tool": name} (a run_python-style call), {"text": "..."} (a
@@ -239,7 +239,8 @@ def run_scripted(script, *, goal: bool, plan=None, invoke_results=None, cancel_a
         try:
             final = bridge.run_chat_turn(
                 chat_id, [{"role": "user", "content": "Do the plan."}], True,
-                lambda e: notices.append(e) if e.get("type") == "notice" else None)
+                lambda e: notices.append(e) if e.get("type") == "notice" else None,
+                reasoning_effort=effort)
         finally:
             bridge._set_goal_mode(chat_id, False)
     plan_notices = [n for n in notices if "plan still has" in str(n.get("note"))]
@@ -457,16 +458,25 @@ class NoThinkPrefillTests(unittest.TestCase):
     """A round that must not think keeps the prompt prefix when it can."""
 
     PREFILL = "<think>\n\n</think>\n\n"
+    EMPTY = {"role": "assistant", "content": ""}
 
-    def retry_request(self, prefill):
+    # Qwen4-like: the template writes the effort into its own system block and
+    # refuses thinking off next to any effort but "off".
+    NATIVE_CAP = {"supported": True, "mode": "native_effort", "source": "chat_template",
+                  "native_parameter": "reasoning_effort", "native_levels": ["low", "high", "xhigh"],
+                  "native_default": "", "levels": ["auto", "low", "high", "xhigh"]}
+
+    def retry_request(self, prefill, effort="auto", cap=None):
         script = [{"tool": "run_python"}, {"think": "planning " * 30}, {"text": "Done."}]
+        mocks = {"_reasoning_capability": (lambda *a, **kw: dict(cap))} if cap else None
         with bridge_patch("_no_think_prefill", lambda kw: prefill):
-            final, requests, notices, plan_notices = run_scripted(script, goal=False)
+            final, requests, notices, plan_notices = run_scripted(
+                script, goal=False, effort=effort, extra_mocks=mocks)
         return requests[1], requests[2]
 
     def test_template_that_needs_it_gets_the_prefill(self):
-        normal, retry = self.retry_request(self.PREFILL)
-        self.assertEqual(retry["messages"][-1], {"role": "assistant", "content": self.PREFILL})
+        normal, retry = self.retry_request(dict(self.EMPTY))
+        self.assertEqual(retry["messages"][-1], self.EMPTY)
         self.assertEqual(retry["continue_final_message"], "content")
         self.assertFalse(retry["add_generation_prompt"])
         # The template flags are the turn's own, so the system block is unchanged.
@@ -474,42 +484,95 @@ class NoThinkPrefillTests(unittest.TestCase):
                          normal.get("chat_template_kwargs", {}).get("enable_thinking"))
 
     def test_other_templates_switch_thinking_off_as_before(self):
-        normal, retry = self.retry_request("")
+        normal, retry = self.retry_request(None)
         self.assertIs(retry["chat_template_kwargs"]["enable_thinking"], False)
         self.assertNotIn("continue_final_message", retry)
         self.assertNotEqual(retry["messages"][-1].get("role"), "assistant")
 
-    def detect(self, on, off):
+    def test_rounds_that_dont_think_get_the_vendor_non_thinking_sampling(self):
+        # Qwen4 publishes a separate non-thinking set; a forced no-think round
+        # uses it whether thinking is switched off or an empty block is prefilled.
+        marker = {"temperature": 0.123, "presence_penalty": 1.5}
+        for prefill in (None, dict(self.EMPTY)):
+            with bridge_patch("_model_no_think_sampling", lambda *a: dict(marker)):
+                normal, retry = self.retry_request(prefill)
+            self.assertNotEqual(normal.get("temperature"), 0.123, prefill)
+            self.assertEqual((retry["temperature"], retry["presence_penalty"]), (0.123, 1.5), prefill)
+
+    def test_thinking_off_never_carries_an_effort_level(self):
+        # A chosen effort plus a forced no-think round: Qwen4's template fails
+        # the whole request on that pair, so the level goes, in kwargs and at
+        # top level alike.
+        normal, retry = self.retry_request(None, effort="high", cap=self.NATIVE_CAP)
+        self.assertEqual(normal["chat_template_kwargs"].get("reasoning_effort"), "high")
+        self.assertEqual(normal.get("reasoning_effort"), "high")
+        self.assertIs(retry["chat_template_kwargs"]["enable_thinking"], False)
+        self.assertNotIn("reasoning_effort", retry["chat_template_kwargs"])
+        self.assertNotIn("reasoning_effort", retry)
+
+    def test_prefilled_round_keeps_the_effort(self):
+        # With the prefill the flags stay the turn's own, effort included, so
+        # the system block (and the cache behind it) is unchanged.
+        normal, retry = self.retry_request(dict(self.EMPTY), effort="high", cap=self.NATIVE_CAP)
+        self.assertEqual(retry["chat_template_kwargs"].get("reasoning_effort"), "high")
+        self.assertEqual(retry["messages"][-1], self.EMPTY)
+
+    @staticmethod
+    def server(on, off, continued):
+        """A fake /apply-template: `continued(content)` renders a continued reply.
+        Like Qwen4's template, thinking off next to an effort level fails."""
         def post(path, payload, timeout=None):
-            think = payload["chat_template_kwargs"]["enable_thinking"]
-            return {"prompt": on if think else off}
+            kw = payload["chat_template_kwargs"]
+            if kw.get("enable_thinking") is False and kw.get("reasoning_effort") not in (None, "off"):
+                raise RuntimeError("Conflicting thinking settings")
+            if payload.get("continue_final_message"):
+                return {"prompt": continued(payload["messages"][-1]["content"])}
+            return {"prompt": on if kw["enable_thinking"] else off}
+        return post
+
+    def detect(self, on, off, continued=None, flags=None):
         bridge._no_think_prefill_cache.clear()
-        with bridge_patch("llama_post", post), \
+        with bridge_patch("llama_post", self.server(on, off, continued or (lambda c: ""))), \
                 patch.object(bridge._llama, "is_running", return_value=True), \
                 patch.object(bridge._llama, "loaded_model", return_value="m"):
-            return bridge._no_think_prefill({"enable_thinking": True})
+            return bridge._no_think_prefill({"enable_thinking": True, **(flags or {})})
 
     def test_no_probe_without_a_server_this_bridge_runs(self):
         def post(*a, **kw):
             raise AssertionError("must not contact a llama-server it did not start")
         with bridge_patch("llama_post", post), \
                 patch.object(bridge._llama, "is_running", return_value=False):
-            self.assertEqual(bridge._no_think_prefill({"enable_thinking": True}), "")
+            self.assertIsNone(bridge._no_think_prefill({"enable_thinking": True}))
 
     def test_detection(self):
         s, u = bridge._NO_THINK_PROBE_SYS, bridge._NO_THINK_PROBE_USER
         head = f"<|im_start|>system\nEffort line.\n{s}<|im_end|>\n<|im_start|>user\n{u}<|im_end|>\n"
         plain = f"<|im_start|>system\n{s}<|im_end|>\n<|im_start|>user\n{u}<|im_end|>\n"
-        # Qwen3.8-like: the switch rewrites the system block; no-think is an empty block.
-        self.assertEqual(self.detect(head + "<|im_start|>assistant\n<think>\n",
-                                     plain + "<|im_start|>assistant\n<think>\n\n</think>\n\n"),
-                         self.PREFILL)
+        on = head + "<|im_start|>assistant\n<think>\n"
+        off = plain + "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+        # Newer llama.cpp writes the empty block itself, then the message content.
+        newer = lambda c: head + "<|im_start|>assistant\n<think>\n\n</think>\n\n" + c
+        self.assertEqual(self.detect(on, off, newer), self.EMPTY)
+        # Older builds render the message through the template: the block goes in content.
+        older = lambda c: head + "<|im_start|>assistant\n" + c
+        self.assertEqual(self.detect(on, off, older), {"role": "assistant", "content": self.PREFILL})
+        # Neither shape renders the template's own no-think prompt: keep the old way.
+        self.assertIsNone(self.detect(on, off, lambda c: head + "garbage"))
         # The switch only changes the reply start: toggling is already cheap.
-        self.assertEqual(self.detect(plain + "<|im_start|>assistant\n<think>\n",
-                                     plain + "<|im_start|>assistant\n<think>\n\n</think>\n\n"), "")
+        self.assertIsNone(self.detect(plain + "<|im_start|>assistant\n<think>\n", off, newer))
         # No think block in the no-think form: unknown dialect, keep the old way.
-        self.assertEqual(self.detect(head + "<|start|>assistant",
-                                     plain + "<|start|>assistant<|channel|>final"), "")
+        self.assertIsNone(self.detect(head + "<|start|>assistant",
+                                      plain + "<|start|>assistant<|channel|>final"))
+        bridge._no_think_prefill_cache.clear()
+
+    def test_qwen4_compact_block_with_an_effort(self):
+        s, u = bridge._NO_THINK_PROBE_SYS, bridge._NO_THINK_PROBE_USER
+        tail = f"<|im_end|>\n<|im_start|>system\n{s}<|im_end|>\n<|im_start|>user\n{u}<|im_end|>\n"
+        on = "<|im_start|>system\nReasoning effort is set to low." + tail + "<|im_start|>assistant\n<think>"
+        off = "<|im_start|>system\nReasoning effort is set to off." + tail + "<|im_start|>assistant\n<think></think>"
+        newer = lambda c: on + "</think>" + c
+        # The off probe drops the effort (the fake server fails the pair, like the template).
+        self.assertEqual(self.detect(on, off, newer, flags={"reasoning_effort": "low"}), self.EMPTY)
         bridge._no_think_prefill_cache.clear()
 
 

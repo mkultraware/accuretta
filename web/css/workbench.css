@@ -2497,6 +2497,23 @@ body.in-desktop-app #btn-shutdown-side { display: none; }
   border-top: 1px solid var(--border-subtle); background: var(--bg-raised);
 }
 .settings-window .settings-savebar .btn { width: auto; min-width: 150px; border-radius: 10px; }
+/* The composer's notices are under this window, so the newest one also
+   shows here, left of Save (showSettingsNotice). */
+.settings-window .settings-notice {
+  display: flex; align-items: center; gap: 9px; flex: 1 1 auto; min-width: 0; margin-right: 16px;
+  color: var(--fg); font: 400 13px/1.4 var(--font-sans);
+  opacity: 0; transition: opacity .2s ease;
+}
+.settings-window .settings-notice.is-shown { opacity: 1; }
+.settings-window .settings-notice[data-kind="err"] { color: var(--danger); }
+.settings-window .settings-notice-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden;
+}
+@media (max-width: 760px) {
+  .settings-window .settings-savebar { flex-wrap: wrap; }
+  .settings-window .settings-notice { flex-basis: 100%; margin: 0 0 8px; }
+  .settings-window .settings-notice:not(.is-shown) { display: none; }
+}
 @media (max-width: 760px) {
   #settings-drawer.settings-window {
     top: 0; left: 0; width: 100vw; height: 100dvh; border: 0; border-radius: 0;
@@ -2615,6 +2632,9 @@ body.in-desktop-app #btn-shutdown-side { display: none; }
 }
 /* a page with nothing to save shows no Save bar */
 #settings-drawer.settings-window:is([data-settings-page="usage"], [data-settings-page="profile"], [data-settings-page="skills"], [data-settings-page="storage"]):not(.is-searching) .settings-savebar { display: none; }
+/* ...unless a notice is showing; then the bar holds just the notice */
+#settings-drawer.settings-window:is([data-settings-page="usage"], [data-settings-page="profile"], [data-settings-page="skills"], [data-settings-page="storage"]):not(.is-searching) .settings-savebar:has(.settings-notice.is-shown) { display: flex; }
+#settings-drawer.settings-window:is([data-settings-page="usage"], [data-settings-page="profile"], [data-settings-page="skills"], [data-settings-page="storage"]):not(.is-searching) .settings-savebar .btn { display: none; }
 
 /* Profile, Skills and Storage: cards in the settings rows' style. */
 .settings-card { padding: 4px 18px; border-radius: 14px; background: color-mix(in srgb, var(--fg) 3.5%, var(--bg-raised)); }

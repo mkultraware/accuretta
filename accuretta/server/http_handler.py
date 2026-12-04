@@ -152,10 +152,13 @@ from accuretta.runtime.auto_tune import auto_tune
 from accuretta.runtime.command_kill import _kill_current_command
 from accuretta.runtime.command_kill import cancel_chat
 from accuretta.runtime.gguf import read_gguf_metadata
+from accuretta.runtime.gguf_split import gguf_split_parts
+from accuretta.runtime.gguf_split import is_secondary_split
 from accuretta.runtime.gpu_detect import detect_hardware_specs
 from accuretta.runtime.gpu_detect import detect_vram_gb
 from accuretta.runtime.llama_bin import find_llama_bin
 from accuretta.runtime.llama_bin import llama_knows_arch
+from accuretta.runtime.llama_bin import llama_lacks
 from accuretta.runtime.llama_download import DOWNLOAD_LOCK
 from accuretta.runtime.llama_download import DOWNLOAD_STATE
 from accuretta.runtime.llama_download import download_and_extract_llama
@@ -972,7 +975,19 @@ class Handler(BaseHTTPRequestHandler):
                     if not f["llama_supported"]:
                         f["needs_maya"] = True
                 else:
-                    f["llama_supported"] = llama_knows_arch(f.get("architecture") or "")
+                    # The build can know the architecture and still not the
+                    # tokenizer (b12669 and Qwen4's "qwen4"): both are checked.
+                    _lacks = llama_lacks({"general.architecture": f.get("architecture") or "",
+                                          "tokenizer.ggml.model": f.get("tokenizer_model") or "",
+                                          "tokenizer.ggml.pre": f.get("tokenizer_pre") or ""})
+                    if _lacks:
+                        f["llama_supported"], f["llama_lacks"] = False, _lacks
+                    else:
+                        f["llama_supported"] = llama_knows_arch(f.get("architecture") or "")
+                # A split model with a part not on disk can't load at all: the
+                # menu names the missing part instead of offering an update.
+                if f.get("parts_missing"):
+                    f["llama_supported"] = False
             reasoning_capability = _reasoning_capability(loaded, s) if loaded else _reasoning_capability("", s)
             return self._send_json(200, {
                 "models_dir": mdir,
@@ -1982,17 +1997,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(400, {"error": "path required"})
             if not safe_exists(target):
                 return self._send_json(400, {"error": f"file not found: {target}"})
+            # A model in several files loads from its first file, and only with
+            # every part beside it: say which part is missing before stopping
+            # the running model.
+            _split = gguf_split_parts(target)
+            if is_secondary_split(target) or _split["missing"]:
+                _gone = [Path(x).name for x in _split["missing"]]
+                return self._send_json(409, {"ok": False, "parts_missing": len(_gone), "error": (
+                    f"{Path(target).name} is only one part of a model: pick {Path(_split['parts'][0]).name}"
+                    if is_secondary_split(target) else
+                    "Part of this model is missing: " + ", ".join(_gone)
+                    + " must be in the same folder as " + Path(target).name)})
             # A build that doesn't know the architecture can only fail; say why
             # before stopping the running model or touching any settings.
-            _target_arch = str((read_gguf_metadata(target, max_bytes=1024 * 1024, retry_bytes=0)
-                                .get("keys") or {}).get("general.architecture") or "")
+            _target_keys = (read_gguf_metadata(target, max_bytes=1024 * 1024, retry_bytes=0)
+                            .get("keys") or {})
             if _maya_only_model(target) and not find_maya_engine():
                 return self._send_json(409, {"ok": False, "needs_maya": True,
                                              "error": maya_needed_message(target)})
-            if (_target_arch and llama_knows_arch(_target_arch) is False
-                    and not _maya_engine_for(target)):
+            _lacks = llama_lacks(_target_keys)
+            if _lacks and not _maya_engine_for(target):
                 return self._send_json(409, {"ok": False, "llama_too_old": True,
-                                             "error": llama_too_old_message(_target_arch)})
+                                             "error": llama_too_old_message(_lacks)})
 
             # Per-model config memory + auto-tune on load: restore this model's tuned
             # flags (or compute them on first load) before the spawn reads settings, so

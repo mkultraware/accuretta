@@ -338,11 +338,16 @@ window.Acc.sections["effort-stream"] = ({
     const entry = (state.modelsList || []).find(m => m.path === modelPath);
     if (entry && entry.llama_supported === false) {
       const name = entry.display_name || modelPath.split(/[\\/]/).pop().replace(/\.gguf$/i, "");
+      if (entry.parts_missing) {
+        toast(`${name} comes in ${entry.parts} files and ${entry.parts_missing === 1 ? "one is" : entry.parts_missing + " are"} `
+          + `missing. Put all of them in the same folder, then pick it again.`, "warn", 12000, "model-load");
+        return false;
+      }
       if (entry.needs_maya) {
         offerMayaInstall(name, modelPath);
         return false;
       }
-      offerLlamaUpdate(name, entry.architecture);
+      offerLlamaUpdate(name, entry.llama_lacks || entry.architecture);
       return false;
     }
     const hint = opts.hint || null;

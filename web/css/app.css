@@ -4182,9 +4182,13 @@ textarea.recon-input, #recon-notes-text { min-height: 62px; resize: vertical; li
   contain-intrinsic-size: auto 220px;
 }
 
+/* While a reply streams its row is always drawn. contain-intrinsic-size stays
+   "auto" so the browser keeps remembering the row's real height: when the
+   reply ends and the row goes back to content-visibility: auto, that height
+   stands in for the first frame instead of the 220px placeholder, which
+   shrank the chat for a frame and bounced the scroll. */
 .bubble-row:has(.bubble-meta.streaming) {
   content-visibility: visible;
-  contain-intrinsic-size: none;
 }
 
 .history-window {

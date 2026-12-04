@@ -243,6 +243,10 @@ def model_display_info_for(entry: dict) -> dict:
         meta = read_gguf_metadata(path, max_bytes=1024 * 1024, retry_bytes=0)
         if not _NAME_QUANT_RE.search(name) and "general.file_type" not in (meta.get("keys") or {}):
             meta = read_gguf_metadata(path)
-        info = model_display_info(name, meta)
+        # The tokenizer keys feed the "needs a newer llama.cpp" check (llama_lacks).
+        keys = meta.get("keys") or {}
+        info = {**model_display_info(name, meta),
+                "tokenizer_model": str(keys.get("tokenizer.ggml.model") or ""),
+                "tokenizer_pre": str(keys.get("tokenizer.ggml.pre") or "")}
         _MODEL_INFO_CACHE[key] = info
     return info

@@ -65,6 +65,7 @@ window.Acc.sections["vram-tune"] = ({
     }
     if (sug.kv_cache_type) update.kv_cache_type = String(sug.kv_cache_type);
     if (sug.kv_cache_type_v != null) update.kv_cache_type_v = String(sug.kv_cache_type_v);
+    if (sug.ple_mode != null) update.ple_mode = String(sug.ple_mode);
     const manualSpec = state.settings?.spec_strategy_source === "manual";
     if (sug.spec_strategy && !manualSpec) {
       update.spec_strategy = String(sug.spec_strategy);

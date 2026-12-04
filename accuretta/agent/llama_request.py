@@ -28,7 +28,14 @@ from accuretta.runtime.llama_stream import _StallGuardedStream
 # (measured: 10 tokens re-read, native tool calls intact). Detected per loaded
 # model and flags from the template itself; any other template keeps
 # enable_thinking=False exactly as before.
-_no_think_prefill_cache: dict[str, str] = {}
+#
+# How the reply is continued differs between llama.cpp builds. Newer ones
+# (the Qwen3.5/Qwen4 parser) write the empty think block themselves and put
+# the message's content after it, so sending the block as content doubled it;
+# older ones render the message through the template. The probe renders each
+# shape through the running server and keeps the one that gives exactly the
+# template's own no-think prompt.
+_no_think_prefill_cache: dict[str, dict] = {}
 
 
 _NO_THINK_PROBE_SYS = "QQSYSPROBEQQ"
@@ -37,37 +44,64 @@ _NO_THINK_PROBE_SYS = "QQSYSPROBEQQ"
 _NO_THINK_PROBE_USER = "QQUSERPROBEQQ"
 
 
-def _no_think_prefill(tpl_kwargs: dict) -> str:
-    """The assistant prefill that skips thinking without changing earlier
-    prompt text, or "" when this template does not need or support one."""
+# Template kwargs that set a reasoning effort. They contradict thinking
+# switched off: Qwen4's template refuses enable_thinking=false next to any
+# effort but "off" (the request fails), and other templates ignore the pair.
+_EFFORT_KWARG_RE = re.compile(r"effort|thinking_level|reasoning_level|reasoning_strength", re.I)
+
+
+def _without_effort(kwargs: dict) -> dict:
+    """kwargs without the reasoning-effort keys, for a round that must not think."""
+    return {k: v for k, v in (kwargs or {}).items() if not _EFFORT_KWARG_RE.search(str(k))}
+
+
+def _no_think_prefill(tpl_kwargs: dict) -> dict | None:
+    """The assistant message that starts the reply with the template's empty
+    think block while keeping the turn's template flags, so earlier prompt
+    text stays the same. None when this template does not need or support it."""
     # Ask only the llama-server this bridge launched and still runs.
     if not _llama.is_running():
-        return ""
+        return None
     flags = {k: v for k, v in (tpl_kwargs or {}).items() if k != "enable_thinking"}
     key = (_llama.loaded_model() or "") + "|" + json.dumps(flags, sort_keys=True, default=str)
     if key in _no_think_prefill_cache:
-        return _no_think_prefill_cache[key]
-    prefill = ""
+        cached = _no_think_prefill_cache[key]
+        return dict(cached) if cached else None
+    found: dict | None = None
     try:
         msgs = [{"role": "system", "content": _NO_THINK_PROBE_SYS},
                 {"role": "user", "content": _NO_THINK_PROBE_USER}]
-        on = str(llama_post("/apply-template", {"messages": msgs, "chat_template_kwargs":
-                            {**flags, "enable_thinking": True}}, timeout=10).get("prompt") or "")
-        off = str(llama_post("/apply-template", {"messages": msgs, "chat_template_kwargs":
-                             {**flags, "enable_thinking": False}}, timeout=10).get("prompt") or "")
-        user_end = off.find(_NO_THINK_PROBE_USER) + len(_NO_THINK_PROBE_USER)
+
+        def render(body: dict) -> str:
+            return str(llama_post("/apply-template", body, timeout=10).get("prompt") or "")
+
+        on_kwargs = {**flags, "enable_thinking": True}
+        on = render({"messages": msgs, "chat_template_kwargs": on_kwargs})
+        off = render({"messages": msgs, "chat_template_kwargs":
+                      {**_without_effort(flags), "enable_thinking": False}})
+        u = _NO_THINK_PROBE_USER
+        on_user, off_user = on.find(u), off.find(u)
         same = 0
         while same < min(len(on), len(off)) and on[same] == off[same]:
             same += 1
         empty_think = re.search(r"<think>\s*</think>\s*$", off)
         # Only when the switch rewrites text before the reply starts (a real
         # re-read) and the template's no-think form is an empty think block.
-        if user_end > len(_NO_THINK_PROBE_USER) and same < user_end and empty_think:
-            prefill = off[empty_think.start():]
+        if on_user >= 0 and off_user >= 0 and same < off_user + len(u) and empty_think:
+            # This turn's own system block and messages, then the template's
+            # own no-think start of the reply.
+            want = on[:on_user + len(u)] + off[off_user + len(u):]
+            for cand in ({"role": "assistant", "content": ""},
+                         {"role": "assistant", "content": off[empty_think.start():]}):
+                got = render({"messages": msgs + [cand], "chat_template_kwargs": on_kwargs,
+                              "continue_final_message": "content", "add_generation_prompt": False})
+                if got == want:
+                    found = cand
+                    break
     except Exception:
-        prefill = ""
-    _no_think_prefill_cache[key] = prefill
-    return prefill
+        found = None
+    _no_think_prefill_cache[key] = dict(found) if found else {}
+    return dict(found) if found else None
 
 
 # Two-phase stream timeouts. The first byte can legitimately take minutes on a

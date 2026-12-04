@@ -104,5 +104,77 @@ class StateNotesTests(unittest.TestCase):
         self.assertEqual(notes.apply(list(conv), HEADER, [], "user", 0), conv)
 
 
+class CarriedNotesTests(unittest.TestCase):
+    """Where earlier reasoning goes back to the model (Qwen4), the previous
+    turn's notes stay put when the user sends a new message. When they
+    vanished, the prompt changed at the start of the previous task and Qwen4
+    re-read 22,204 of 23,392 tokens (~40 s) before replying (2026-12-04).
+    The notes live in memory only: the stored chat never gets them."""
+
+    def setUp(self):
+        bridge._CARRIED_STATE_NOTES.clear()
+        self.addCleanup(bridge._CARRIED_STATE_NOTES.clear)
+
+    def turn(self, chat_id, conv, carry, n_rounds=3, sections=(VERIFY,)):
+        """One turn: tool rounds on a reloaded copy of the chat, like the
+        bridge does (new message objects every turn). Returns the requests and
+        the chat as stored afterwards (no notes in it)."""
+        conv = [dict(m) for m in conv]
+        notes = bridge._StateNotes(chat_id, carry=carry)
+        sent = []
+        for r in range(n_rounds):
+            if r:
+                conv += [asst(len(conv)), tool(len(conv))]
+            sent.append(notes.apply(list(conv), HEADER, list(sections), "user", r))
+        return sent, conv + [{"role": "assistant", "content": "done"}]
+
+    def test_new_message_only_adds_to_the_prompt(self):
+        conv = [{"role": "system", "content": "sys"}, {"role": "user", "content": "first ask"}]
+        sent1, stored = self.turn("chat-a", conv, carry=True)
+        sent2, _ = self.turn("chat-a", stored + [{"role": "user", "content": "second ask"}], carry=True)
+        last1, first2 = sent1[-1], sent2[0]
+        self.assertEqual(first2[:len(last1)], last1)
+        # The new message still gets a fresh note right after it.
+        self.assertEqual(first2[-2]["content"], "second ask")
+        self.assertEqual(first2[-1], {"role": "user", "content": HEADER + "\n" + VERIFY})
+
+    def test_stored_chat_never_holds_a_note(self):
+        conv = [{"role": "user", "content": "first ask"}]
+        _, stored = self.turn("chat-a", conv, carry=True)
+        _, stored = self.turn("chat-a", stored + [{"role": "user", "content": "again"}], carry=True)
+        self.assertFalse(any(HEADER in str(m.get("content")) for m in stored))
+
+    def test_reasoning_stripping_models_keep_turn_local_notes(self):
+        conv = [{"role": "user", "content": "first ask"}]
+        _, stored = self.turn("chat-a", conv, carry=False)
+        sent2, _ = self.turn("chat-a", stored + [{"role": "user", "content": "second ask"}], carry=False)
+        self.assertEqual(sum(HEADER in str(m.get("content")) for m in sent2[0]), 1)
+        self.assertEqual(bridge._CARRIED_STATE_NOTES, {})
+
+    def test_notes_stay_with_their_own_chat(self):
+        _, stored = self.turn("chat-a", [{"role": "user", "content": "same words"}], carry=True)
+        sent_b, _ = self.turn("chat-b", [{"role": "user", "content": "same words"}], carry=True, n_rounds=1)
+        self.assertEqual(sum(HEADER in str(m.get("content")) for m in sent_b[0]), 1)
+        self.assertIn("chat-a", bridge._CARRIED_STATE_NOTES)
+
+    def test_note_on_a_changed_message_is_dropped_not_moved(self):
+        conv = [{"role": "user", "content": "first ask"}]
+        sent1, stored = self.turn("chat-a", conv, carry=True, n_rounds=1)
+        stored[0] = {"role": "user", "content": "first ask, edited"}
+        sent2, _ = self.turn("chat-a", stored + [{"role": "user", "content": "next"}], carry=True, n_rounds=1)
+        notes = [i for i, m in enumerate(sent2[0]) if HEADER in str(m.get("content"))]
+        self.assertEqual(notes, [len(sent2[0]) - 1])
+
+    def test_repeated_words_keep_each_note_on_its_own_message(self):
+        conv = [{"role": "user", "content": "continue"}]
+        _, stored = self.turn("chat-a", conv, carry=True, n_rounds=1)
+        sent2, stored = self.turn("chat-a", stored + [{"role": "user", "content": "continue"}],
+                                  carry=True, n_rounds=1)
+        sent3, _ = self.turn("chat-a", stored + [{"role": "user", "content": "continue"}],
+                             carry=True, n_rounds=1)
+        self.assertEqual(sent3[0][:len(sent2[0])], sent2[0])
+        self.assertEqual(sum(HEADER in str(m.get("content")) for m in sent3[0]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -230,8 +230,10 @@ class MatchPayloadTests(unittest.TestCase):
 class SpeculativeChoiceTests(unittest.TestCase):
     """The auto-tune pick: manual wins, then validated pair, then MTP."""
 
-    def _choice(self, settings, has_mtp=False, is_moe=False, nextn=0, pair=None, kind="dflash"):
-        return bridge._speculative_choice(settings, has_mtp, is_moe, nextn, pair or {}, kind)
+    def _choice(self, settings, has_mtp=False, is_moe=False, nextn=0, pair=None, kind="dflash",
+                experts_in_ram=False):
+        return bridge._speculative_choice(settings, has_mtp, is_moe, nextn, pair or {}, kind,
+                                          experts_in_ram)
 
     def test_manual_choice_always_wins(self):
         for strategy in ("off", "ngram-mod", "draft-mtp", "dflash", "dspark"):
@@ -259,6 +261,24 @@ class SpeculativeChoiceTests(unittest.TestCase):
             has_mtp=True, nextn=1)
         self.assertEqual(choice, "draft-mtp")
         self.assertIn("MTP heads", note)
+
+    def test_moe_with_experts_in_ram_gets_no_mtp(self):
+        # Measured on Qwen4-35B-A3B with experts in RAM: 14 tok/s with MTP, 46-53 without.
+        auto = {"spec_strategy": "draft-mtp", "spec_strategy_source": "auto"}
+        choice, note = self._choice(auto, has_mtp=True, is_moe=True, nextn=1, experts_in_ram=True)
+        self.assertEqual(choice, "off")
+        self.assertIn("system RAM", note)
+        # every expert on the GPU keeps MTP, and so do dense models
+        self.assertEqual(self._choice(auto, has_mtp=True, is_moe=True, nextn=1)[0], "draft-mtp")
+        self.assertEqual(self._choice(auto, has_mtp=True, nextn=1, experts_in_ram=True)[0], "draft-mtp")
+        # an unloaded draft decoder doesn't bring MTP back either
+        unloaded = {"spec_strategy_source": "auto", "spec_draft_mode": "off"}
+        self.assertEqual(self._choice(unloaded, has_mtp=True, is_moe=True, nextn=1,
+                                      experts_in_ram=True)[0], "off")
+        # a manual pick still wins
+        manual = {"spec_strategy": "draft-mtp", "spec_strategy_source": "manual"}
+        self.assertEqual(self._choice(manual, has_mtp=True, is_moe=True, nextn=1,
+                                      experts_in_ram=True)[0], "draft-mtp")
 
     def test_moe_without_pair_is_off(self):
         choice, _ = self._choice({"spec_strategy_source": "auto"}, is_moe=True)

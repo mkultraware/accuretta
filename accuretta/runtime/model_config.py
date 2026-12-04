@@ -28,14 +28,14 @@ MODELS_CONFIG_FILE = DATA / "models_config.json"   # per-model tuned flag memory
 # config instead of inheriting the previous model's leftovers.
 _MODEL_TUNE_KEYS = ("num_ctx", "n_cpu_moe", "kv_cache_type", "kv_cache_type_v", "num_gpu",
                     "num_batch", "n_ubatch", "num_thread", "spec_strategy", "spec_strategy_source",
-                    "spec_draft_n_max", "moe_cache_mib")
+                    "spec_draft_n_max", "moe_cache_mib", "ple_mode")
 
 
 # Tune keys newer than many saved per-model configs: when a model's saved
 # config lacks one, it falls back to the default instead of inheriting the
 # previously loaded model's value (a draft length tuned for one model is
 # meaningless for the next).
-_MODEL_TUNE_RESET_KEYS = ("spec_draft_n_max", "moe_cache_mib")
+_MODEL_TUNE_RESET_KEYS = ("spec_draft_n_max", "moe_cache_mib", "ple_mode")
 
 
 _MODEL_PROJECTOR_KEYS = ("mmproj_mode", "mmproj_path")

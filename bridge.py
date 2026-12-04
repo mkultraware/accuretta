@@ -822,6 +822,8 @@ from accuretta.agent.token_budget import (  # noqa: F401  re-export: moved 2026-
     _STATE_NOTE_REFRESH_EVERY,
     _STATE_NOTE_FULL_EVERY,
     _STATE_NOTE_KEEP_TOKENS,
+    _CARRIED_STATE_NOTES,
+    _note_anchor_digest,
     _StateNotes,
 )
 
@@ -3082,6 +3084,8 @@ from accuretta.agent.llama_request import (  # noqa: F401  re-export: moved 2026
     _NO_THINK_PROBE_SYS,
     _NO_THINK_PROBE_USER,
     _no_think_prefill,
+    _without_effort,
+    _EFFORT_KWARG_RE,
     _LLAMA_FIRST_TOKEN_TIMEOUT_S,
     _LLAMA_STALL_TIMEOUT_S,
     llama_post_stream,
@@ -3334,6 +3338,7 @@ from accuretta.runtime.model_sampling import (  # noqa: F401  re-export: moved 2
     draft_match_payload,
     _SWITCH_RESTORE_KEYS,
     _model_no_tools_sampling,
+    _model_no_think_sampling,
     _apply_model_sampling,
     _preserve_manual_model_spec,
     _auto_tune_for_load,
@@ -3416,7 +3421,11 @@ from accuretta.runtime.llama_bin import (  # noqa: F401  re-export: moved 2026-1
     _fit_params_bin,
     _LLAMA_ARCH_TABLE,
     _ARCH_NAME_RE,
+    _BPE_TOKENIZER_MODELS,
+    _llama_name_table,
     llama_knows_arch,
+    llama_knows_pre_tokenizer,
+    llama_lacks,
     find_llama_bin,
 )
 
@@ -3552,6 +3561,8 @@ from accuretta.runtime.model_folders import suggest_models_dir  # noqa: E402
 
 from accuretta.runtime.model_presets import (  # noqa: F401  re-export: moved 2026-11-23
     _MODEL_SAMPLING_PRESETS,
+    _NO_THINK_SAMPLING_PRESETS,
+    _model_no_think_preset,
     _model_preset_entry,
     _model_preset,
     _model_features,

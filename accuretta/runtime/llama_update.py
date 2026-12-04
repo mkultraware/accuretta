@@ -29,8 +29,9 @@ from accuretta.core.persistence import save_json
 from accuretta.core.settings import _offline_active
 from accuretta.core.settings import get_settings
 from accuretta.runtime.gguf import read_gguf_metadata
+from accuretta.runtime.gguf_split import gguf_split_size
 from accuretta.runtime.llama_bin import find_llama_bin
-from accuretta.runtime.llama_bin import llama_knows_arch
+from accuretta.runtime.llama_bin import llama_lacks
 from accuretta.runtime.llama_download import MANAGED_LLAMA_DIR
 from accuretta.runtime.llama_download import fetch_llama_release
 from accuretta.runtime.llama_process import _llama
@@ -191,10 +192,7 @@ def _save_llama_bin(path: str) -> None:
 
 
 def _wait_seconds(model: str) -> int:
-    try:
-        size_gb = os.path.getsize(model) / 1e9
-    except OSError:
-        size_gb = 0.0
+    size_gb = gguf_split_size(model) / 1e9
     return max(120, min(900, int(size_gb * 20)))
 
 
@@ -251,10 +249,11 @@ def _run_update(old_server: str) -> None:
         model = _llama.loaded_model()
         on_llama = bool(model) and not _maya_engine_for(model)
         if on_llama:
-            arch = str((read_gguf_metadata(model, max_bytes=1024 * 1024, retry_bytes=0)
-                        .get("keys") or {}).get("general.architecture") or "")
-            if arch and llama_knows_arch(arch, new_server) is False:
-                raise RuntimeError(f"the new build doesn't know your model's architecture ({arch})")
+            lacks = llama_lacks(read_gguf_metadata(model, max_bytes=1024 * 1024, retry_bytes=0)
+                                .get("keys") or {}, new_server)
+            if lacks:
+                raise RuntimeError(f"the new build doesn't know your model's "
+                                   + (lacks if lacks.endswith(" tokenizer") else f"architecture ({lacks})"))
 
         _set(status="waiting")
         if on_llama and not _wait_until_idle():

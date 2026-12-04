@@ -29,6 +29,7 @@ from accuretta.core.safe_fs import safe_exists
 from accuretta.core.settings import _normalized_mmproj_mode
 from accuretta.core.settings import get_settings
 from accuretta.runtime.gguf import read_gguf_metadata
+from accuretta.runtime.gguf_split import ple_rows_per_token
 from accuretta.runtime.gpu_detect import detect_vram_gb
 from accuretta.runtime.kv_sizing import _checkpoint_spawn_flags
 from accuretta.runtime.launch_helpers import _measure_load_speed
@@ -842,6 +843,9 @@ class LlamaProcess:
             cmd += ["--fit-target", "384"]
         # CPU share of an expert offload (an upper bound: the first n_cpu_moe
         # layers' whole size) and free RAM now, after the old instance stopped.
+        # A per-layer table the tuner kept in RAM (ple_mode "resident") counts
+        # toward the CPU share; one left on disk ("lazy") doesn't.
+        _ple_mode = str(s.get("ple_mode") or "").strip().lower()
         _cpu_share_gb = _ram_free_gb = 0.0
         if n_cpu_moe > 0:
             try:
@@ -849,12 +853,25 @@ class LlamaProcess:
                 _nl = int(_prof.get("block_count") or 0)
                 if _nl:
                     _cpu_share_gb = float(_prof.get("size_gb") or 0) * min(n_cpu_moe, _nl) / _nl
+                if _ple_mode != "lazy" or not ple_rows_per_token(_prof):
+                    _cpu_share_gb += float(_prof.get("ple_gb") or 0)
                 _ri = _system_ram_info()
                 _ram_free_gb = float(_ri[1]) if _ri else 0.0
             except Exception:
                 _cpu_share_gb = 0.0
         cmd += _no_mmap_flags(caps, ngl, n_cpu_moe, extra_args_raw,
                               cpu_share_gb=_cpu_share_gb, ram_free_gb=_ram_free_gb)
+        # Where a hashed n-gram table (Qwen4's) lives: read from disk row by
+        # row as needed, or kept in RAM, as the tuner chose. Only for a model
+        # that has one; llama.cpp's default (disk for a table over 4 GiB)
+        # stands when the tuner chose nothing.
+        if _ple_mode in ("lazy", "resident") and caps.get("lazy_mode") and not re.search(
+                r"(^|\s)(--lazy-mode|-lzm)\b", extra_args_raw or ""):
+            try:
+                if ple_rows_per_token(inspect_model(model_path)):
+                    cmd += ["--lazy-mode", "on" if _ple_mode == "lazy" else "off"]
+            except Exception:
+                pass
         if caps.get("flash_attn", True):
             cmd += ["--flash-attn", "on" if flash_on else "off"]
         elif flash_on:

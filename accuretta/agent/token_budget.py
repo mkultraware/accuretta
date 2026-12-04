@@ -6,6 +6,7 @@ Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 
 
@@ -115,8 +116,31 @@ _STATE_NOTE_FULL_EVERY = 16
 _STATE_NOTE_KEEP_TOKENS = 6000
 
 
+# Notes carried from one turn to the next, per chat (memory only, never saved
+# with the chat, so compaction and the stored history never see them). Used
+# only when earlier reasoning is sent back too (see _StateNotes carry=True):
+# then the note was the only earlier text a new message changed. Dropping it
+# made hybrid models (Qwen4) re-read from their last checkpoint, often near the
+# start: 22,204 of 23,392 tokens, ~40 s before the reply (2026-12-04). Where
+# old reasoning is stripped at a new message the re-read happens anyway, so
+# notes there stay turn-local as before.
+_CARRIED_STATE_NOTES: dict[str, list[dict]] = {}
+_CARRIED_STATE_NOTES_MAX_CHATS = 64
+
+
+def _note_anchor_digest(m: dict) -> str:
+    """Identifies a message across turns, where the chat is reloaded and the
+    message objects are new: role, tool call id and content."""
+    content = m.get("content")
+    if not isinstance(content, str):
+        content = json.dumps(content, sort_keys=True, ensure_ascii=False, default=str)
+    raw = f"{m.get('role')}\x00{m.get('tool_call_id') or ''}\x00{content}"
+    return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()
+
+
 class _StateNotes:
-    """Turn-local record of where each task-state note was attached.
+    """Record of where each task-state note was attached: turn-local, or kept
+    for the chat's next turn with carry=True.
 
     The note used to be rebuilt every round and attached to the newest tool
     result only, so the previous result lost its copy every round. That rewrote
@@ -129,15 +153,58 @@ class _StateNotes:
     Records hold the anchor message itself, so an identity match cannot hit a
     different message that reused a freed object's id."""
 
-    def __init__(self) -> None:
+    def __init__(self, chat_id: str = "", carry: bool = False) -> None:
         self.placed: list[dict] = []
         self.fast: str | None = None
         self.sent_round = 0
         self.full_round = 0
+        # carry: the previous turn's notes go back where they were sent (matched
+        # by _note_anchor_digest on the first apply). The first round still adds
+        # a fresh note, as before; only the vanishing of the old ones changes.
+        self.chat_id = str(chat_id or "")
+        self.carry = bool(carry and self.chat_id)
+        self.pending: list[dict] = (list(_CARRIED_STATE_NOTES.get(self.chat_id) or [])
+                                    if self.carry else [])
 
     def kept_tokens(self) -> int:
         """Prompt the kept notes add on top of the trimmed messages."""
-        return sum(_approx_tokens(p["body"]) + 8 for p in self.placed)
+        return sum(_approx_tokens(p["body"]) + 8 for p in self.placed + self.pending)
+
+    def _restore(self, wire: list[dict]) -> None:
+        """Re-anchor the carried notes on this turn's message objects."""
+        seen: dict[str, int] = {}
+        for m in wire:
+            if not isinstance(m, dict):
+                continue
+            d = _note_anchor_digest(m)
+            nth = seen.get(d, 0)
+            seen[d] = nth + 1
+            rec = next((p for p in self.pending if p["digest"] == d and p["nth"] == nth), None)
+            if rec is not None:
+                self.placed.append({k: v for k, v in rec.items() if k not in ("digest", "nth")}
+                                   | {"anchor": m})
+        self.pending = []
+
+    def _save(self, wire: list[dict]) -> None:
+        """Keep this turn's notes for the chat's next turn."""
+        records = []
+        if self.placed:
+            seen: dict[str, int] = {}
+            for m in wire:
+                if not isinstance(m, dict):
+                    continue
+                d = _note_anchor_digest(m)
+                nth = seen.get(d, 0)
+                seen[d] = nth + 1
+                rec = next((p for p in self.placed if p["anchor"] is m), None)
+                if rec is not None:
+                    records.append({k: v for k, v in rec.items() if k != "anchor"}
+                                   | {"digest": d, "nth": nth})
+        _CARRIED_STATE_NOTES.pop(self.chat_id, None)
+        if records:
+            _CARRIED_STATE_NOTES[self.chat_id] = records
+            while len(_CARRIED_STATE_NOTES) > _CARRIED_STATE_NOTES_MAX_CHATS:
+                _CARRIED_STATE_NOTES.pop(next(iter(_CARRIED_STATE_NOTES)))
 
     def apply(self, wire: list[dict], header: str, sections: list[str], role: str,
               round_no: int, allow_new: bool = True,
@@ -152,6 +219,15 @@ class _StateNotes:
         ~14 rounds on a long task (two ~3,600-token notes), and each reset
         made a hybrid model re-read most of the prompt: ~19 of 118 minutes of
         one run went to those re-reads."""
+        if self.pending:
+            self._restore(wire)
+        out = self._apply(wire, header, sections, role, round_no, allow_new, brief)
+        if self.carry:
+            self._save(wire)
+        return out
+
+    def _apply(self, wire: list[dict], header: str, sections: list[str], role: str,
+               round_no: int, allow_new: bool, brief: list[str] | None) -> list[dict]:
         ids = {id(m) for m in wire}
         # Notes whose message was trimmed or folded away are gone with it.
         self.placed = [p for p in self.placed if id(p["anchor"]) in ids

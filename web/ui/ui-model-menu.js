@@ -46,9 +46,11 @@ window.Acc.sections["model-menu"] = ({
   }
   // The installed llama.cpp doesn't know this model's architecture (from
   // /api/models: llama_supported === false), so loading it can only fail.
-  const wbTooOldText = (m) => m.needs_maya
+  const wbTooOldText = (m) => m.parts_missing
+    ? `Part of this model is missing: put all ${m.parts} files of it in the same folder`
+    : m.needs_maya
     ? "Needs the Maya engine: this file is made for it, and llama.cpp can't run it correctly"
-    : `Needs a newer llama.cpp: this build doesn't support ${m.architecture || "its architecture"}`;
+    : `Needs a newer llama.cpp: this build doesn't support ${m.llama_lacks || m.architecture || "its architecture"}`;
   function wbTooOldBadge(m) {
     return m.llama_supported === false
       ? `<i class="ph ph-warning-circle wb-mp-old" title="${esc(wbTooOldText(m))}" role="img" aria-label="${esc(wbTooOldText(m))}"></i>` : "";

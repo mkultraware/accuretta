@@ -33,7 +33,8 @@ def llama_caps(bin_path: str = "") -> dict:
             "checkpoint_every_n": False,
             # Newer flags: fail-closed until seen in --help (an unknown flag
             # hard-exits the server at boot).
-            "moe_cache": False, "fit_target": False, "no_mmproj_offload": False}
+            "moe_cache": False, "fit_target": False, "no_mmproj_offload": False,
+            "lazy_mode": False}
     if not bin_path:
         return caps
     try:
@@ -79,6 +80,9 @@ def llama_caps(bin_path: str = "") -> dict:
             caps["load_mode"] = "--load-mode" in help_txt
             caps["no_mmap"] = "--no-mmap" in help_txt
             caps["no_mmproj_offload"] = "--no-mmproj-offload" in help_txt
+            # Reading a per-layer table from disk on demand instead of keeping
+            # it in RAM (Qwen4's n-gram table; see auto_tune's ple_mode).
+            caps["lazy_mode"] = "--lazy-mode" in help_txt
     except Exception:
         pass
     _LLAMA_CAPS_CACHE[key] = caps

@@ -44,6 +44,7 @@ from accuretta.agent.llama_request import _is_ctx_overflow
 from accuretta.agent.llama_request import _is_model_loading
 from accuretta.agent.llama_request import _is_transient_server_error
 from accuretta.agent.llama_request import _no_think_prefill
+from accuretta.agent.llama_request import _without_effort
 from accuretta.agent.llama_request import llama_options
 from accuretta.agent.llama_request import llama_post_stream
 from accuretta.agent.native_tools import _TURN_BOUNDARY_RE
@@ -123,6 +124,7 @@ from accuretta.agent.visible_text import _drop_invalid_call_pairs
 from accuretta.agent.visible_text import _graceful_server_failure
 from accuretta.agent.visible_text import _steer_kept_partial
 from accuretta.agent.visible_text import _strip_unparsed_tool_markup
+from accuretta.agent.visible_text import _prior_thinking_mode
 from accuretta.agent.visible_text import _thinking_wire_view
 from accuretta.agent.visible_text import _visible_final_answer
 from accuretta.agent.wire_messages import _sanitize_messages_for_openai
@@ -177,6 +179,7 @@ from accuretta.runtime.model_advisor import _HARNESS_INTERVENTION_KEYS
 from accuretta.runtime.model_observation import _record_model_observation
 from accuretta.runtime.model_presets import _model_features
 from accuretta.runtime.model_sampling import _mark_model_reasoning_observed
+from accuretta.runtime.model_sampling import _model_no_think_sampling
 from accuretta.runtime.model_sampling import _model_no_tools_sampling
 from accuretta.runtime.reasoning_capability import _reasoning_capability
 from accuretta.runtime.reasoning_request import _resolve_reasoning_request
@@ -366,7 +369,9 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         _goal_limit = 0
         _goal_renewals = 0
         _goal_window_from = 0      # index into turn_tool_outcomes where this window began
-        _state_notes = _StateNotes()
+        # Where earlier reasoning goes back to the model, the previous turn's
+        # notes stay where they were sent (see _CARRIED_STATE_NOTES).
+        _state_notes = _StateNotes(chat_id, carry=_prior_thinking_mode(settings) != "strip")
         # Cut point of the latest reasoning cleanup (see _reasoning_cleanup_anchor).
         _reasoning_keep_from: dict | None = None
         try:
@@ -931,7 +936,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             # block: keep the turn's flags and prefill an empty think block
             # instead (see _no_think_prefill), so the cached prompt survives.
             # A carried tool call already owns the final assistant message.
-            _no_think_prefill_text = ""
+            _no_think_msg = None
             if (no_think_forced and not _carry_call and enable_thinking is not False
                     and tpl_kwargs.get("enable_thinking") is False):
                 _normal_kwargs = dict(tpl_kwargs)
@@ -939,9 +944,15 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                     _normal_kwargs.pop("enable_thinking", None)
                 else:
                     _normal_kwargs["enable_thinking"] = True
-                _no_think_prefill_text = _no_think_prefill(_normal_kwargs)
-                if _no_think_prefill_text:
+                _no_think_msg = _no_think_prefill(_normal_kwargs)
+                if _no_think_msg:
                     tpl_kwargs = _normal_kwargs
+            # Thinking off with an effort level beside it is a contradiction:
+            # Qwen4's template refuses the pair and the request fails. A round
+            # that must not think drops the level (here and at top level below).
+            _thinking_off = tpl_kwargs.get("enable_thinking") is False
+            if _thinking_off:
+                tpl_kwargs = _without_effort(tpl_kwargs)
             # Sage-A1.5 Verification Mode: the template appends its trained
             # trigger to the system message. The self-review happens inside
             # the reasoning, so it only applies to rounds that think, and the
@@ -955,13 +966,17 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 tpl_kwargs["verification"] = True
             if tpl_kwargs:
                 payload["chat_template_kwargs"] = tpl_kwargs
-            if _no_think_prefill_text:
-                payload["messages"] = list(payload["messages"]) + [
-                    {"role": "assistant", "content": _no_think_prefill_text}]
+            if _no_think_msg:
+                payload["messages"] = list(payload["messages"]) + [dict(_no_think_msg)]
                 payload["continue_final_message"] = "content"
                 payload["add_generation_prompt"] = False
-            payload.update(_reasoning_payload_overrides(
-                _reasoning_cfg, reasoning_capability))
+            _top_overrides = _reasoning_payload_overrides(_reasoning_cfg, reasoning_capability)
+            payload.update(_without_effort(_top_overrides) if _thinking_off else _top_overrides)
+            # A round that doesn't think (thinking off, or an empty think block
+            # prefilled) runs on the vendor's non-thinking sampling where one is
+            # published (Qwen4: temp 0.7, top_p 0.8, presence 1.5).
+            if _thinking_off or _no_think_msg:
+                payload.update(_model_no_think_sampling())
             # Hard turn-boundary stops for models that sail past their own end-of-turn
             # token (seen on Qwen3.6 Q4): llama-server halts as soon as one of these
             # literal markers appears. Sent only once the model has done it (see

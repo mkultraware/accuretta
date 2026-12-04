@@ -164,6 +164,9 @@ DEFAULT_SETTINGS = {
                                     # measured draft acceptance). Measured on a 4090/27B: 1 → 70 tok/s, 3 → 93.
     "moe_cache_mib": 0,             # --moe-cache-mib: GPU cache for MoE experts kept in system RAM (0 = off).
                                     # The tuner sizes it when experts are offloaded and the PCIe link pays for it.
+    "ple_mode": "",                 # Where a hashed n-gram table (Qwen4's) lives, chosen by the tuner: "lazy" =
+                                    # read from disk as needed (--lazy-mode on), "resident" = kept in RAM
+                                    # (--lazy-mode off), "" = llama.cpp's default. Not a user setting.
     "exact_fit": True,              # Check the tuner's plan against llama-fit-params (llama.cpp's own memory
                                     # estimate) and spend the measured slack on context. Off = analytic estimate only.
     "safety_reserve_gb": 1.0,       # SYSTEM RAM kept free for the OS — the floor under available RAM for CPU

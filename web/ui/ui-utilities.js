@@ -146,11 +146,47 @@ window.Acc.sections["utilities"] = ({
     });
   }
 
+  // Settings is a window over the composer, so while it is open the newest
+  // notice also shows in its bottom bar, left of Save. The composer keeps its
+  // own copy for after the window closes.
+  function showSettingsNotice(msg, kind, ms, key, html) {
+    const drawer = document.getElementById("settings-drawer");
+    const bar = drawer?.querySelector(".settings-savebar");
+    if (!bar || !drawer.classList.contains("open")) return;
+    let line = bar.querySelector(".settings-notice");
+    if (!line) {
+      line = document.createElement("div");
+      line.className = "settings-notice";
+      line.setAttribute("role", "status");
+      line.setAttribute("aria-live", "polite");
+      line.innerHTML = '<span class="status-dot"></span><span class="settings-notice-text"></span>';
+      bar.prepend(line);
+    }
+    const tone = ["ok", "warn", "err"].includes(kind) ? kind : "info";
+    const text = line.querySelector(".settings-notice-text");
+    if (html) text.innerHTML = msg; else text.textContent = msg;
+    text.title = text.textContent;
+    line.querySelector(".status-dot").className = `status-dot ${tone === "info" ? "" : tone}`.trim();
+    line.dataset.kind = tone;
+    line.dataset.key = key || "";
+    line.classList.add("is-shown");
+    clearTimeout(line._timer);
+    line._timer = setTimeout(() => line.classList.remove("is-shown"), ms);
+  }
+
+  function hideSettingsNotice(key) {
+    const line = document.querySelector("#settings-drawer .settings-notice");
+    if (!line || !key || line.dataset.key !== key) return;
+    clearTimeout(line._timer);
+    line.classList.remove("is-shown");
+  }
+
   function toast(msg, kind = "info", ms = 3000, key = null, html = false) {
     msg = String(msg ?? "");
     // Only `.toast.err` has an error style; `"error"` was passed at ~12 call
     // sites and silently rendered with the neutral accent dot. Normalize it.
     if (kind === "error") kind = "err";
+    showSettingsNotice(msg, kind, ms, key, html);
     if (kind === "err") {
       triggerComposerStatus("error");
     } else if (msg.includes("auto-tuned") || msg.includes("auto-tune")) {
@@ -665,6 +701,7 @@ window.Acc.sections["utilities"] = ({
   }
 
   function hideToast(key) {
+    hideSettingsNotice(key);
     if (!key || !_toasts.has(key)) return;
     const el = _toasts.get(key);
     _toasts.delete(key);
