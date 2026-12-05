@@ -131,6 +131,12 @@ from accuretta.agent.wire_messages import _sanitize_messages_for_openai
 from accuretta.agent.wire_messages import _verification_wanted
 from accuretta.agent.wire_replay import _clamp_image_data_url
 from accuretta.agent.wire_replay import _replay_wire_msg
+from accuretta.tools.tool_images import allow_native_tool_images
+from accuretta.tools.tool_images import stash_tool_image
+from accuretta.tools.tool_images import retire_old_tool_pictures
+from accuretta.tools.tool_images import tool_pictures_fit
+from accuretta.tools.tool_images import tool_images_supported
+from accuretta.tools.tool_images import tool_message_with_images
 from accuretta.core.cancels import _register_cancel
 from accuretta.core.cancels import _set_cancel_resp
 from accuretta.core.cancels import _unregister_cancel
@@ -570,6 +576,25 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             effective_reserve = max(1024, min(reserve + tools_overhead + 768 - _stub_savings
                                               + _state_notes.kept_tokens(),
                                               ctx_limit - 2048))
+            # The agent's screenshots past their share of the context: the oldest
+            # become a short note, all in one go, and the newest stay pictures.
+            try:
+                _pics_cleared, _pics_freed = retire_old_tool_pictures(chat_id, conversation, ctx_limit)
+                if _pics_cleared:
+                    # The last round's fill still counts them: without this the fold
+                    # below fires on room the clearing just made (seen 2026-12-04).
+                    _fill_before = _last_prompt_tokens_by_chat.get(chat_id, 0)
+                    if _fill_before:
+                        _last_prompt_tokens_by_chat[chat_id] = max(0, _fill_before - _pics_freed)
+                    _log_compact(chat_id, f"tool_pictures: cleared={_pics_cleared} freed~{_pics_freed} "
+                                          f"fill={_fill_before}->{_last_prompt_tokens_by_chat.get(chat_id, 0)} "
+                                          f"ctx={ctx_limit}")
+                    emit({"type": "notice", "quiet": True,
+                          "note": f"cleared {_pics_cleared} older screenshot"
+                                  f"{'s' if _pics_cleared != 1 else ''} to make room "
+                                  f"(~{max(1, _pics_freed // 1000)}k tokens); the newest stay as pictures"})
+            except Exception:
+                traceback.print_exc()
             # Budget the trim in the server's real token units: one /tokenize call yields
             # a correction factor for the char heuristic, so the trimmer and the slot
             # agree (the overflow retry below stays a rare safety net).
@@ -2311,6 +2336,12 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 _cancel_seen_at = None
                 _futures: dict[int, object] = {}
                 _call_ids: dict[int, str] = {}
+                # Screenshots this batch takes go to the model as pictures when it
+                # sees them in tool results and the context takes one (tool_images.py).
+                try:
+                    _tool_pictures = tool_pictures_fit(ctx_limit) and tool_images_supported()
+                except Exception:
+                    _tool_pictures = False
                 for call in batch:
                     requested_name = call.get("name") or ""
                     name = _resolve_tool_name(requested_name)
@@ -2325,6 +2356,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         "arguments": args,
                     })
                     _ctx = contextvars.copy_context()
+                    allow_native_tool_images(_ctx, _tool_pictures)
                     _futures[id(call)] = _tool_executor.submit(
                         _ctx.run, _invoke_tool_with_context, name,
                         args if isinstance(args, dict) else {}, call_id)
@@ -2359,6 +2391,18 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         result = {"error": f"stopped by user before {name} finished; "
                                            "its result was discarded",
                                   "cancelled": True}
+                    # A screenshot handed back as a picture: keep a copy for the chat and
+                    # put it after the tool's text below (tool_images.py).
+                    _tool_picture = None
+                    if isinstance(result, dict) and isinstance(result.get("_model_image"), dict):
+                        _mi = result.pop("_model_image")
+                        try:
+                            _tool_picture = stash_tool_image(str(_mi.get("path") or ""))
+                            result["image"] = str(_mi.get("note") or "shown below as an image")
+                        except Exception as _pic_error:
+                            result["vision_note"] = f"the image was saved but could not be shown: {_pic_error}"
+                    elif isinstance(result, dict):
+                        result.pop("_model_image", None)
                     _tool_err = bool(isinstance(result, dict) and
                                      (result.get("error") or result.get("ok") is False or
                                       result.get("exit_code") not in (None, 0)))
@@ -2521,12 +2565,16 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                     # compress_tool_result elides known bulk fields line-aware before serializing,
                     # so the JSON stays valid and the trailing diagnostics survive.
                     _trunc = _tool_result_cap(name)
-                    conversation.append({
+                    _tool_msg = {
                         "role": "tool",
                         "tool_call_id": call_id,
                         "name": name,
                         "content": compress_tool_result(name, result, _trunc),
-                    })
+                    }
+                    if _tool_picture:
+                        _tool_msg = tool_message_with_images(
+                            _tool_msg, [_tool_picture["file"]], [_tool_picture["url"]])
+                    conversation.append(_tool_msg)
                     try:
                         _turn_journal_checkpoint(
                             chat_id, _turn_id, list(conversation[_start_len:]),

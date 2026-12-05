@@ -86,6 +86,10 @@ from accuretta.agent.user_anchor import _ensure_user_anchor
 from accuretta.agent.verification import _set_current_chat
 from accuretta.agent.wire_replay import _clamp_image_data_url
 from accuretta.agent.wire_replay import _replay_wire_msg
+from accuretta.tools.tool_images import forget_retired
+from accuretta.tools.tool_images import retire_stored_tool_pictures
+from accuretta.tools.tool_images import stored_tool_fields
+from accuretta.tools.tool_images import tool_images_supported
 from accuretta.agent.workbench_status import _workbench_status
 from accuretta.agent.workbench_status import _workspace_git_status
 from accuretta.core.chats import _current_chat_id
@@ -2979,12 +2983,15 @@ class Handler(BaseHTTPRequestHandler):
         # On the vision-native path the model re-sees images on every replay; on the
         # text-only path descriptions were inlined into user_text at append time.
         replay_vision = _llama.is_vision_capable()
+        # The agent's own screenshots come back as pictures where the model
+        # takes them in tool results (tool_images.py).
+        replay_tool_images = replay_vision and tool_images_supported()
         # Replay only turns not yet folded into the rolling summary (the summary
         # stands in for them). The mapping lives in _replay_wire_msg so the mid-turn
         # fold rebuilds the exact same wire shape.
         _replay_from = int(chat.get("summary_through", 0) or 0)
         for m in chat["messages"][_replay_from:]:
-            out = _replay_wire_msg(m, replay_vision)
+            out = _replay_wire_msg(m, replay_vision, replay_tool_images)
             if out is not None:
                 msgs.append(out)
         msgs = _ensure_user_anchor(msgs, chat["messages"], _replay_from)
@@ -3132,7 +3139,12 @@ class Handler(BaseHTTPRequestHandler):
                             persisted["tool_call_id"] = im["tool_call_id"]
                         if im.get("name"):
                             persisted["name"] = im["name"]
+                        # A screenshot shown as a picture: its text + the file, never the image data.
+                        persisted.update(stored_tool_fields(im))
                     chat["messages"].append(persisted)
+                # Screenshots from earlier turns that this turn cleared to make room.
+                retire_stored_tool_pictures(chat_id, chat["messages"])
+                forget_retired(chat_id)
 
                 msg = {
                     "role": "assistant",

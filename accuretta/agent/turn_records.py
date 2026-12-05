@@ -115,6 +115,10 @@ def _turn_journal_checkpoint(chat_id: str, turn_id: str, entries: list[dict],
         if row.get("_steering_id"):
             clean["content"] = row.get("_steering_text", row.get("content", ""))
             clean["images"] = row.get("_steering_images", [])
+        if row.get("_tool_image_files"):
+            # A screenshot shown as a picture: keep its text and file, not the image data.
+            clean["content"] = str(row.get("_tool_text") or "")
+            clean["image_files"] = [str(f) for f in row["_tool_image_files"]]
         clean_entries.append(clean)
     if not clean_entries:
         return

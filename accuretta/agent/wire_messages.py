@@ -153,7 +153,7 @@ def _sanitize_messages_for_openai(msgs: list[dict],
             clean["tool_call_id"] = m.get("tool_call_id") or m.get("name") or "tool"
             if m.get("name"):
                 clean["name"] = m["name"]
-            if stub_old_tools and i < stub_cutoff and isinstance(clean["content"], str):
+            if stub_old_tools and i < stub_cutoff and isinstance(clean["content"], (str, list)):
                 tool_name = m.get("name") or tc_names.get(m.get("tool_call_id") or "")
                 if tool_name:
                     clean["content"] = (f"[output elided — {tool_name} result from earlier in the "

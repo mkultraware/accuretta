@@ -948,6 +948,14 @@ from accuretta.agent.wire_replay import (  # noqa: F401  re-export: moved 2026-1
     _clamp_image_data_url,
     _replay_wire_msg,
 )
+from accuretta.tools.tool_images import (  # noqa: F401  re-export: added 2026-12-04
+    TOOL_IMAGE_CTX_SHARE,
+    native_tool_images_on,
+    retire_old_tool_pictures,
+    stash_tool_image,
+    tool_images_supported,
+    tool_pictures_fit,
+)
 
 
 from accuretta.agent.user_anchor import (  # noqa: F401  re-export: moved 2026-11-24

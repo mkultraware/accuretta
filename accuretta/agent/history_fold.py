@@ -21,6 +21,9 @@ from accuretta.agent.turn_journal import _refresh_continuity_state
 from accuretta.agent.user_anchor import _ensure_user_anchor
 from accuretta.agent.visible_text import _thinking_wire_view
 from accuretta.agent.wire_replay import _replay_wire_msg
+from accuretta.tools.tool_images import retire_stored_tool_pictures
+from accuretta.tools.tool_images import stored_tool_fields
+from accuretta.tools.tool_images import tool_images_supported
 from accuretta.core.cancels import _chat_cancels
 from accuretta.core.cancels import _chat_cancels_lock
 from accuretta.core.chats import _get_current_chat
@@ -468,7 +471,10 @@ def _mid_turn_fold(chat_id: str, conversation: list[dict], start_len: int,
                 persisted["tool_call_id"] = im["tool_call_id"]
             if im.get("name"):
                 persisted["name"] = im["name"]
+            persisted.update(stored_tool_fields(im))   # a picture: its text + file
         chat["messages"].append(persisted)
+    # Earlier turns' screenshots this turn cleared stay cleared in the rebuild below.
+    retire_stored_tool_pictures(chat_id, chat["messages"])
     persisted_upto = len(conversation)
     failure_seq_before = _summary_failure_seq_by_chat.get(chat_id, 0)
     failure_backoff_before = _summary_failure_backoff_active(chat_id)
@@ -492,8 +498,9 @@ def _mid_turn_fold(chat_id: str, conversation: list[dict], start_len: int,
         "role": "system",
         "content": _splice_rolling_summary(sys_content, chat.get("rolling_summary", "")),
     }]
+    replay_tool_images = replay_vision and tool_images_supported()
     for m in chat["messages"][new_through:]:
-        out = _replay_wire_msg(m, replay_vision)
+        out = _replay_wire_msg(m, replay_vision, replay_tool_images)
         if out is not None:
             rebuilt.append(out)
     rebuilt = _ensure_user_anchor(rebuilt, chat["messages"], new_through)

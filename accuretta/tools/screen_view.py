@@ -27,6 +27,7 @@ from accuretta.tools.casual_browser import _normalize_image_bytes
 from accuretta.tools.casual_browser import _sniff_image_mime
 from accuretta.tools.vision import _describe_image_native
 from accuretta.tools.vision import describe_image
+from accuretta.tools.tool_images import native_tool_images_on
 from accuretta.tools.web_fetch import _open_with_rotation
 from pathlib import Path
 
@@ -185,6 +186,11 @@ def tool_view_image(args: dict) -> dict:
     except Exception as e:
         return {"error": f"could not open image: {e}"}
     ow, oh = img.size
+    if native_tool_images_on() and not own_shot:
+        # The model looks at the file itself (tool_images.py). Its own desktop
+        # captures keep the description, whose positions the click tools take.
+        return {"ok": True, "path": path, "image_size": [ow, oh],
+                "_model_image": {"path": path, "note": "the image is shown below"}}
     scale = 1.0
     if max(ow, oh) > _SCREEN_MAX_DIM:
         scale = _SCREEN_MAX_DIM / max(ow, oh)

@@ -69,15 +69,21 @@ def _clamp_image_data_url(url: str, max_edge: int = IMAGE_WIRE_MAX_EDGE) -> str:
     return result
 
 
-def _replay_wire_msg(m: dict, replay_vision: bool) -> dict | None:
+def _replay_wire_msg(m: dict, replay_vision: bool, tool_images: bool | None = None) -> dict | None:
     """Map one STORED chat message to its wire shape for the model (the same
     mapping the chat handler's replay loop uses). Returns None for roles that
-    are never replayed."""
+    are never replayed. `tool_images`: whether the model sees pictures in tool
+    results (tool_images_supported); None means the same as replay_vision."""
     role = m.get("role")
     if role not in ("user", "assistant", "tool"):
         return None
     stored_images = m.get("images") if role == "user" else None
-    if stored_images and replay_vision:
+    if role == "tool" and m.get("image_files"):
+        # The agent's own screenshot, rebuilt exactly as it was sent (tool_images.py).
+        from accuretta.tools.tool_images import replay_tool_message
+        show = replay_vision if tool_images is None else tool_images
+        out = {"role": role, **replay_tool_message(m, bool(show))}
+    elif stored_images and replay_vision:
         # Rebuild OpenAI-style content array. Text first (the model reads
         # top-to-bottom), then each image as image_url.
         parts: list[dict] = []
