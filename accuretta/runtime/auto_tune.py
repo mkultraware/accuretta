@@ -24,6 +24,7 @@ from accuretta.runtime.kv_sizing import _kv_total_bytes
 from accuretta.runtime.kv_sizing import _kv_total_mb
 from accuretta.runtime.kv_sizing import _swa_info
 from accuretta.runtime.launch_helpers import _mmproj_on_cpu
+from accuretta.runtime.launch_helpers import _pin_expert_offload
 from accuretta.runtime.llama_bin import _fit_params_bin
 from accuretta.runtime.llama_bin import find_llama_bin
 from accuretta.runtime.llama_caps import llama_caps
@@ -1395,6 +1396,77 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                 f"not honored; using {chosen_ctx:,} instead."
             )
 
+    def _fit_avail(devs: list) -> dict:
+        """MiB a new load may use on each device: free now, plus what the
+        running instance holds (a reload frees it), capped by a user-set VRAM
+        tier, minus a small margin (+ the GPU reserve on the display card)."""
+        try:
+            _inst_vram = _running_instance_mem_mb()[1]
+        except Exception:
+            _inst_vram = 0.0
+        tier_gb = float(_s_tune.get("vram_tier_gb") or 0)
+        avail: dict = {}
+        for i, d in enumerate(devs):
+            g = tune_gpus[i] if i < len(tune_gpus) else tune_gpus[-1]
+            free_mb = float(g.get("free_gb") or 0) * 1024
+            if i == 0:
+                free_mb += _inst_vram
+                if tier_gb > 0 and len(devs) == 1:
+                    others = float(g.get("total_gb") or tier_gb) * 1024 - free_mb
+                    free_mb = min(free_mb, tier_gb * 1024 - max(others, 0.0))
+            avail[d] = free_mb - 320.0 - (vram_reserve_gb * 1024 if i == 0 else 0.0)
+        return avail
+
+    def _full_gpu_batch() -> int:
+        """Prompt batch for a run with nothing on the CPU."""
+        return 2048 if card >= 24 else 1024 if card >= 16 else int(out["num_batch"])
+
+    # -- Qwen4: the whole model on the GPU when it holds a long context --
+    # Qwen4 only, on purpose. The ladder above takes the longest
+    # context that stays over the speed floor, even when that moves expert
+    # layers to system RAM. A Qwen4 file small enough to sit whole on the GPU
+    # at the default ceiling (256k) is far faster there. Measured 2026-12-06 on
+    # a 4090 with the 3.5-bit GSQ-RCO IQ3_S whole on the GPU: 8,150-8,460 tok/s
+    # reading and ~150 writing without MTP; with MTP + n-gram drafts 6,400-6,700
+    # reading, prose 127, code 244, edits 560. Its old tune moved 31 of 41
+    # expert layers to RAM for 656k (~74 tok/s predicted); Q4_K_M that way
+    # reads ~3,100 and writes 90-100. So such a file keeps every expert on the
+    # GPU, and the exact fit below grows its context as far as memory allows.
+    # llama.cpp's own estimate decides, priced the way the plan will run (its
+    # batch, ubatch, speculative pick and extras); without it, or when this
+    # model's saved context wouldn't fit that way, nothing changes. A file that
+    # can't hold 256k whole (Q4_K_M on 24 GB) keeps its offload.
+    if (is_moe and chosen_n_cpu_moe > 0 and arch_name.startswith("qwen4") and not honored_proven
+            and src == "gguf" and bool(_s_tune.get("exact_fit", True)) and not out.get("does_not_fit")):
+        _c_whole = max(_CTX_CEILING_DEFAULT, min_ctx)
+        _b_whole = min(_full_gpu_batch(), _c_whole)
+        _ub_whole = min(max(_b_whole // 2, 512), 4096)       # the exact fit's auto ubatch
+        _k_whole = out.get("kv_cache_type") or "q8_0"
+        _m_whole = _fit_params_measure(model_path, _c_whole, ngl=int(out.get("num_gpu") or 99),
+                                       n_cpu_moe=0, kv_k=_k_whole,
+                                       kv_v=out.get("kv_cache_type_v") or _k_whole,
+                                       ubatch=_ub_whole, batch=_b_whole,
+                                       flash=bool(_s_tune.get("flash_attn", True)))
+        if _m_whole:
+            _av_whole = _fit_avail(list(_m_whole["devices"]))
+            _extra_whole = (mmproj_mb + draft_mb
+                            + ((mtp_fixed_mb + mtp_compute_per_512 * _ub_whole / 512)
+                               if mtp_mb and spec_for_speed == "draft-mtp" else 0.0)
+                            + draft_kv_per_tok * _c_whole / (1024 * 1024))
+            _over_whole = max(v + (_extra_whole if i == 0 else 0.0) - _av_whole[d]
+                              for i, (d, v) in enumerate(_m_whole["devices"].items()))
+            if _over_whole <= 0:
+                tier_notes = [
+                    f"whole model on the GPU: at {_c_whole:,} tokens every expert layer fits in VRAM "
+                    f"(llama.cpp's estimate), which reads and writes far faster than the "
+                    f"{chosen_ctx:,}-token plan with {chosen_n_cpu_moe} of {n_layer} expert layers in "
+                    f"RAM — the exact fit below grows the context as far as memory allows."]
+                chosen_ctx, chosen_n_cpu_moe = _c_whole, 0
+                out["quant_downshift"] = ""       # the offload banner no longer applies
+            else:
+                notes.append(f"whole model on the GPU: {_c_whole:,} tokens would need {_over_whole:,.0f} MiB "
+                             f"more VRAM, so expert layers go to RAM for a longer context.")
+
     out["num_ctx"] = chosen_ctx
     # Expert offload is MoE-only. A proven combo copied from a saved config can
     # carry a value a previous MoE model left in the shared setting; on a dense
@@ -1451,22 +1523,32 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     if cpu_offload:
         out["num_batch"] = 2048
         notes.append("batch: 2048 (offloading).")
-    elif card >= 24:
-        out["num_batch"] = 2048
-    elif card >= 16:
-        out["num_batch"] = 1024
+    else:
+        out["num_batch"] = _full_gpu_batch()
 
     # Sanity: batch must never exceed ctx (llama.cpp rejects n_batch > n_ctx).
     if out["num_batch"] > out["num_ctx"]:
         out["num_batch"] = max(512, out["num_ctx"])
         notes.append(f"batch: clamped to {out['num_batch']} (was larger than ctx {out['num_ctx']:,}).")
 
-    # Micro-batch: 512 only with CPU offload (larger values thrash L3 and RAM
-    # bandwidth on CPU-offloaded MoEs). Full-GPU runs get 0 = auto, and the spawn
+    # Micro-batch. MoE with expert layers in RAM: 2048. For a prompt llama.cpp
+    # copies every RAM-held expert to the GPU once per ubatch and computes
+    # there, so a bigger ubatch means fewer copies. Measured on a 4090 (PCIe
+    # 4.0 x16) with Qwen4-35B-A3B, 27 of 41 expert layers in RAM: 999 tok/s at
+    # 512, 2,776 at 2048 (3,305 unmapped), writing speed unchanged. Its compute
+    # buffer costs VRAM, which the exact fit below takes from context (and
+    # halves the ubatch back only where that buys a lot of context). Dense
+    # partial offload keeps 512. Full-GPU runs get 0 = auto, and the spawn
     # path picks min(max(n_batch//2, 512), 1024).
-    if cpu_offload:
+    # Qwen4 only, on purpose: other models keep their old batch/cache/MTP rules.
+    moe_in_ram = is_moe and out["n_cpu_moe"] > 0 and arch_name.startswith("qwen4")
+    if moe_in_ram:
+        out["n_ubatch"] = min(2048, out["num_batch"])
+        notes.append(f"n_ubatch: {out['n_ubatch']} (expert layers in RAM — prompts copy them to the GPU "
+                     f"once per ubatch, so a bigger one reads prompts several times faster).")
+    elif cpu_offload:
         out["n_ubatch"] = 512
-        notes.append("n_ubatch: 512 (CPU offload active — larger ubatch thrashes L3/RAM bandwidth).")
+        notes.append("n_ubatch: 512 (dense layers partly on the CPU).")
     else:
         out["n_ubatch"] = 0
         notes.append("n_ubatch: 0 (auto — spawn path picks min(max(n_batch//2, 512), 1024) for full-GPU runs).")
@@ -1504,17 +1586,45 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         out["spec_draft_n_max"] = 0
 
     # -- MoE expert cache (llama.cpp #29887) --
-    # Never switched on by the tuner. Measured on a 4090 (PCIe 4.0 x16, 82 GB/s
-    # RAM) with a Q8 35B-A3B, 25 of 41 expert layers on CPU, warm A/B/A runs:
-    # a 2.5 GB cache decoded ~40% SLOWER (27 vs 45-50 tok/s). The PR's gains
-    # came from much larger caches on bigger cards, which here would cost the
-    # context. A value set by hand is kept, and its VRAM is priced below.
-    try:
-        cache_mb = float(max(int(_s_tune.get("moe_cache_mib") or 0), 0)) if out["n_cpu_moe"] > 0 else 0.0
-    except (TypeError, ValueError):
-        cache_mb = 0.0
-    if cache_mb:
-        notes.append(f"MoE expert cache: {cache_mb:.0f} MiB kept from Settings (its VRAM comes out of context).")
+    # Hot experts of the RAM-held layers stay on the GPU; only misses cross
+    # PCIe. It pays off only when the experts load unmapped (the spawn path
+    # does that when free RAM holds them beside a reserve, _pin_expert_offload):
+    # measured on a 4090 with Qwen4-35B-A3B, 27 of 41 expert layers in RAM,
+    # mapped a cache wrote ~40% SLOWER, unmapped 2 GB took writing 67 → 87
+    # tok/s; with ubatch 2048 at 400k context a 3 GB cache wrote 89-101 tok/s
+    # and read 3,150 tok/s. Sized from the card (128 MiB per GB, 1-4 GiB) and
+    # at most 30% of the RAM-held experts; its VRAM comes out of context in
+    # the exact fit below. A size in the extra llama-server args is the
+    # user's: priced here, and the spawn adds none of its own.
+    cache_mb = 0.0
+    _extra_cache = re.search(r"(?:^|\s)--moe-cache-mib(?:\s+|=)(\d+)", str(_s_tune.get("llama_extra_args") or ""))
+    _ram_now = _system_ram_info()
+    if _extra_cache:
+        cache_mb = float(_extra_cache.group(1)) if out["n_cpu_moe"] > 0 else 0.0
+        if cache_mb:
+            notes.append(f"MoE expert cache: {cache_mb:.0f} MiB from your extra llama-server args "
+                         f"(its VRAM comes out of context).")
+    elif honored_proven:
+        try:
+            cache_mb = float(max(int(proven.get("moe_cache_mib") or 0), 0)) if out["n_cpu_moe"] > 0 else 0.0
+        except (TypeError, ValueError):
+            cache_mb = 0.0
+    elif moe_in_ram and dense_share and n_layer and _tune_caps.get("moe_cache") and _ram_now:
+        _cpu_expert_mb = out["n_cpu_moe"] * size_mb * (1 - dense_share) / n_layer
+        _share_gb = size_mb / 1024 * min(out["n_cpu_moe"], n_layer) / n_layer   # as the spawn counts it
+        _inst_ram_mb = _running_instance_mem_mb()[0]
+        _free_gb = float(_ram_now[1]) + max(_inst_ram_mb, 0.0) / 1024
+        if _pin_expert_offload(_share_gb, _free_gb, float(_ram_now[0])):
+            _size = min(card * 128.0, 4096.0, 0.3 * _cpu_expert_mb)
+            cache_mb = float(int(_size // 256) * 256) if _size >= 512 else 0.0
+            if cache_mb:
+                notes.append(f"MoE expert cache: {cache_mb:.0f} MiB — the {_share_gb:.1f} GB of experts in RAM "
+                             f"load unmapped, and hot experts then write much faster from the GPU "
+                             f"(its VRAM comes out of context).")
+        else:
+            notes.append(f"MoE expert cache: off — free RAM ({_free_gb:.1f} GB) can't hold the "
+                         f"{_share_gb:.1f} GB of experts unmapped beside a reserve, and mapped the "
+                         f"cache writes slower.")
 
     # -- Exact fit (llama-fit-params) --
     # llama.cpp's own estimate of model + KV + compute per device for this exact
@@ -1540,26 +1650,9 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         m0 = _fit(c0)
         if m0:
             devs = list(m0["devices"])
-            # Memory the new load may use on each device: free now, plus what
-            # the running instance holds (a reload frees it), capped by a
-            # user-set VRAM tier, minus a small margin (+ the GPU reserve on
-            # the display card).
-            try:
-                _inst_vram = _running_instance_mem_mb()[1]
-            except Exception:
-                _inst_vram = 0.0
-            tier_gb = float(_s_tune.get("vram_tier_gb") or 0)
-            avail: dict = {}
-            for i, d in enumerate(devs):
-                g = tune_gpus[i] if i < len(tune_gpus) else tune_gpus[-1]
-                free_mb = float(g.get("free_gb") or 0) * 1024
-                if i == 0:
-                    free_mb += _inst_vram
-                    if tier_gb > 0 and len(devs) == 1:
-                        others = float(g.get("total_gb") or tier_gb) * 1024 - free_mb
-                        free_mb = min(free_mb, tier_gb * 1024 - max(others, 0.0))
-                avail[d] = free_mb - 320.0 - (vram_reserve_gb * 1024 if i == 0 else 0.0)
-            _mtp_now = (mtp_fixed_mb + mtp_compute_per_512 * _ub / 512) if mtp_mb else 0.0
+            avail = _fit_avail(devs)
+            _mtp_now = ((mtp_fixed_mb + mtp_compute_per_512 * _ub / 512)
+                        if mtp_mb and (out["spec_strategy"] == "draft-mtp" or not arch_name.startswith("qwen4")) else 0.0)
             extras_fixed = mmproj_mb + draft_mb + _mtp_now + cache_mb
             draft_mb_tok = draft_kv_per_tok / (1024 * 1024)
 
@@ -1588,6 +1681,14 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             # llama.cpp's estimate says that lets context grow by more than a
             # tenth (floor 64). An ordinary model's compute buffer barely moves
             # with context, so this costs it nothing: the two probes above decide.
+            # With expert layers in RAM, a halving down to 512 must buy half
+            # again as much context: each one doubles the expert copies a
+            # prompt makes (Qwen4-35B-A3B on a 4090: 2,776 tok/s at 2048, 999
+            # at 512), while that model's compute buffer, which grows with
+            # context × ubatch, costs it only about a fifth of the context.
+            # Below 512 the old bar stands.
+            def _halve_gain(cand: int) -> float:
+                return 1.5 if (moe_in_ram and cand >= 512) else 1.1
             if m1 and not honored_proven:
                 _d0 = devs[0]
                 _comp_slope = ((m0.get("compute", {}).get(_d0, 0.0) - m1.get("compute", {}).get(_d0, 0.0))
@@ -1601,12 +1702,14 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                             break
                         _sl = _slopes(_ma, _mb)
                         _r = _reach(_ma, _sl)
-                        if _r < _best * 1.1:
+                        if _r < _best * _halve_gain(_cand):
                             break
                         _best, _ub, m0, m1, slopes = _r, _cand, _ma, _mb, _sl
                     if _ub != _ub_from:
                         out["n_ubatch"] = _ub
-                        _mtp_now = (mtp_fixed_mb + mtp_compute_per_512 * _ub / 512) if mtp_mb else 0.0
+                        _mtp_now = ((mtp_fixed_mb + mtp_compute_per_512 * _ub / 512)
+                                    if mtp_mb and (out["spec_strategy"] == "draft-mtp"
+                                                   or not arch_name.startswith("qwen4")) else 0.0)
                         extras_fixed = mmproj_mb + draft_mb + _mtp_now + cache_mb
                         notes.append(
                             f"exact fit: this model's compute buffer grows with context × ubatch "
@@ -1722,6 +1825,18 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                                  "is left over, so it buys faster prompt processing instead.")
         else:
             notes.append("exact fit: llama-fit-params unavailable — using the analytic estimate.")
+
+    # Without llama.cpp's own estimate nothing above priced the big ubatch's
+    # compute buffer (on some models it grows with context × ubatch) or our
+    # cache: keep the sizes the analytic estimate is safe with.
+    if exact_mem is None and moe_in_ram and not honored_proven:
+        if int(out.get("n_ubatch") or 0) > 512:
+            out["n_ubatch"] = 512
+            notes.append("n_ubatch: 512 — llama.cpp's memory estimate is unavailable, so the larger "
+                         "prompt batch can't be priced.")
+        if cache_mb and not _extra_cache:
+            cache_mb = 0.0
+            notes.append("MoE expert cache: off — llama.cpp's memory estimate is unavailable to price it.")
 
     out["moe_cache_mib"] = int(cache_mb)
 

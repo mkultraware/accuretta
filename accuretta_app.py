@@ -215,7 +215,7 @@ def _read_app_version() -> str:
             return m.group(1)
     except Exception:
         pass
-    return "2.0.1"
+    return "2.0.2"
 
 
 def _glyph_field_js() -> str:

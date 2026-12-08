@@ -75,8 +75,28 @@ def _runtime_spec_strategy(spec_strategy: str, mmproj_path: str) -> str:
     return str(spec_strategy or "off").strip().lower()
 
 
+def _pin_expert_offload(cpu_share_gb: float, ram_free_gb: float, ram_total_gb: float = 0.0) -> bool:
+    """Whether an expert offload this size can be loaded unmapped.
+
+    Unmapped (--load-mode none), llama.cpp copies the CPU experts into its own
+    buffer instead of reading them from the file's mapping, and the GPU pulls
+    them from there far faster. Measured on a 4090 (PCIe 4.0 x16) with
+    Qwen4-35B-A3B, 27 of 41 expert layers (~14.9 GB) in RAM: prompt reading
+    999 → 1,313 tok/s at ubatch 512 and 2,776 → 3,305 at ubatch 2048, the
+    first prompt after a load 340 → ~1,250 tok/s, same writing speed, and the
+    MoE expert cache turned from a loss (−40%) into a gain (67 → 87 tok/s).
+    That RAM stays held, though, and Windows can't page it, so it must fit
+    beside a reserve for Windows, the app and the file cache that a table read
+    from disk relies on: the larger of 6 GB or a fifth of RAM."""
+    if cpu_share_gb <= 0 or ram_free_gb <= 0:
+        return False
+    reserve = max(6.0, 0.2 * max(ram_total_gb, 0.0))
+    return cpu_share_gb + reserve <= ram_free_gb
+
+
 def _no_mmap_flags(caps: dict, ngl: int, n_cpu_moe: int, extra_args: str = "",
-                   cpu_share_gb: float = 0.0, ram_free_gb: float = 0.0) -> list[str]:
+                   cpu_share_gb: float = 0.0, ram_free_gb: float = 0.0,
+                   ram_total_gb: float = 0.0, pin_large: bool = False) -> list[str]:
     """Load the weights without keeping a memory-mapped copy in RAM.
 
     By default llama.cpp maps the .gguf into memory, copies the weights to the
@@ -91,12 +111,17 @@ def _no_mmap_flags(caps: dict, ngl: int, n_cpu_moe: int, extra_args: str = "",
     on the CPU held 15.5 GB of RAM for ~3 GB of CPU weights, and llama.cpp
     itself suggests --load-mode none for tensor overrides. So unmap there too
     when the CPU share (`cpu_share_gb`) is small next to free RAM
-    (`ram_free_gb`); a large share keeps the map, which lets Windows page it
-    instead of running out. Dense partial offload keeps the map. A loading
-    flag the user put in extra args always wins."""
+    (`ram_free_gb`). With `pin_large` (Qwen4 only, on purpose) a
+    larger share unmaps too whenever it fits beside a reserve (see
+    _pin_expert_offload): prompts read much faster. A share too large keeps
+    the map, which lets Windows page it instead of running out. Dense partial
+    offload keeps the map. A loading flag the user put in extra args always
+    wins."""
     if ngl != -1:
         return []
-    if n_cpu_moe > 0 and not (0 < cpu_share_gb and cpu_share_gb + 2.0 <= ram_free_gb * 0.5):
+    if n_cpu_moe > 0 and not (
+            (0 < cpu_share_gb and cpu_share_gb + 2.0 <= ram_free_gb * 0.5)
+            or (pin_large and _pin_expert_offload(cpu_share_gb, ram_free_gb, ram_total_gb))):
         return []
     low = f" {extra_args or ''} ".lower()
     if any(f in low for f in (" --load-mode", " -lm ", " --no-mmap", " --mmap", " --mlock")):

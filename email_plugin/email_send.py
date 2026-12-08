@@ -19,15 +19,17 @@ Exits non-zero with a message on failure.
 """
 import argparse
 import json
+import mimetypes
 import smtplib
 import sys
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
+from pathlib import Path
 
 import email_common as common
 
 
-def build_message(cfg, to, subject, body, sender=None):
+def build_message(cfg, to, subject, body, sender=None, attachments=()):
     sender = sender or cfg["from"]
     sig = (cfg.get("signature") or "").strip()
     if sig:
@@ -40,6 +42,12 @@ def build_message(cfg, to, subject, body, sender=None):
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
     msg.set_content(body)
+    for path in attachments:
+        p = Path(path)
+        mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        maintype, subtype = mime.split("/", 1)
+        msg.add_attachment(p.read_bytes(), maintype=maintype,
+                           subtype=subtype, filename=p.name)
     return msg
 
 
@@ -61,6 +69,8 @@ def main() -> None:
     ap.add_argument("--to", help="contact name or full email address")
     ap.add_argument("--subject")
     ap.add_argument("--body")
+    ap.add_argument("--attach", nargs="+", metavar="FILE",
+                    help="file(s) to attach")
     ap.add_argument("--from", dest="sender", default=None,
                     help="send as another identity listed by --info")
     ap.add_argument("--draft", action="store_true",
@@ -104,17 +114,23 @@ def main() -> None:
     if not (a.to and a.subject is not None and a.body is not None):
         ap.error("--to, --subject and --body are required to draft or send")
 
+    for path in (a.attach or []):
+        if not Path(path).is_file():
+            sys.exit(f"attachment not found: {path}")
+
     cfg = common.load(require_password=not a.draft)
     sender = a.sender or cfg["from"]
     if sender not in common.identities(cfg):
         sys.exit(f"'{sender}' is not one of your identities: {common.identities(cfg)}")
     to = common.resolve_recipient(cfg, a.to)
-    msg = build_message(cfg, to, a.subject, a.body, sender)
+    msg = build_message(cfg, to, a.subject, a.body, sender, a.attach or ())
 
     if a.draft:
         fence = "`" * 3
         print(f"{fence}email\nFrom: {msg['From']}\nTo: {msg['To']}\n"
-              f"Subject: {msg['Subject']}\n\n{msg.get_content().rstrip()}\n{fence}")
+              f"Subject: {msg['Subject']}\n\n{msg.get_body(preferencelist=('plain',)).get_content().rstrip()}\n{fence}")
+        for path in (a.attach or []):
+            print(f"attachment: {path}")
         print("\nDRAFT ONLY. Nothing was sent.")
         return
 

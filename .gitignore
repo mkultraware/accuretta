@@ -105,6 +105,9 @@ tests/*.png
 tests/VERIFICATION.md
 # Local test rigs and benchmark runs, never shipped
 bench/
+# Local research reports and their notes, not part of the app
+reports/
+research_notes/
 
 # launch videos and pages: large or one-off, kept local
 assets/social/*.mp4

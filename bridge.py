@@ -632,6 +632,7 @@ from accuretta.runtime.launch_helpers import (  # noqa: F401  re-export: moved 2
     _mmproj_on_cpu,
     _runtime_spec_strategy,
     _no_mmap_flags,
+    _pin_expert_offload,
     _stamp_proven_boot,
 )
 

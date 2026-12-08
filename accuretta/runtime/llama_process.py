@@ -846,21 +846,32 @@ class LlamaProcess:
         # A per-layer table the tuner kept in RAM (ple_mode "resident") counts
         # toward the CPU share; one left on disk ("lazy") doesn't.
         _ple_mode = str(s.get("ple_mode") or "").strip().lower()
-        _cpu_share_gb = _ram_free_gb = 0.0
+        _cpu_share_gb = _ram_free_gb = _ram_total_gb = 0.0
+        # Pinning a large expert offload and the cache-only-when-unmapped rule
+        # are for Qwen4 only, on purpose; other models load as before.
+        _qwen4 = False
         if n_cpu_moe > 0:
             try:
                 _prof = inspect_model(model_path)
+                _qwen4 = str(_prof.get("architecture") or "").lower().startswith("qwen4")
                 _nl = int(_prof.get("block_count") or 0)
                 if _nl:
                     _cpu_share_gb = float(_prof.get("size_gb") or 0) * min(n_cpu_moe, _nl) / _nl
                 if _ple_mode != "lazy" or not ple_rows_per_token(_prof):
                     _cpu_share_gb += float(_prof.get("ple_gb") or 0)
                 _ri = _system_ram_info()
-                _ram_free_gb = float(_ri[1]) if _ri else 0.0
+                if _ri:
+                    _ram_total_gb, _ram_free_gb = float(_ri[0]), float(_ri[1])
             except Exception:
                 _cpu_share_gb = 0.0
-        cmd += _no_mmap_flags(caps, ngl, n_cpu_moe, extra_args_raw,
-                              cpu_share_gb=_cpu_share_gb, ram_free_gb=_ram_free_gb)
+        _unmap = _no_mmap_flags(caps, ngl, n_cpu_moe, extra_args_raw,
+                                cpu_share_gb=_cpu_share_gb, ram_free_gb=_ram_free_gb,
+                                ram_total_gb=_ram_total_gb, pin_large=_qwen4)
+        cmd += _unmap
+        # The expert offload loads unmapped: by us, or by a loading flag the
+        # user put in extra args (-lm none / --no-mmap / --mlock).
+        _experts_unmapped = bool(_unmap) or bool(re.search(
+            r"(^|\s)(--no-mmap|--mlock|(--load-mode|-lm)\s+(none|mlock|dio))\b", extra_args_raw or ""))
         # Where a hashed n-gram table (Qwen4's) lives: read from disk row by
         # row as needed, or kept in RAM, as the tuner chose. Only for a model
         # that has one; llama.cpp's default (disk for a table over 4 GiB)
@@ -906,13 +917,24 @@ class LlamaProcess:
                 cmd += ["--n-cpu-moe", str(n_cpu_moe)]
                 # GPU cache for the offloaded experts (llama.cpp #29887): hot
                 # experts run on the GPU, only misses cross PCIe. Sized by the
-                # tuner; 0 = off.
+                # tuner; 0 = off. For Qwen4 it only pays off when the experts
+                # load unmapped (measured on a 4090: 67 → 87 tok/s unmapped,
+                # ~40% slower mapped), so a Qwen4 launch that stays mapped (RAM
+                # got short since the tune) skips it. A size the user put in
+                # extra args is theirs: we add none of our own then.
                 try:
                     moe_cache = int(s.get("moe_cache_mib") or 0)
                 except (TypeError, ValueError):
                     moe_cache = 0
+                if re.search(r"(^|\s)--moe-cache-mib\b", extra_args_raw or ""):
+                    moe_cache = 0
                 if moe_cache > 0 and caps.get("moe_cache"):
-                    cmd += ["--moe-cache-mib", str(moe_cache)]
+                    if _experts_unmapped or not _qwen4:
+                        cmd += ["--moe-cache-mib", str(moe_cache)]
+                    else:
+                        print(f"[llama] MoE expert cache ({moe_cache} MiB) skipped: free RAM can't hold "
+                              f"the expert offload unmapped this launch, and mapped it runs slower.",
+                              file=sys.stderr)
             elif caps.get("override_tensor"):
                 # Older build without --n-cpu-moe: -ot pushes ALL expert tensors
                 # to CPU (coarser — no per-layer count — but the model boots).
