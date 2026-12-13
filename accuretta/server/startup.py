@@ -43,6 +43,7 @@ from accuretta.runtime.vision_server import _start_vision_fallback_if_needed
 from accuretta.runtime.vision_server import _vision_llama
 from accuretta.security.child_env import _ENV_TOOLS
 from accuretta.security.child_env import _child_env
+from accuretta.server.chat_purge import sweep_deleted_chats
 from accuretta.server.http_handler import AccurettaHTTPServer
 from accuretta.server.http_handler import Handler
 from accuretta.tools.github_account import _github_forget_saved_keys
@@ -137,6 +138,16 @@ def _main_owned(httpd):
     if _jr.get("recovered") or _jr.get("stale") or _jr.get("invalid"):
         print(f"  recovery: {_jr['recovered']} interrupted turn(s), "
               f"{_jr['entries']} tool entries; {_jr['stale']} stale, {_jr['invalid']} invalid")
+
+    # Leftovers of chats deleted earlier (commands, undo copies, log lines,
+    # pictures). After journal recovery, which may still add to a chat.
+    try:
+        _swept = sweep_deleted_chats()
+        if any(_swept.values()):
+            print("  deleted chats: cleared " + ", ".join(f"{v} {k.replace('_', ' ')}"
+                                                          for k, v in _swept.items() if v))
+    except Exception as e:
+        print(f"  deleted chats: could not clear leftovers: {e}")
 
     # Evidence must survive a restart long enough to verify the report that cites
     # it: kept 30 days by default; 0 wipes it on boot.
@@ -280,6 +291,14 @@ def _main_owned(httpd):
     _bootstrap_skill_assets()
     # GitHub keys older versions saved into cloned repos (see _github_git_login).
     threading.Thread(target=_github_forget_saved_keys, name="github-key-cleanup", daemon=True).start()
+    # Accuretta's chat-saving fix for the llama.cpp build in use (llama_fix):
+    # fetched in the background, swapped in at the next llama-server start.
+    try:
+        from accuretta.runtime import llama_fix
+        from accuretta.runtime.llama_bin import find_llama_bin
+        llama_fix.stage_in_background(find_llama_bin() or "")
+    except Exception:
+        pass
 
     # Notch overlay: spawn the host process when enabled. It waits patiently
     # for this server to start answering, so launching before serve_forever

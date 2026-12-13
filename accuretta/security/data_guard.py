@@ -8,17 +8,43 @@ from __future__ import annotations
 import os
 import re
 from accuretta.core.paths import DATA
+from accuretta.core.paths import USER_DIR
+from pathlib import Path
 
 
 _DATA_READABLE_SUBDIRS = ("reports", "recon_evidence")
 
 
+def _installer_home() -> Path | None:
+    """Where the Windows installer keeps a user's Accuretta files."""
+    base = os.environ.get("LOCALAPPDATA")
+    return Path(base) / "Accuretta" if os.name == "nt" and base else None
+
+
+def _other_accuretta_homes() -> list[Path]:
+    """Another Accuretta's user folder on this PC. A git checkout and an installed
+    copy can both be here, and each must guard the other's settings, chats and
+    passwords as well as its own (an agent in one read the other's mailbox password)."""
+    home = _installer_home()
+    if home is None or os.path.normcase(str(home)) == os.path.normcase(str(USER_DIR)):
+        return []
+    return [home]
+
+
+def _private_data_dirs() -> list[Path]:
+    """This copy's data folder first, then the other copy's."""
+    return [DATA, *(home / "data" for home in _other_accuretta_homes())]
+
+
 def _soft_data_text_hit(text: str) -> bool:
-    """The data folder's path, or its environment variable, appears in the
-    text: in a quoted argument, inline code, an escaped Python string."""
+    """A data folder's path, or the data folder's environment variable, appears
+    in the text: in a quoted argument, inline code, an escaped Python string."""
     if "accuretta_data_dir" in (text or "").lower():
         return True
-    data = str(DATA)
+    return any(_data_dir_text_hit(text, str(data)) for data in _private_data_dirs())
+
+
+def _data_dir_text_hit(text: str, data: str) -> bool:
     if os.name == "nt":
         hay = re.sub(r"\\+", r"\\", (text or "").replace("/", "\\")).lower()
         needle, sep = data.lower(), "\\"

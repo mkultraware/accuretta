@@ -38,6 +38,8 @@ from accuretta.runtime.launch_helpers import _no_mmap_flags
 from accuretta.runtime.launch_helpers import _runtime_spec_strategy
 from accuretta.runtime.launch_helpers import _stamp_proven_boot
 from accuretta.runtime.llama_bin import find_llama_bin
+from accuretta.runtime.llama_vram_budget import LLAMA_FIT_TARGET_MIB
+from accuretta.runtime.llama_vram_budget import remember_llama_free
 from accuretta.runtime.llama_caps import llama_caps
 from accuretta.runtime.llama_http import _llama_tokenize
 from accuretta.runtime.llama_http import wait_for_llama
@@ -64,6 +66,7 @@ from accuretta.runtime.model_files import find_spec_draft_for
 from accuretta.runtime.model_files import spec_draft_match
 from accuretta.runtime.model_inspect import inspect_model
 from accuretta.runtime.process_tree import _terminate_process_tree
+from accuretta.runtime import kv_disk
 from accuretta.runtime.system_ram import _system_ram_info
 from accuretta.security.agent_processes import _parse_llama_port
 from accuretta.security.child_env import _child_env
@@ -162,6 +165,7 @@ def _rt_trailing_system_ok() -> bool:
     if _RT_TRAIL_SYS_CACHE is not None:
         return _RT_TRAIL_SYS_CACHE
     ok: bool | None = None
+    kv_disk.other_use(LLAMA)
     try:
         req = urllib.request.Request(
             f"{LLAMA}/v1/chat/completions",
@@ -446,6 +450,11 @@ class LlamaProcess:
         _llama_props_ctx_invalidate()
         if not p:
             return True
+        try:
+            if p.poll() is None:
+                kv_disk.server_stopping(p.pid)   # save the chat in the slot first
+        except Exception:
+            pass
         if getattr(p, "_accuretta_tree", False):
             # maya's server runs the engine and the image encoder as children;
             # ending only the server would leave the engine holding the VRAM
@@ -799,11 +808,21 @@ class LlamaProcess:
         spec_strategy = _runtime_spec_strategy(spec_strategy, mmproj_path)
         spec_draft_model = str(s.get("spec_draft_model") or "").strip()
 
-        # Stop any existing instance first.
+        # Stop any existing instance first, and wait for its VRAM to come back:
+        # see _wait_vram_released.
         with self._lock:
             running = self._proc is not None and self._proc.poll() is None
         if running:
+            before = self._free_vram_gb()
             self.stop()
+            self._wait_vram_released(before)
+        # The card is idle now: note how much VRAM llama.cpp's own --fit check
+        # will see, so the tuner never sizes a plan past it (llama_vram_budget).
+        if ngl == -1:
+            try:
+                remember_llama_free(model_path)
+            except Exception:
+                pass
 
         # If something *else* is squatting on the port (e.g. user launched
         # llama-server manually before bridge), refuse rather than fight it.
@@ -840,7 +859,7 @@ class LlamaProcess:
         # GB offloaded, 93 -> 28 tok/s). The tuner keeps its own margin, so fit stays
         # only as a safety net for a real shortage at boot.
         if ngl == -1 and caps.get("fit_target"):
-            cmd += ["--fit-target", "384"]
+            cmd += ["--fit-target", str(LLAMA_FIT_TARGET_MIB)]
         # CPU share of an expert offload (an upper bound: the first n_cpu_moe
         # layers' whole size) and free RAM now, after the old instance stopped.
         # A per-layer table the tuner kept in RAM (ple_mode "resident") counts
@@ -1079,6 +1098,10 @@ class LlamaProcess:
             cmd += ["--no-warmup"]
         if enable_metrics:
             cmd += ["--metrics"]
+        # Long chats saved to disk survive restarts and model reloads (kv_disk).
+        kv_flags = ([] if port_override or "slot-save-path" in extra_args_raw
+                    else kv_disk.launch_flags(caps, n_parallel))
+        cmd += kv_flags
         if extra_args_raw:
             # A whitespace split covers the typical extras (--alias foo, --rope-scaling
             # linear, ...).
@@ -1111,12 +1134,14 @@ class LlamaProcess:
             wait=wait, wait_seconds=wait_seconds, _from_watchdog=_from_watchdog,
             port_override=port_override, mmproj_override=mmproj_override,
             ctx_override=ctx_override, ngl_override=ngl_override,
-            engine="llama", on_ready=_load_speed_check)
+            engine="llama", on_ready=_load_speed_check,
+            kv_fp=kv_disk.fingerprint(cmd, model_path) if kv_flags else None)
 
     def _spawn_and_track(self, cmd: list, *, cwd: str, env: dict, model_path: str, mmproj_path: str,
                          port: int, ctx: int, wait: bool, wait_seconds: int, _from_watchdog: bool,
                          port_override: int, mmproj_override, ctx_override: int, ngl_override: int,
-                         engine: str = "llama", on_ready=None, on_fail=None, notes=None) -> dict:
+                         engine: str = "llama", on_ready=None, on_fail=None, notes=None,
+                         kv_fp: dict | None = None) -> dict:
         """Spawn a model server, remember the launch for the watchdog, and wait
         until it answers. Shared by llama-server and maya; `on_ready(base_url,
         live_ctx)` runs once it answers, `on_fail()` before a failed launch's
@@ -1132,6 +1157,13 @@ class LlamaProcess:
                 self._log_lines.clear()
             for line in notes or ():
                 self._append_log(line)
+            fix_swapped = False
+            if engine == "llama":
+                try:
+                    from accuretta.runtime import llama_fix
+                    fix_swapped = llama_fix.swap_in(str(cmd[0]), log=self._append_log)
+                except Exception:
+                    fix_swapped = False
             self._append_log("[accuretta] launching: " + " ".join(cmd))
             p = subprocess.Popen(
                 cmd,
@@ -1159,6 +1191,8 @@ class LlamaProcess:
         if not port_override:
             _last_prompt_tokens_by_chat.clear()
             _CTX_EST_CACHE.clear()
+        if kv_fp is not None:
+            kv_disk.server_launched(p.pid, f"http://127.0.0.1:{port}", kv_fp, ctx, log=self._append_log)
         # Remember exactly how to respawn this configuration. The watchdog replays
         # these args verbatim (the last known-good launch), deliberately ignoring
         # settings changed in between. wait=False keeps the watchdog non-blocking.
@@ -1223,6 +1257,13 @@ class LlamaProcess:
                     on_fail()
                 except Exception:
                     pass
+            if fix_swapped:
+                try:
+                    from accuretta.runtime import llama_fix
+                    llama_fix.undo(str(cmd[0]), f"llama-server exited (code {p.returncode}) on its first "
+                                                "start with the fix", log=self._append_log)
+                except Exception:
+                    pass
             reason = self._load_error_reason()
             error = (f"{label} exited (code {p.returncode}): {reason}" if reason else
                      f"{label} exited (code {p.returncode}) — check the model file or VRAM.")
@@ -1272,7 +1313,9 @@ class LlamaProcess:
         with self._lock:
             running = self._proc is not None and self._proc.poll() is None
         if running:
+            before = self._free_vram_gb()
             self.stop()
+            self._wait_vram_released(before)
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.8):
                 return {"ok": False, "error": f"Port {port} is already in use. The existing process was left running; no model was started."}
@@ -1283,7 +1326,7 @@ class LlamaProcess:
         # expert to stay resident starts at the largest that fits (this launch
         # only, settings untouched). maya's fallback for that case pins the
         # experts in RAM, which crashed with out of memory on a 31 GB PC.
-        free = self._maya_free_after_stop(running)
+        free = self._maya_free_after_stop(False)   # the wait above already ran
         if free > 0:
             fit = maya_fit(model_path, free, drafter, vision_gpu)
             if drafter and ctx > fit["draft_ctx"] >= 32768 and ctx - fit["draft_ctx"] <= 16384:
@@ -1368,6 +1411,41 @@ class LlamaProcess:
             port_override=port_override, mmproj_override=mmproj_override,
             ctx_override=ctx_override, ngl_override=ngl_override,
             engine="maya", on_ready=_ready, on_fail=_engine_last_words, notes=notes)
+
+    @staticmethod
+    def _free_vram_gb() -> float:
+        """Free VRAM now (GB), 0 when it can't be read."""
+        try:
+            det = detect_vram_gb()
+            return float(det.get("free_total_gb") or det.get("gb") or 0)
+        except Exception:
+            return 0.0
+
+    @staticmethod
+    def _wait_vram_released(before_gb: float, timeout: float = 15.0) -> float:
+        """After stopping an engine, wait until Windows has given its VRAM
+        back: free memory above `before_gb` (read while it still ran) and two
+        readings that agree. llama.cpp sizes the load from the free VRAM it
+        sees in its first moments (-ngl auto + --fit). Started while the old
+        engine's memory is still held, it quietly moves part of the model to
+        system RAM for the whole session. 2026-12-10: Inkling (maya) switched
+        to Qwen4 read ~130 tok/s instead of ~4,000. Returns the last reading,
+        0 when VRAM can't be read (then it just gives the driver a second)."""
+        if before_gb <= 0:
+            time.sleep(1.0)
+            return 0.0
+        deadline = time.monotonic() + timeout
+        last = None
+        while True:
+            now = LlamaProcess._free_vram_gb()
+            if now <= 0:
+                return 0.0
+            if last is not None and abs(now - last) < 0.05 and now > before_gb + 0.25:
+                return now
+            if time.monotonic() >= deadline:
+                return now
+            last = now
+            time.sleep(0.5)
 
     @staticmethod
     def _maya_free_after_stop(stopped: bool) -> float:

@@ -32,6 +32,7 @@ _STORAGE_KINDS = (
     ("evidence", "Red-team evidence", ("recon_evidence", "redteam"), True),
     ("reports", "Reports and research", ("reports", "research", "renders"), True),
     ("history", "Command history", ("cmd_history.jsonl",), True),
+    ("kv_cache", "Chats saved for quick reload", ("kv_cache",), True),
     ("logs", "Logs", ("errors.jsonl", "compaction_debug.log", "notch_host.log", "netsnap-debug.log", "fold_events.jsonl"), True),
     ("backups", "Old settings backups", ("*.bak", "settings.json.pre-*.json"), True),
     ("audit", "Action audit trail", ("action_audit.jsonl",), False),

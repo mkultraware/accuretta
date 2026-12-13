@@ -18,13 +18,17 @@ from accuretta.security.danger import _secret_named
 from accuretta.security.data_paths import _key_files
 from accuretta.security.data_paths import _path_within
 from accuretta.security.data_paths import is_data_path
+from accuretta.security.data_paths import is_email_key_file
 from accuretta.security.data_paths import is_key_file
+from accuretta.security.data_guard import _private_data_dirs
+from accuretta.core.email_paths import EMAIL_PLUGIN_DIR
 from accuretta.security.git_rules import _git_concern
 from accuretta.security.shell_paths import _soft_expand_delete_targets
 from accuretta.security.shell_paths import _soft_resolve
 from accuretta.security.shell_text import _shell_code_view
 from accuretta.security.shell_vars import _soft_assignments
 from accuretta.security.shell_vars import _soft_expand
+from accuretta.security.soft_paths import _SOFT_MAC
 from accuretta.security.soft_paths import _SOFT_REAL_LINUX
 from accuretta.security.soft_paths import _soft_depth_under
 from accuretta.security.soft_paths import _soft_target_ok
@@ -33,6 +37,7 @@ from accuretta.security.soft_patterns import _SOFT_ALWAYS_ASK_RES
 from accuretta.security.soft_patterns import _SOFT_ARGUMENT_RES
 from accuretta.security.soft_patterns import _SOFT_DATA_REASON
 from accuretta.security.soft_patterns import _SOFT_DOWNLOAD_RE
+from accuretta.security.soft_patterns import _SOFT_EMAIL_REASON
 from accuretta.security.soft_patterns import _SOFT_KEYS_REASON
 from accuretta.security.soft_patterns import _SOFT_SH_HOSTS
 from accuretta.security.soft_patterns import _soft_code_run
@@ -121,6 +126,13 @@ _SOFT_DATA_SEARCH_REASON = "searches through Accuretta's data folder (settings, 
 _SOFT_KEYS_SEARCH_REASON = "searches through Accuretta's MCP key file (bridge_mcp_config.json)"
 
 
+_SOFT_EMAIL_SEARCH_REASON = "searches through the email account file (mailbox password)"
+
+
+def _key_reason(path: str) -> str:
+    return _SOFT_EMAIL_REASON if is_email_key_file(path) else _SOFT_KEYS_REASON
+
+
 # Commands that only list names: a wildcard that happens to match the key
 # file or the data folder is harmless there unless the pipeline reads contents.
 _SOFT_LISTERS = {"get-childitem", "gci", "ls", "dir", "get-item", "gi", "test-path",
@@ -141,17 +153,24 @@ _SOFT_RECURSIVE_FLAGS = {"-recurse", "-r", "/s", "/e", "/mir", "--recursive", "-
 
 
 def _soft_glob_reason(pattern: str, listing: bool) -> str:
-    """A wildcard path that can match the key file or reach into DATA."""
+    """A wildcard path that can match a key file or reach into a data folder."""
     sep = "\\" if os.name == "nt" else "/"
     pat = os.path.normcase(pattern)
-    if not listing and any(fnmatch.fnmatchcase(k, pat) for k in _key_files()):
-        return _SOFT_KEYS_REASON
+    if not listing:
+        key = next((k for k in sorted(_key_files()) if fnmatch.fnmatchcase(k, pat)), None)
+        if key is None and os.path.basename(os.path.dirname(pat)) == "email_plugin" and any(
+                fnmatch.fnmatchcase(name, os.path.basename(pat))
+                for name in ("email_config.json", "email_config.json.tmp")):
+            key = os.path.join(os.path.dirname(pat), "email_config.json")
+        if key is not None:
+            return _key_reason(key)
     parts = pat.split(sep)
-    data_parts = os.path.normcase(str(DATA)).split(sep)
-    deeper = len(parts) > len(data_parts)
-    if ((deeper or (len(parts) == len(data_parts) and not listing))
-            and all(fnmatch.fnmatchcase(d, p) for d, p in zip(data_parts, parts))):
-        return _SOFT_DATA_REASON
+    for data in _private_data_dirs():
+        data_parts = os.path.normcase(str(data)).split(sep)
+        deeper = len(parts) > len(data_parts)
+        if ((deeper or (len(parts) == len(data_parts) and not listing))
+                and all(fnmatch.fnmatchcase(d, p) for d, p in zip(data_parts, parts))):
+            return _SOFT_DATA_REASON
     return ""
 
 
@@ -163,20 +182,23 @@ def _soft_private_reason(res: tuple[str, str] | None, listing: bool = False) -> 
     if "*" in path or "?" in path:
         return _soft_glob_reason(path, listing)
     if is_key_file(path):
-        return _SOFT_KEYS_REASON
+        return _key_reason(path)
     return _SOFT_DATA_REASON if is_data_path(path) else ""
 
 
 def _soft_holds_private(res: tuple[str, str] | None) -> str:
-    """A folder somewhere above the data folder or the key file (the app
+    """A folder somewhere above a data folder or a key file (the app
     folder, home, C:\\): searching its contents searches them too."""
     if not res or res[0] != "host":
         return ""
     path = os.path.normcase(res[1])
-    if _path_within(os.path.normcase(str(DATA)), path) and not _path_within(path, str(DATA)):
-        return _SOFT_DATA_SEARCH_REASON
-    if any(k != path and _path_within(k, path) for k in _key_files()):
-        return _SOFT_KEYS_SEARCH_REASON
+    for data in _private_data_dirs():
+        if _path_within(os.path.normcase(str(data)), path) and not _path_within(path, str(data)):
+            return _SOFT_DATA_SEARCH_REASON
+    held = [k for k in sorted(_key_files()) if k != path and _path_within(k, path)]
+    if held:
+        return _SOFT_EMAIL_SEARCH_REASON if all(
+            is_email_key_file(k) for k in held) else _SOFT_KEYS_SEARCH_REASON
     return ""
 
 
@@ -318,6 +340,13 @@ def _soft_code_concerns(run: tuple[str, str, str | None], lits: list[str], varia
                             posix) if token else None
         shown = (lits[int(token[1:-1])] if token and re.fullmatch(r'"\d+"', token) else token) or "?"
         label = f"script {os.path.basename(shown.replace('/', os.sep))}"
+        if _SOFT_MAC.get() is not None:
+            # A script on the paired Mac can't be read from here. One in its
+            # shared folders is project code, as a workspace script is on the
+            # PC; any other asks.
+            if res is not None and _soft_target_ok(res, delete=False):
+                return []
+            return [f"runs a script on the Mac that can't be checked first: {shown}"]
         code = _soft_read_script(res)
         if code is None and res is not None and not os.path.exists(_soft_local_path(res)):
             # Not there yet: either the same command writes it (its text is
@@ -333,13 +362,17 @@ def _soft_code_concerns(run: tuple[str, str, str | None], lits: list[str], varia
         sep = "/" if res[0] == "guest" else "\\"
         script_dir = res[1].rsplit(sep, 1)[0] or sep
         self_dir_ok = _soft_target_ok((res[0], script_dir), delete=False)
+        # The email plugin's own scripts (already on disk) name their account
+        # file and read it themselves without printing the password.
+        email_script = (res[0] == "host" and not label.endswith("(written by this command)")
+                        and os.path.normcase(script_dir) == os.path.normcase(str(EMAIL_PLUGIN_DIR)))
     else:
         code = stdin_code if how == "stdin" else literal(token)
         if code is None:
             return [f"runs {'Python' if lang == 'python' else 'code'} from input that can't be read"]
         label = {"python": "the Python code", "js": "the JavaScript code",
                  "ps": "powershell -Command", "sh": "bash -c"}[lang]
-        script_dir, self_dir_ok = None, False
+        script_dir, self_dir_ok, email_script = None, False, False
     if lang in ("ps", "sh"):
         inner_kind = "sandbox" if lang == "sh" else ("session" if kind == "session" else "powershell")
         preset = {"psscriptroot": script_dir} if lang == "ps" and script_dir else {}
@@ -355,7 +388,7 @@ def _soft_code_concerns(run: tuple[str, str, str | None], lits: list[str], varia
     project_file = (how == "file" and bool(script_dir) and not posix
                     and any(_soft_depth_under(os.path.normcase(script_dir), r) >= 0 for r in _workspace_roots()))
     return _soft_scan_code(code, lang, label, base_ok=base_ok, self_dir_ok=self_dir_ok, posix=posix,
-                           project_file=project_file)
+                           project_file=project_file, email_script=email_script)
 
 
 def _soft_delete_reason(res: tuple[str, str] | None, shown: str) -> str:
@@ -549,7 +582,17 @@ def _soft_command_concerns(cmd: str, kind: str = "powershell", cwd: str | None =
                 "interrogate", "privs", "sidtype", "triggerinfo"))):
             continue                         # sc.exe (services), not the Set-Content alias
         if name == "git":
-            argv = [show(a) for a in args]
+            # Redirects aren't Git's arguments: `git --version 2>&1`, `git log > out.txt`.
+            argv, skip = [], False
+            for a in args:
+                if skip:
+                    skip = False
+                    continue
+                m = re.match(r"[\d&*]?>>?", a)
+                if m:
+                    skip = m.end() == len(a)
+                    continue
+                argv.append(show(a))
             concern = _git_concern(argv)
             if concern:
                 concerns.append(concern)

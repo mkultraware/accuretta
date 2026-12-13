@@ -235,6 +235,25 @@ def _unlock_bundle(chat_id: str, bundle: str) -> bool:
     return True
 
 
+def _restore_chat_bundles(chat_id: str, chat: dict | None) -> None:
+    """Put back the bundles this chat had loaded before a restart.
+
+    The loaded set lives in memory, so a restart sent the chat a shorter tool
+    list: the model re-read the whole chat (the tools sit at the top of the
+    prompt, before every message), and loading the bundle again cost a second
+    re-read. The end of each turn saves the set as chat["tool_bundles"]; this
+    restores it before anything else adds to the set. Unknown names (a bundle
+    removed by an update) are dropped."""
+    if not chat_id or not isinstance(chat, dict):
+        return
+    saved = [b for b in (chat.get("tool_bundles") or []) if isinstance(b, str) and b in _TOOL_BUNDLES]
+    if not saved:
+        return
+    with _TOOL_BUNDLE_LOCK:
+        if chat_id not in _unlocked_bundles_by_chat:
+            _unlocked_bundles_by_chat[chat_id] = set(saved)
+
+
 def tool_list_more_tools(args: dict) -> dict:
     """Probe tool for the lazy tool bundles: shows which specialized bundles
     exist (and which are loaded), or loads one by name so its schemas join the

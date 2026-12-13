@@ -8,13 +8,69 @@ from __future__ import annotations
 
 import contextvars
 import os
+import posixpath
 import tempfile
 from accuretta.core.workspace import _root_is_project
 from accuretta.core.workspace import _workspace_roots
 from pathlib import Path
+from typing import NamedTuple
 
 
 _SOFT_REAL_LINUX: contextvars.ContextVar[bool] = contextvars.ContextVar("_soft_real_linux", default=False)
+
+
+class MacScope(NamedTuple):
+    """The paired Mac a command is judged for: the folders the pairing shares
+    (they play the workspace there), its home folder (where its shell starts),
+    and what Accuretta started there in the background: program and script
+    names, full script paths and process ids. `owners` holds what was looked
+    up on the Mac just before: (key, ((pid, folder, command line), ...)) for
+    each port listener, pkill pattern or process id the command stops."""
+    roots: tuple[str, ...]
+    home: str
+    started: frozenset = frozenset()
+    pids: frozenset = frozenset()
+    owners: tuple = ()
+
+
+# Set while a command for the paired Mac is judged (see mac_gate).
+_SOFT_MAC: contextvars.ContextVar[MacScope | None] = contextvars.ContextVar("_soft_mac", default=None)
+
+
+def _posix_depth_under(path: str, root: str) -> int:
+    """Path components below root, or -1 when path is not inside root (POSIX paths)."""
+    root = root.rstrip("/")
+    if path.rstrip("/") == root:
+        return 0
+    if not path.startswith(root + "/"):
+        return -1
+    return len([p for p in path[len(root) + 1:].split("/") if p])
+
+
+# Scratch folders on a Mac, with how deep a path must sit to be inside one
+# ($TMPDIR is /var/folders/xx/<id>/T/).
+_MAC_TEMP_ROOTS = (("/tmp", 1), ("/private/tmp", 1), ("/var/folders", 4), ("/private/var/folders", 4))
+
+
+def _mac_target_ok(mac: MacScope, base: str, extra: int, *, delete: bool) -> bool:
+    """The PC rules with the Mac's shared folders as the workspace: writes
+    anywhere inside them, deletions inside a project folder (two levels down),
+    temp folders as scratch. A new plain file straight in the home folder also
+    counts as a write: the Mac's shell starts there, as the PC's starts in the
+    workspace."""
+    for root, need in _MAC_TEMP_ROOTS:
+        depth = _posix_depth_under(base, root)
+        if depth >= 0 and depth + extra >= need:
+            return True
+    for root in mac.roots:
+        depth = _posix_depth_under(base, root)
+        if depth >= 0 and depth + extra >= (2 if delete else 1):
+            return True
+    if not delete and not extra and mac.home:
+        parent, name = posixpath.split(base)
+        if parent == mac.home.rstrip("/") and name and not name.startswith("."):
+            return True
+    return False
 
 
 def _soft_temp_roots() -> list[str]:
@@ -49,6 +105,9 @@ def _soft_target_ok(resolved: tuple[str, str] | None, *, delete: bool) -> bool:
     # `x\*.png` is narrower than its folder; a bare `*` is the whole folder.
     extra = 1 if wildcard and parts[-1] not in ("*", "*.*") else 0
     if zone == "guest":
+        mac = _SOFT_MAC.get()
+        if mac is not None:
+            return _mac_target_ok(mac, base, extra, delete=delete)
         if _SOFT_REAL_LINUX.get():
             # The user's own WSL distro (not Accuretta's sandbox): only /tmp is scratch.
             return base.startswith("/tmp/") and (len([p for p in base.split("/") if p]) + extra) >= 2

@@ -21,7 +21,9 @@ from accuretta.agent.native_tools import _text_tools_prompt
 from accuretta.agent.rolling_summary import _log_compact
 from accuretta.agent.system_prompt import build_system_prompt
 from accuretta.agent.tool_bundles import _auto_unlock_bundles
+from accuretta.agent.tool_bundles import _restore_chat_bundles
 from accuretta.agent.tool_bundles import _unlock_bundle
+from accuretta.agent.tool_sets import _unlocked_bundles_by_chat
 from accuretta.agent.turn_journal import _ACTIVITY_MAX
 from accuretta.agent.turn_journal import _refresh_continuity_state
 from accuretta.agent.turn_journal import _turn_journal_clear
@@ -155,6 +157,7 @@ def _run_discord_turn(user_text: str, chat_id: str, use_tools: bool) -> str:
         _enforce_chat_retention(chat)
         chat["updated"] = int(time.time())
         save_json(CHATS_FILE, chats)
+        _restore_chat_bundles(chat_id, chat)
         if (use_tools and get_settings().get("desktop_enabled")
                 and _user_asked_desktop_interaction(user_text)):
             _unlock_bundle(chat_id, "desktop")
@@ -247,6 +250,9 @@ def _run_discord_turn(user_text: str, chat_id: str, use_tools: bool) -> str:
             _mu = final.get("_mission_updates")
             if isinstance(_mu, dict):
                 chat["mission"] = _mu
+            _bundles = sorted(_unlocked_bundles_by_chat.get(chat_id, ()))
+            if _bundles or chat.get("tool_bundles"):
+                chat["tool_bundles"] = _bundles
             _au = final.get("_activity_updates")
             if isinstance(_au, list):
                 chat["activity"] = [a for a in _au if isinstance(a, dict)][-_ACTIVITY_MAX:]

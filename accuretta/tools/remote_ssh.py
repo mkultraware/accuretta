@@ -35,6 +35,24 @@ from accuretta.tools.remote_pairing import _save_remote_machines
 
 REMOTE_KNOWN_HOSTS_FILE = REMOTE_DIR / "known_hosts"
 
+# "connect to host X port 22: Permission denied" means this computer refused to open the
+# socket (WSAEACCES on Windows, EACCES elsewhere) before a packet left. A login failure
+# looks different: "Permission denied (publickey,...)". The wording avoids "denied" so the
+# agent loop does not file it as a refused approval.
+_LOCAL_CONNECT_BLOCK_RE = re.compile(r"connect to (?:host|address) \S+ port \d+: Permission denied\s*$",
+                                     re.IGNORECASE | re.MULTILINE)
+LOCAL_CONNECT_BLOCK_HINT = (
+    "This computer blocked the SSH connection before it left, so the remote machine never saw it. "
+    "A VPN kill switch or firewall here is stopping traffic to the Tailscale address. The remote "
+    "machine, its SSH key and authorized_keys are not the cause, so do not change them. Tell the "
+    "user to let Tailscale addresses (100.64.0.0/10) bypass that VPN or firewall, for example by "
+    "adding 100.64.0.0/10 to the excluded IP addresses in ProtonVPN split tunneling."
+)
+
+
+def _local_connect_block(stderr: str) -> bool:
+    return bool(_LOCAL_CONNECT_BLOCK_RE.search(stderr or ""))
+
 
 def _ssh_exe() -> str:
     candidates = ("ssh.exe", "ssh") if os.name == "nt" else ("ssh",)
@@ -119,6 +137,10 @@ def _run_remote_process(row: dict, command: str, *, timeout: int | None = None,
             "stdout": stdout[-16_000:].decode("utf-8", "replace"),
             "stderr": result["stderr"], "remote": True, "killed": killed,
         })
+        if not killed and proc.returncode == 255 and _local_connect_block(result["stderr"]):
+            # Every caller shows stderr or error, so both carry the plain explanation.
+            result.update({"error": LOCAL_CONNECT_BLOCK_HINT, "stderr": LOCAL_CONNECT_BLOCK_HINT,
+                           "ssh_stderr": result["stderr"], "blocked_on_this_computer": True})
         return result
     finally:
         with _running_cmds_lock:

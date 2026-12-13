@@ -23,6 +23,10 @@ from accuretta.runtime.model_observation import _client_context_by_chat
 from accuretta.security.approvals import request_approval
 from accuretta.security.data_paths import is_data_path
 from accuretta.security.hard_blocks import _catastrophic_cmd
+from accuretta.security.mac_gate import mac_lookup_script
+from accuretta.security.mac_gate import mac_stop_lookup_keys
+from accuretta.security.mac_gate import note_mac_run
+from accuretta.security.mac_gate import parse_mac_lookup
 from accuretta.security.path_guards import DATA_PATH_ERROR
 from accuretta.security.path_guards import is_in_workspace
 from accuretta.tools.remote_helpers import _resolved_remote_roots
@@ -64,8 +68,10 @@ def _normalize_remote_path(row: dict, raw: str) -> str:
     return value
 
 
-def _confirm_remote_path(row: dict, path: str, *, directory: bool = False) -> tuple[str, str]:
-    """Resolve parent symlinks on the Mac and re-check the verified root fence."""
+def _confirm_remote_path(row: dict, path: str, *, directory: bool = False,
+                         exists: list | None = None) -> tuple[str, str]:
+    """Resolve parent symlinks on the Mac and re-check the verified root fence.
+    For a file, `exists` (when given) gets whether it is already there."""
     quoted = shlex.quote(path)
     if directory:
         command = f"test -d {quoted} && cd -P -- {quoted} && pwd -P"
@@ -73,6 +79,7 @@ def _confirm_remote_path(row: dict, path: str, *, directory: bool = False) -> tu
         command = (
             f"test ! -L {quoted} || exit 74; parent=$(dirname -- {quoted}); "
             f"base=$(basename -- {quoted}); real_parent=$(cd -P -- \"$parent\" 2>/dev/null && pwd -P) || exit 75; "
+            "if test -e \"$real_parent/$base\"; then echo EXISTS; else echo NEW; fi; "
             "printf '%s/%s\\n' \"$real_parent\" \"$base\""
         )
     result = _run_remote_process(row, command, timeout=25, max_stdout=4096, stream_name="")
@@ -87,6 +94,8 @@ def _confirm_remote_path(row: dict, path: str, *, directory: bool = False) -> tu
     roots = _resolved_remote_roots(row)
     if not any(resolved == root or resolved.startswith(root.rstrip("/") + "/") for root in roots):
         return "", "The resolved Mac path escapes this pairing's allowed folders."
+    if exists is not None and not directory:
+        exists.append(len(lines) < 2 or lines[-2].strip() != "NEW")
     return resolved, ""
 
 
@@ -119,6 +128,10 @@ def _remote_command_refusal(command: str) -> str:
         (r"\bcsrutil\b", "changes macOS System Integrity Protection"),
         (r"\bsecurity\s+authorizationdb\b", "changes macOS authorization policy"),
         (r"\blaunchctl\s+(bootstrap|bootout)\s+system\b", "changes system launch services"),
+        (r"\btmutil\s+(delete|deletelocalsnapshots|thinlocalsnapshots|disable)\b",
+         "deletes or turns off Time Machine backups"),
+        (r"\bspctl\s+--(master|global)-disable\b", "turns off Gatekeeper"),
+        (r"\bsocketfilterfw\b[^;&|]*--setglobalstate\s+off\b", "turns off the Mac firewall"),
     )
     for pattern, reason in rules:
         if re.search(pattern, lowered):
@@ -166,13 +179,18 @@ def tool_remote_shell(args: dict) -> dict:
             "refused_command": command,
         }
     if not _remote_command_is_read_only(command):
+        details = {
+            "kind": "remote_shell",
+            "machine": row.get("id"), "target": row.get("label"),
+            "mac_roots": _resolved_remote_roots(row), "mac_home": row.get("home"),
+        }
+        owners = _remote_stop_lookup(row, command)
+        if owners is not None:
+            details["mac_owners"] = owners
         approval = request_approval(
             title=f"Run on {row.get('label') or 'paired Mac'}",
             command=command,
-            details={
-                "kind": "remote_shell", "force_prompt": True,
-                "machine": row.get("id"), "target": row.get("label"),
-            },
+            details=details,
         )
         if approval.get("decision") != "approve":
             return {"error": f"user denied remote command ({approval.get('status')})"}
@@ -180,7 +198,30 @@ def tool_remote_shell(args: dict) -> dict:
         row, command, timeout=args.get("timeout"), max_stdout=240_000,
         stream_name="remote_shell",
     )
-    return _remote_text_result(result)
+    result = _remote_text_result(result)
+    try:
+        note_mac_run(str(row.get("id") or ""), command, result.get("stdout") or "", str(row.get("home") or ""))
+    except Exception:
+        pass
+    return result
+
+
+def _remote_stop_lookup(row: dict, command: str) -> dict | None:
+    """Before a command that stops programs on the Mac: which processes it
+    would hit (a port's listener, a pkill pattern, a process id), so Soft can
+    tell Accuretta's own or the shared folders' programs from the user's, as it
+    does on the PC. None when there is nothing to look up or the look-up failed."""
+    try:
+        keys = mac_stop_lookup_keys(command)
+    except Exception:
+        return None
+    if not keys:
+        return None
+    result = _run_remote_process(row, mac_lookup_script(keys), timeout=15, max_stdout=64_000, stream_name="")
+    if not result.get("ok"):
+        return None
+    found = parse_mac_lookup((result.get("stdout_bytes") or b"").decode("utf-8", "replace"))
+    return {k: v for k, v in found.items() if k in keys} or None
 
 
 def tool_remote_list_directory(args: dict) -> dict:
@@ -303,16 +344,18 @@ def _remote_expected_hash(row: dict, path: str, explicit: str = "") -> str:
 
 def _remote_write_approved_payload(row: dict, path: str, payload: bytes,
                                    expected_sha256: str = "",
-                                   title: str = "Write file on paired Mac") -> dict:
+                                   title: str = "Write file on paired Mac",
+                                   replaces: bool = True) -> dict:
     if len(payload) > _remote_payload_limit():
         return {"error": "File exceeds the configured remote transfer limit."}
     approval = request_approval(
         title=title,
         command=f"Write {len(payload)} bytes to {path}",
         details={
-            "kind": "remote_file_write", "force_prompt": True,
+            "kind": "remote_file_write",
             "machine": row.get("id"), "path": path,
             "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest(),
+            "replaces": replaces, "checked": bool(expected_sha256),
         },
     )
     if approval.get("decision") != "approve":
@@ -348,16 +391,18 @@ def tool_remote_file_begin(args: dict) -> dict:
         path = _normalize_remote_path(row, args.get("path") or "")
     except ValueError as exc:
         return {"error": str(exc)}
-    path, path_error = _confirm_remote_path(row, path)
+    exists: list = []
+    path, path_error = _confirm_remote_path(row, path, exists=exists)
     if path_error:
         return {"error": path_error}
     approval = request_approval(
         title=f"Prepare a large file on {row.get('label') or 'paired Mac'}",
         command=f"Assemble one file in chunks, then write atomically to {path}",
         details={
-            "kind": "remote_file_write", "force_prompt": True,
+            "kind": "remote_file_write",
             "machine": row.get("id"), "path": path,
             "max_bytes": _remote_payload_limit(),
+            "replaces": not exists or exists[0], "checked": bool(_remote_expected_hash(row, path)),
         },
     )
     if approval.get("decision") != "approve":
@@ -477,7 +522,8 @@ def tool_remote_write_file(args: dict) -> dict:
         path = _normalize_remote_path(row, args.get("path") or "")
     except ValueError as exc:
         return {"error": str(exc)}
-    path, path_error = _confirm_remote_path(row, path)
+    exists: list = []
+    path, path_error = _confirm_remote_path(row, path, exists=exists)
     if path_error:
         return {"error": path_error}
     content = args.get("content")
@@ -501,6 +547,7 @@ def tool_remote_write_file(args: dict) -> dict:
     result = _remote_write_approved_payload(
         row, path, payload, expected,
         title=f"Write file on {row.get('label') or 'paired Mac'}",
+        replaces=not exists or exists[0],
     )
     if result.get("ok"):
         result.update(source_meta)
@@ -520,7 +567,8 @@ def tool_remote_copy_to(args: dict) -> dict:
         destination = _normalize_remote_path(row, args.get("destination") or "")
     except ValueError as exc:
         return {"error": str(exc)}
-    destination, path_error = _confirm_remote_path(row, destination)
+    exists: list = []
+    destination, path_error = _confirm_remote_path(row, destination, exists=exists)
     if path_error:
         return {"error": path_error}
     size = os.path.getsize(source)
@@ -529,7 +577,9 @@ def tool_remote_copy_to(args: dict) -> dict:
     approval = request_approval(
         title=f"Copy file to {row.get('label') or 'paired Mac'}",
         command=f"{source} -> {destination} ({size} bytes)",
-        details={"kind": "remote_file_copy", "force_prompt": True, "machine": row.get("id"), "path": destination},
+        details={"kind": "remote_file_copy", "machine": row.get("id"), "path": destination,
+                 "direction": "to_mac", "replaces": not exists or exists[0],
+                 "checked": bool(_remote_expected_hash(row, destination))},
     )
     if approval.get("decision") != "approve":
         return {"error": f"user denied file transfer ({approval.get('status')})"}
@@ -562,7 +612,8 @@ def tool_remote_copy_from(args: dict) -> dict:
     approval = request_approval(
         title=f"Copy file from {row.get('label') or 'paired Mac'}",
         command=f"{source} -> {destination} ({meta['size']} bytes)",
-        details={"kind": "remote_file_copy", "force_prompt": True, "machine": row.get("id"), "path": source},
+        details={"kind": "remote_file_copy", "machine": row.get("id"), "path": source,
+                 "direction": "from_mac"},
     )
     if approval.get("decision") != "approve":
         return {"error": f"user denied file transfer ({approval.get('status')})"}

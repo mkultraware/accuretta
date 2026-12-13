@@ -74,6 +74,7 @@ def llama_caps(bin_path: str = "") -> dict:
             caps["checkpoint_min_step"] = "--checkpoint-min-step" in help_txt
             caps["checkpoint_every_n"] = "--checkpoint-every-n-tokens" in help_txt
             caps["moe_cache"] = "--moe-cache-mib" in help_txt
+            caps["slot_save"] = "--slot-save-path" in help_txt
             caps["fit_target"] = "--fit-target" in help_txt
             # How to load the weights without keeping a memory-mapped copy:
             # newer builds take --load-mode, older ones --no-mmap.

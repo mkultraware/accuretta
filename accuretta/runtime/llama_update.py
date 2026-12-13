@@ -151,7 +151,13 @@ def llama_update_status(check: bool = False) -> dict:
     latest_build = _tag_build(latest.get("tag", ""))
     with UPDATE_LOCK:
         job = dict(UPDATE_STATE)
+    try:
+        from accuretta.runtime import llama_fix
+        fix = llama_fix.fix_state(server)
+    except Exception:
+        fix = ""
     return {
+        "fix": fix,
         "supported": supported,
         "offline": bool(_offline_active),
         "path": server,

@@ -263,7 +263,7 @@ class GoalRowTests(unittest.TestCase):
         self.assertEqual(bridge._goal_summary("  build\n the   parser "), "build the parser")
         self.assertEqual(len(bridge._goal_summary("x" * 900)), 500)
 
-    def test_the_row_sits_in_the_box_and_ends_the_goal(self):
+    def test_the_row_sits_in_the_strip_and_ends_the_goal(self):
         html = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
         inbox = html[html.index('<div class="composer-inbox">'):]
         self.assertIn('id="composer-goal"', inbox[:inbox.index('id="revealer-deck"')])
@@ -275,14 +275,28 @@ class GoalRowTests(unittest.TestCase):
 
 
 class ComposerInboxTests(unittest.TestCase):
-    def test_notices_and_the_queue_sit_inside_the_box(self):
+    def test_notices_and_the_queue_sit_in_the_strip_above_the_box(self):
+        # The box never changes size for them: they take the strip's one line.
         html = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
-        box = html[html.index('<div class="composer">'):]
-        box = box[:box.index('<div class="composer-tools">')]
-        self.assertIn('<div class="composer-inbox">', box)
-        self.assertIn('id="revealer-deck"', box)
-        self.assertIn('id="message-queue"', box)
+        strip = html[html.index('<div class="composer-projects"'):]
+        strip = strip[:strip.index('<div class="composer">')]
+        self.assertIn('<div class="composer-inbox">', strip)
+        self.assertIn('id="revealer-deck"', strip)
+        self.assertIn('id="message-queue"', strip)
+        self.assertIn('class="strip-more"', strip)
         self.assertEqual(html.count('id="revealer-deck"'), 1)
+
+    def test_an_answered_approval_is_not_drawn_again_by_a_late_resync(self):
+        # Clicking Approve in an unfocused window also fires the focus resync.
+        files = (bridge.ROOT / "web" / "ui" / "ui-file-tree.js").read_text(encoding="utf-8")
+        load = files[files.index("async function loadApprovals("):]
+        load = load[:load.index("renderApprovals()")]
+        self.assertIn("if (!decidedApprovals.has(approval.id)) state.approvals.set(approval.id, approval);", load)
+
+    def test_phones_show_the_strip_only_while_something_needs_it(self):
+        css = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")
+        self.assertIn("#app .composer-wrap > .composer-projects.inbox-on {\n    display: flex !important; position: absolute;",
+                      css.replace("\r\n", "\n"))
 
     def test_the_edit_banner_joins_them(self):
         banner = APP[APP.index("function renderEditBanner()"):]

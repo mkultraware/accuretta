@@ -315,8 +315,7 @@ window.Acc.sections["effort-stream"] = ({
   document.addEventListener("visibilitychange", () => { if (!document.hidden) kickEffortDots(); });
 
   // Reload the model list, then re-mirror it everywhere it shows (settings
-  // dropdown, pill, dropdown menu). Module scope so loadModelByPath and
-  // autoRetuneOnBoot can call it.
+  // dropdown, pill, dropdown menu). Module scope so loadModelByPath can call it.
   async function refreshModels() {
     await loadModels();
     populateSettingsForm();

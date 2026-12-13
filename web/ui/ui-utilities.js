@@ -13,12 +13,15 @@ window.Acc.sections["utilities"] = ({
     const deck = $("#revealer-deck");
     if (!deck) return null;
 
-    const heightBefore = _deckHeightBefore(deck);
     const previous = key ? _toasts.get(key) : null;
     const row = previous?.isConnected ? previous : document.createElement("div");
     clearTimeout(row._dismissTimer);
     clearTimeout(row._removeTimer);
+    // A notice updated in place keeps its spot in the strip (strip-* classes),
+    // so progress text doesn't replay the line's entrance on every update.
+    const stripClasses = [...row.classList].filter(c => c.startsWith("strip-"));
     row.className = `revealer-card notifications ${kind}`;
+    row.classList.add(...stripClasses);
     row.dataset.cardType = "notifications";
 
     const dotKind = kind === "error" || kind === "err" ? "err"
@@ -29,14 +32,14 @@ window.Acc.sections["utilities"] = ({
     const cleanMsg = html ? String(msg) : esc(String(msg));
 
     row.innerHTML = `
-      <div class="status-tab-primary" style="width:100%;padding:0;">
+      <div class="status-tab-primary">
         <div class="status-tab-left">
           <span class="status-dot ${dotKind}"></span>
           <span class="status-env-badge env-agent">${badgeText}</span>
           <span class="status-task-title" title="${cleanMsg.replace(/<[^>]*>/g, '')}">${cleanMsg}</span>
         </div>
         <div class="status-tab-right">
-          <button type="button" class="status-action-btn" data-act="dismiss">Dismiss</button>
+          <button type="button" class="strip-dismiss" data-act="dismiss" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x" aria-hidden="true"></i></button>
         </div>
       </div>
     `;
@@ -47,15 +50,11 @@ window.Acc.sections["utilities"] = ({
       _syncDeckStack();
       if (deck.children.length === 0) deck.innerHTML = "";
     };
-    // Fade the notice while the tab closes over it, then take it out.
+    // Fade the notice out of the strip, then take it out.
     const closeRow = () => {
       if (!row.isConnected || row.classList.contains("fade-out")) return;
-      const from = _deckHeightBefore(deck);
-      row.style.display = "none";
-      const to = _deckHeightNow(deck);
-      row.style.display = "";
       row.classList.add("fade-out");
-      _deckHeightSlide(deck, from, to, removeRow);
+      row._removeTimer = setTimeout(removeRow, 180);
     };
     const dismissBtn = row.querySelector('[data-act="dismiss"]');
     if (dismissBtn) {
@@ -70,65 +69,11 @@ window.Acc.sections["utilities"] = ({
     if (firstDeckCard) deck.insertBefore(row, firstDeckCard);
     else deck.appendChild(row);
     _syncDeckStack();
-    _deckHeightSlide(deck, heightBefore, _deckHeightNow(deck));
 
     row._dismissTimer = setTimeout(closeRow, ms);
 
     if (key) _toasts.set(key, row);
     return row;
-  }
-
-  // The tab above the composer changes height when a notice arrives or leaves.
-  // Slide between the two heights so the composer's top edge doesn't jump.
-  // The deck sits in the composer's inbox, which is hidden while empty and
-  // carries the spacing under it, so the inbox is the box that slides.
-  function _deckBox(deck) {
-    return deck.closest(".composer-inbox") || deck;
-  }
-
-  function _deckHeightBefore(deck) {
-    const box = _deckBox(deck);
-    const height = box.getBoundingClientRect().height;
-    box._heightAnim?.cancel();   // runs any pending removal, after measuring
-    return height;
-  }
-
-  function _deckHeightNow(deck) {
-    const box = _deckBox(deck);
-    // watchComposerInbox reveals the inbox a moment later; do it now so the
-    // height it is about to take can be measured.
-    if (box !== deck && deck.children.length) box.classList.add("has-items");
-    return box.getBoundingClientRect().height;
-  }
-
-  function _deckHeightSlide(deck, from, to, after = null) {
-    const box = _deckBox(deck);
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || !box.animate || Math.abs(to - from) < 1) { after?.(); return; }
-    // Opening from nothing or closing to nothing: ease the gap under the box too.
-    const start = { height: `${from}px`, overflow: "hidden" };
-    const end = { height: `${to}px`, overflow: "hidden" };
-    if (from < 1) start.marginBottom = "0px";
-    if (to < 1) {
-      end.marginBottom = "0px";
-      // An emptied inbox is hidden straight away; hold it open while it closes.
-      const shown = getComputedStyle(box).display;
-      if (shown !== "none") start.display = end.display = shown;
-    }
-    const anim = box.animate([start, end], {
-      duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)", fill: after ? "forwards" : "none",
-    });
-    box._heightAnim = anim;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      if (box._heightAnim === anim) box._heightAnim = null;
-      after?.();
-      anim.cancel();
-    };
-    anim.onfinish = finish;
-    anim.oncancel = finish;
   }
 
   // In the unified docked tab, avoid stacked floating card depth layers
@@ -857,7 +802,7 @@ window.Acc.sections["utilities"] = ({
     }
   }
   return {
-    _toasts, _deckHeightBefore, _deckHeightNow, _deckHeightSlide, _syncDeckStack, toast,
+    _toasts, _syncDeckStack, toast,
     requestModelLoad, positionAppUpdateCard, initAppUpdateCheck, buildFoldDivider,
     buildModelSwitchDivider, modelSwitchPoints, syncLiveModelSwitchDivider, isRenderedMessage,
     foldBoundaryVisibleIdx, ensureCompactionRow, finishCompactionRow, ensureSkillSaveRow,

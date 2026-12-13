@@ -64,6 +64,7 @@ from accuretta.agent.system_prompt import ensure_system_context
 from accuretta.agent.system_prompt import rescan_system_context
 from accuretta.agent.tool_bundles import _TOOL_BUNDLE_LOCK
 from accuretta.agent.tool_bundles import _auto_unlock_bundles
+from accuretta.agent.tool_bundles import _restore_chat_bundles
 from accuretta.agent.tool_bundles import _unlock_bundle
 from accuretta.agent.tool_dispatch import invoke_tool
 from accuretta.agent.tool_history import _tool_call_history
@@ -117,6 +118,7 @@ from accuretta.core.paths import DATA
 from accuretta.core.paths import ROOT
 from accuretta.core.paths import SETTINGS_FILE
 from accuretta.core.persistence import _normalize_composer_mode
+from accuretta.core.persistence import mark_chat_deleted
 from accuretta.core.persistence import save_json
 from accuretta.core.safe_fs import safe_exists
 from accuretta.core.safe_fs import safe_rglob_files
@@ -155,6 +157,7 @@ from accuretta.runtime.auto_tune import _tune_budget_gb
 from accuretta.runtime.auto_tune import auto_tune
 from accuretta.runtime.command_kill import _kill_current_command
 from accuretta.runtime.command_kill import cancel_chat
+from accuretta.server.chat_purge import purge_deleted_chat
 from accuretta.runtime.gguf import read_gguf_metadata
 from accuretta.runtime.gguf_split import gguf_split_parts
 from accuretta.runtime.gguf_split import is_secondary_split
@@ -724,7 +727,12 @@ class Handler(BaseHTTPRequestHandler):
                 cid = p.split("/")[-1]
                 chats = get_chats()
                 if cid in chats["chats"]:
-                    chats["chats"].pop(cid)
+                    # Deleted means gone: stop its turn, keep a copy still out
+                    # (that turn, another window) from saving it back, then
+                    # clear what data/ kept about it.
+                    mark_chat_deleted(cid)
+                    cancel_chat(cid)
+                    record = chats["chats"].pop(cid)
                     chats["order"] = [x for x in chats["order"] if x != cid]
                     save_json(CHATS_FILE, chats)
                     shutil.rmtree(VERSIONS_DIR / cid, ignore_errors=True)
@@ -740,6 +748,8 @@ class Handler(BaseHTTPRequestHandler):
                         _unlocked_bundles_by_chat.pop(cid, None)
                     _client_context_by_chat.pop(cid, None)
                     _CTX_EST_CACHE.pop(cid, None)
+                    threading.Thread(target=purge_deleted_chat, args=(cid, record),
+                                     name="chat-purge", daemon=True).start()
                     return self._send_json(200, {"ok": True})
                 return self._send_json(404, {"error": "not found"})
             if p == "/api/cmd-history":
@@ -2848,6 +2858,9 @@ class Handler(BaseHTTPRequestHandler):
             _set_goal_mode(chat_id, True)
         goal_active_now = _chat_in_goal_mode(chat_id)
 
+        # Bundles this chat loaded before a restart come back first, so the tool
+        # list matches the last turn (see _restore_chat_bundles).
+        _restore_chat_bundles(chat_id, chat)
         # An explicit request to operate a desktop app unlocks the desktop bundle
         # right away instead of making a small model discover it (and drift toward
         # PowerShell).
@@ -3101,6 +3114,10 @@ class Handler(BaseHTTPRequestHandler):
                 _mu = final.pop("_mission_updates", None)
                 if isinstance(_mu, dict):
                     chat["mission"] = _mu
+                # The bundles loaded so far, so a restart restores the same tool list.
+                _bundles = sorted(_unlocked_bundles_by_chat.get(chat_id, ()))
+                if _bundles or chat.get("tool_bundles"):
+                    chat["tool_bundles"] = _bundles
                 _au = final.pop("_activity_updates", None)
                 if isinstance(_au, list):
                     chat["activity"] = [a for a in _au if isinstance(a, dict)][-_ACTIVITY_MAX:]

@@ -7,9 +7,15 @@ last context checkpoint, often 8K+ tokens back. Now notes stay put and a new
 one is added only when the text changes, so within a task each request is an
 exact extension of the previous one.
 """
+import json
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
 import bridge
+from _patching import bridge_patch
+from accuretta.agent import token_budget
 
 HEADER = "[task state from the harness: follow it]"
 VERIFY = "Verification: capture a reproducing check before editing."
@@ -104,6 +110,41 @@ class StateNotesTests(unittest.TestCase):
         self.assertEqual(notes.apply(list(conv), HEADER, [], "user", 0), conv)
 
 
+class OnceSectionTests(unittest.TestCase):
+    """An attached skill (1.7k tokens) used to ride in every full note. A few
+    plan updates filled the kept notes past their cap, they were all dropped,
+    and the model read the whole chat again: 30,530 tokens mid-task on Qwen4
+    (2026-12-11). It now goes out once while a kept note still carries it."""
+
+    SKILL = "=== ACTIVE SKILL: frontend-design (user-loaded) ===\n" + "Use a 4px grid. " * 120
+
+    def rounds(self, n, skill):
+        notes = bridge._StateNotes()
+        conv = [{"role": "user", "content": "build the page"}]
+        sent = []
+        for r in range(n):
+            if r:
+                conv += [asst(r), tool(r)]
+            plan = f"=== ACTIVE PLAN ===\n- active: step {r}"
+            sent.append(notes.apply(list(conv), HEADER, [VERIFY, skill, plan], "user", r))
+        return sent
+
+    def test_the_skill_is_sent_once_across_plan_updates(self):
+        sent = self.rounds(5, self.SKILL)
+        last = sent[-1]
+        self.assertEqual(sum(self.SKILL in str(m.get("content")) for m in last), 1)
+        self.assertEqual(sum(HEADER in str(m.get("content")) for m in last), 5)
+        for earlier, later in zip(sent, sent[1:]):
+            self.assertEqual(later[:len(earlier) - 1], earlier[:-1])
+
+    def test_after_a_reset_the_skill_comes_back(self):
+        big = "=== ACTIVE SKILL: huge ===\n" + "step. " * 6000
+        sent = self.rounds(3, big)
+        for one in sent:
+            self.assertEqual(sum(big in str(m.get("content")) for m in one), 1)
+            self.assertIn(big, str(one[-1].get("content")))
+
+
 class CarriedNotesTests(unittest.TestCase):
     """Where earlier reasoning goes back to the model (Qwen4), the previous
     turn's notes stay put when the user sends a new message. When they
@@ -114,6 +155,11 @@ class CarriedNotesTests(unittest.TestCase):
     def setUp(self):
         bridge._CARRIED_STATE_NOTES.clear()
         self.addCleanup(bridge._CARRIED_STATE_NOTES.clear)
+        self.notes_dir = Path(tempfile.mkdtemp()) / "state_notes"
+        self.addCleanup(shutil.rmtree, self.notes_dir.parent, True)
+        patcher = bridge_patch("_STATE_NOTES_DIR", self.notes_dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def turn(self, chat_id, conv, carry, n_rounds=3, sections=(VERIFY,)):
         """One turn: tool rounds on a reloaded copy of the chat, like the
@@ -164,6 +210,51 @@ class CarriedNotesTests(unittest.TestCase):
         sent2, _ = self.turn("chat-a", stored + [{"role": "user", "content": "next"}], carry=True, n_rounds=1)
         notes = [i for i, m in enumerate(sent2[0]) if HEADER in str(m.get("content"))]
         self.assertEqual(notes, [len(sent2[0]) - 1])
+
+    def restart(self):
+        bridge._CARRIED_STATE_NOTES.clear()
+
+    def test_a_restart_keeps_the_prompt(self):
+        # The notes are memory and a file: after an app restart the next
+        # message still only adds to the prompt, so a chat whose model memory
+        # was loaded back from disk (kv_disk) is not read again.
+        conv = [{"role": "system", "content": "sys"}, {"role": "user", "content": "first ask"}]
+        sent1, stored = self.turn("chat-a", conv, carry=True)
+        self.restart()
+        sent2, _ = self.turn("chat-a", stored + [{"role": "user", "content": "second ask"}], carry=True)
+        self.assertEqual(sent2[0][:len(sent1[-1])], sent1[-1])
+
+    def test_the_file_is_written_only_when_the_notes_change(self):
+        writes = []
+        real = token_budget._write_saved_state_notes
+        with bridge_patch("_write_saved_state_notes",
+                          lambda cid, recs: (writes.append(len(recs)), real(cid, recs))):
+            self.turn("chat-a", [{"role": "user", "content": "first ask"}], carry=True, n_rounds=4)
+        self.assertEqual(writes, [1])
+        saved = json.loads((self.notes_dir / "chat-a.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["chat_id"], "chat-a")
+        self.assertEqual(saved["notes"][0]["body"], HEADER + "\n" + VERIFY)
+
+    def test_reasoning_stripping_models_write_no_file(self):
+        self.turn("chat-a", [{"role": "user", "content": "first ask"}], carry=False)
+        self.assertFalse(self.notes_dir.exists() and any(self.notes_dir.iterdir()))
+
+    def test_a_damaged_or_foreign_file_is_ignored(self):
+        self.notes_dir.mkdir(parents=True)
+        (self.notes_dir / "chat-a.json").write_text("{ half written", encoding="utf-8")
+        (self.notes_dir / "chat-b.json").write_text(json.dumps(
+            {"chat_id": "chat-z", "notes": [{"body": "x", "kind": "after", "role": "user",
+                                             "full": True, "digest": "d", "nth": 0}]}), encoding="utf-8")
+        for cid in ("chat-a", "chat-b"):
+            sent, _ = self.turn(cid, [{"role": "user", "content": "first ask"}], carry=True, n_rounds=1)
+            self.assertEqual(sum(HEADER in str(m.get("content")) for m in sent[0]), 1)
+
+    def test_a_deleted_chat_loses_its_notes(self):
+        self.turn("chat-a", [{"role": "user", "content": "first ask"}], carry=True, n_rounds=1)
+        self.assertTrue((self.notes_dir / "chat-a.json").exists())
+        token_budget._forget_state_notes("chat-a")
+        self.assertFalse((self.notes_dir / "chat-a.json").exists())
+        self.assertNotIn("chat-a", bridge._CARRIED_STATE_NOTES)
 
     def test_repeated_words_keep_each_note_on_its_own_message(self):
         conv = [{"role": "user", "content": "continue"}]

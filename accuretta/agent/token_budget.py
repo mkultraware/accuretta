@@ -8,7 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
+from accuretta.core.paths import DATA
+from accuretta.core.persistence import _DELETED_CHAT_IDS
+from accuretta.core.persistence import load_json
+from accuretta.core.persistence import save_json
 
 from accuretta.core.tokens import (  # noqa: F401  re-export: moved 2026-11-23
     CHARS_PER_TOKEN,
@@ -103,6 +108,10 @@ def truncate_messages(msgs: list[dict], max_tokens: int, reserve: int = 256,
 _STATE_NOTE_SLOW_PREFIXES = ("=== RECENT TOOL LEDGER", "=== STRUCTURED CONTINUITY", "=== GOAL CLOCK")
 
 
+# Note sections sent once while a kept note still carries them (see _apply).
+_STATE_NOTE_ONCE_PREFIXES = ("=== ACTIVE SKILL",)
+
+
 _STATE_NOTE_REFRESH_EVERY = 4
 
 
@@ -116,8 +125,9 @@ _STATE_NOTE_FULL_EVERY = 16
 _STATE_NOTE_KEEP_TOKENS = 6000
 
 
-# Notes carried from one turn to the next, per chat (memory only, never saved
-# with the chat, so compaction and the stored history never see them). Used
+# Notes carried from one turn to the next, per chat (in memory and in the
+# chat's own file under data/state_notes, never saved with the chat, so
+# compaction and the stored history never see them). Used
 # only when earlier reasoning is sent back too (see _StateNotes carry=True):
 # then the note was the only earlier text a new message changed. Dropping it
 # made hybrid models (Qwen4) re-read from their last checkpoint, often near the
@@ -126,6 +136,64 @@ _STATE_NOTE_KEEP_TOKENS = 6000
 # notes there stay turn-local as before.
 _CARRIED_STATE_NOTES: dict[str, list[dict]] = {}
 _CARRIED_STATE_NOTES_MAX_CHATS = 64
+
+
+# The carried notes are also kept on disk, one small file per chat, still apart
+# from the stored chat. In memory only, an app restart lost them: the next
+# message's prompt then differed from the third message on, so a chat whose
+# model memory was loaded back from disk (kv_disk) was read again almost whole
+# anyway. A file is written only when the notes change, the newest
+# _CARRIED_STATE_NOTES_MAX_CHATS are kept, and a chat's file goes with the chat
+# (chat_purge).
+_STATE_NOTES_DIR = DATA / "state_notes"
+_SAVED_NOTE_FIELDS = {"body": str, "kind": str, "role": str, "full": bool, "digest": str, "nth": int}
+
+
+def _state_notes_file(chat_id: str):
+    return _STATE_NOTES_DIR / (re.sub(r"[^A-Za-z0-9_-]", "_", chat_id)[:80] + ".json")
+
+
+def _load_saved_state_notes(chat_id: str) -> list[dict]:
+    """The notes a chat had when the app last ran ([] for none, or a file that
+    is damaged or belongs to another chat)."""
+    try:
+        row = load_json(_state_notes_file(chat_id), None)
+    except Exception:
+        return []
+    if not isinstance(row, dict) or row.get("chat_id") != chat_id:
+        return []
+    out = []
+    for rec in row.get("notes") or []:
+        if (isinstance(rec, dict) and rec.get("kind") in ("inside", "after")
+                and all(isinstance(rec.get(k), t) for k, t in _SAVED_NOTE_FIELDS.items())):
+            out.append({k: rec[k] for k in _SAVED_NOTE_FIELDS})
+    return out
+
+
+def _write_saved_state_notes(chat_id: str, records: list[dict]) -> None:
+    path = _state_notes_file(chat_id)
+    try:
+        if not records or chat_id in _DELETED_CHAT_IDS:
+            path.unlink(missing_ok=True)
+            return
+        new_file = not path.exists()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        save_json(path, {"chat_id": chat_id, "notes": records})
+        if new_file:
+            files = sorted(path.parent.glob("*.json"), key=lambda p: p.stat().st_mtime)
+            for old in files[:-_CARRIED_STATE_NOTES_MAX_CHATS]:
+                old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _forget_state_notes(chat_id: str) -> None:
+    """A deleted chat's notes, in memory and on disk."""
+    _CARRIED_STATE_NOTES.pop(chat_id, None)
+    try:
+        _state_notes_file(chat_id).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _note_anchor_digest(m: dict) -> str:
@@ -163,8 +231,14 @@ class _StateNotes:
         # a fresh note, as before; only the vanishing of the old ones changes.
         self.chat_id = str(chat_id or "")
         self.carry = bool(carry and self.chat_id)
-        self.pending: list[dict] = (list(_CARRIED_STATE_NOTES.get(self.chat_id) or [])
-                                    if self.carry else [])
+        self.pending: list[dict] = []
+        if self.carry:
+            # After a restart the notes come from the chat's file.
+            self.pending = list(_CARRIED_STATE_NOTES[self.chat_id]
+                                if self.chat_id in _CARRIED_STATE_NOTES
+                                else _load_saved_state_notes(self.chat_id))
+        # What the chat's file holds, so _save writes only a change.
+        self._on_disk: list[dict] = list(self.pending)
 
     def kept_tokens(self) -> int:
         """Prompt the kept notes add on top of the trimmed messages."""
@@ -205,6 +279,9 @@ class _StateNotes:
             _CARRIED_STATE_NOTES[self.chat_id] = records
             while len(_CARRIED_STATE_NOTES) > _CARRIED_STATE_NOTES_MAX_CHATS:
                 _CARRIED_STATE_NOTES.pop(next(iter(_CARRIED_STATE_NOTES)))
+        if records != self._on_disk:
+            _write_saved_state_notes(self.chat_id, records)
+            self._on_disk = list(records)
 
     def apply(self, wire: list[dict], header: str, sections: list[str], role: str,
               round_no: int, allow_new: bool = True,
@@ -245,9 +322,18 @@ class _StateNotes:
                 anchor = wire[-1]
                 kind = ("inside" if anchor.get("role") == "tool"
                         and isinstance(anchor.get("content"), str) else "after")
-                body = header + "\n" + "\n\n".join(sections if full else brief)
                 # Same anchor as the newest note (no new message since): replace it.
                 self.placed = [p for p in self.placed if p["anchor"] is not anchor]
+                # A section that never changes (the attached skill) goes out once:
+                # it stays in the prompt with the note that carried it. Repeated in
+                # every full note it filled the kept notes past
+                # _STATE_NOTE_KEEP_TOKENS within a few plan updates, and each reset
+                # made the model read the whole chat again (2026-12-11: a 1.7k-token
+                # skill, 30,530 tokens re-read mid-task). Sent again after a reset.
+                parts = [s for s in sections
+                         if not (s.startswith(_STATE_NOTE_ONCE_PREFIXES)
+                                 and any(s in p["body"] for p in self.placed))]
+                body = header + "\n" + "\n\n".join(parts if full else brief)
                 self.placed.append({"anchor": anchor, "body": body, "kind": kind,
                                     "role": role, "full": full})
                 self.fast, self.sent_round = fast, round_no

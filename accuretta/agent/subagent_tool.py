@@ -35,6 +35,7 @@ from accuretta.core.endpoints import LLAMA
 from accuretta.core.settings import get_settings
 from accuretta.core.tool_names import _resolve_tool_name
 from accuretta.core.tool_registry import TOOLS
+from accuretta.runtime import kv_disk
 from accuretta.runtime.llama_post import _savings_note_completion
 from accuretta.runtime.llama_process import _llama_props_ctx
 from accuretta.runtime.model_presets import _model_features
@@ -107,6 +108,7 @@ def _subagent_complete(chat_id: str, messages: list[dict], tools: list[dict]) ->
     req = urllib.request.Request(
         f"{LLAMA}/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"}, method="POST")
+    kv_disk.other_use(LLAMA)
     with urllib.request.urlopen(req, timeout=900) as resp:
         # Registered so Stop closes the in-flight request, as it does for
         # the main stream.

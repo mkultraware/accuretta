@@ -76,7 +76,7 @@
 
   // ---------- utilities ----------
   const {
-    _toasts, _deckHeightBefore, _deckHeightNow, _deckHeightSlide, _syncDeckStack, toast,
+    _toasts, _syncDeckStack, toast,
     requestModelLoad, positionAppUpdateCard, initAppUpdateCheck, buildFoldDivider,
     buildModelSwitchDivider, modelSwitchPoints, syncLiveModelSwitchDivider, isRenderedMessage,
     foldBoundaryVisibleIdx, ensureCompactionRow, finishCompactionRow, ensureSkillSaveRow,
@@ -610,8 +610,8 @@
     loadApprovals, startApprovalSync,
   } = Acc.sections["file-tree"](
     {
-      $, SOURCE_VIEW_LANGS, SVG_BOOK, SVG_EYE, SVG_PYCHECK, _deckHeightBefore, _deckHeightNow,
-      _deckHeightSlide, api, appendSandboxText: (...args) => appendSandboxText(...args),
+      $, SOURCE_VIEW_LANGS, SVG_BOOK, SVG_EYE, SVG_PYCHECK,
+      api, appendSandboxText: (...args) => appendSandboxText(...args),
       appendTerminalText: (...args) => appendTerminalText(...args), approvalIconSvg,
       downloadWorkspaceFile, esc, notifyApproval, previewWorkspaceHtml, previewWorkspaceMarkdown,
       previewWorkspaceSource, renderChatList, runPythonCheck, shortPath, state, tcardSync, toast,

@@ -18,6 +18,7 @@ from accuretta.core.settings import get_settings
 from accuretta.runtime.gpu_detect import _tune_card_gb
 from accuretta.runtime.gpu_detect import _tune_gpus
 from accuretta.runtime.gpu_detect import detect_vram_gb
+from accuretta.runtime.kv_sizing import _KV_DTYPE_BYTES
 from accuretta.runtime.kv_sizing import _decode_bytes_per_token
 from accuretta.runtime.kv_sizing import _hybrid_info
 from accuretta.runtime.kv_sizing import _kv_total_bytes
@@ -29,6 +30,8 @@ from accuretta.runtime.llama_bin import _fit_params_bin
 from accuretta.runtime.llama_bin import find_llama_bin
 from accuretta.runtime.llama_caps import llama_caps
 from accuretta.runtime.llama_process import _llama
+from accuretta.runtime.llama_vram_budget import llama_usable_mib
+from accuretta.runtime.llama_vram_budget import remember_llama_free
 from accuretta.runtime.maya import _maya_drafter_for
 from accuretta.runtime.maya import _maya_kv_bytes_per_token
 from accuretta.runtime.maya import _process_children
@@ -830,6 +833,38 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     # -- MoE dense/expert split (analytic when GGUF carries the fields) --
     keys = profile.get("keys") or {}
     arch_name = profile.get("architecture") or ""
+
+    # Qwen4's MTP draft, as llama-server allocates it, measured on a 4090
+    # (IQ3_S, 367k context, q8_0 cache, ubatch 512):
+    # - its f16 cache holds the sparse-attention indexer too: 718 + 180 MiB,
+    #   one tenth of the main cache (one of its ten attention layers) times
+    #   f16 over q8_0;
+    # - its compute buffer is half the main one: 732 of 1,474 MiB.
+    # The flat pricing above was measured on a 27B qwen35 and left Qwen4 about
+    # 500 MiB short, enough to put a whole-GPU plan over llama.cpp's own
+    # check at start (2026-12-11). Priced from llama.cpp's estimate for the
+    # main model, and only ever added on top. Qwen4 only: no other model was
+    # measured.
+    _mtp_q4 = bool(mtp_mb and arch_name.startswith("qwen4"))
+    if _mtp_q4 and hy["hybrid"]:
+        # Its recurrent state is ~70 MiB (69.8 measured), not the 27B's ~150,
+        # so the three extra copies the draft keeps cost 3 × 70.
+        mtp_fixed_mb -= 3 * (150.0 - 70.0)
+    _kv_layers =(max(1, n_layer // hy["interval"]) if hy["hybrid"] and hy["interval"] else n_layer) or 1
+
+    def _mtp_gap(m: dict | None, c: int, ub: int, dev: str) -> float:
+        """MiB the Qwen4 MTP draft takes beyond the flat pricing, for llama.cpp's
+        estimate `m` of the main model at `c` tokens and ubatch `ub`."""
+        if not (_mtp_q4 and m):
+            return 0.0
+        _k = str(out.get("kv_cache_type") or "f16")
+        _v = str(out.get("kv_cache_type_v") or _k)
+        _main_bytes = (_KV_DTYPE_BYTES.get(_k, 2.0) + _KV_DTYPE_BYTES.get(_v, 2.0)) / 2
+        cache = float((m.get("ctx") or {}).get(dev, 0.0)) * nextn / _kv_layers * (2.0 / _main_bytes)
+        compute = 0.5 * nextn * float((m.get("compute") or {}).get(dev, 0.0))
+        return (max(0.0, cache - draft_kv_per_tok * c / (1024 * 1024))
+                + max(0.0, compute - mtp_compute_per_512 * ub / 512))
+
     dense_share = None
     if is_moe and n_layer > 0:
         exp_cnt = profile.get("expert_count", 0) or 0
@@ -1396,6 +1431,8 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                 f"not honored; using {chosen_ctx:,} instead."
             )
 
+    _llama_free_read: list = []           # one fresh reading per tune at most
+
     def _fit_avail(devs: list) -> dict:
         """MiB a new load may use on each device: free now, plus what the
         running instance holds (a reload frees it), capped by a user-set VRAM
@@ -1405,6 +1442,10 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         except Exception:
             _inst_vram = 0.0
         tier_gb = float(_s_tune.get("vram_tier_gb") or 0)
+        # llama.cpp's own limit (see llama_vram_budget): read it fresh while no
+        # model of ours holds the card, else use the last idle reading.
+        if not _inst_vram and not _llama_free_read:
+            _llama_free_read.append(remember_llama_free(model_path))
         avail: dict = {}
         for i, d in enumerate(devs):
             g = tune_gpus[i] if i < len(tune_gpus) else tune_gpus[-1]
@@ -1415,6 +1456,11 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                     others = float(g.get("total_gb") or tier_gb) * 1024 - free_mb
                     free_mb = min(free_mb, tier_gb * 1024 - max(others, 0.0))
             avail[d] = free_mb - 320.0 - (vram_reserve_gb * 1024 if i == 0 else 0.0)
+            # A plan past llama.cpp's own check makes it move part of the model
+            # to the CPU at every start, so that check is the ceiling.
+            usable = llama_usable_mib(d)
+            if usable is not None and usable < avail[d]:
+                avail[d] = usable
         return avail
 
     def _full_gpu_batch() -> int:
@@ -1436,26 +1482,59 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     # batch, ubatch, speculative pick and extras); without it, or when this
     # model's saved context wouldn't fit that way, nothing changes. A file that
     # can't hold 256k whole (Q4_K_M on 24 GB) keeps its offload.
+    _ub_whole_pin = 0
+    _whole_floor = 0          # set when a saved context yields to keeping the model whole
     if (is_moe and chosen_n_cpu_moe > 0 and arch_name.startswith("qwen4") and not honored_proven
             and src == "gguf" and bool(_s_tune.get("exact_fit", True)) and not out.get("does_not_fit")):
-        _c_whole = max(_CTX_CEILING_DEFAULT, min_ctx)
-        _b_whole = min(_full_gpu_batch(), _c_whole)
-        _ub_whole = min(max(_b_whole // 2, 512), 4096)       # the exact fit's auto ubatch
         _k_whole = out.get("kv_cache_type") or "q8_0"
-        _m_whole = _fit_params_measure(model_path, _c_whole, ngl=int(out.get("num_gpu") or 99),
-                                       n_cpu_moe=0, kv_k=_k_whole,
-                                       kv_v=out.get("kv_cache_type_v") or _k_whole,
-                                       ubatch=_ub_whole, batch=_b_whole,
-                                       flash=bool(_s_tune.get("flash_attn", True)))
+        _mtp_whole = bool(mtp_mb and spec_for_speed == "draft-mtp")
+
+        def _whole_at(c: int) -> tuple:
+            """(llama.cpp's estimate, MiB over, ubatch to pin) for every expert
+            layer on the GPU at `c` tokens. Qwen4's compute buffer grows with
+            context × ubatch, so a context too big at the auto ubatch can fit
+            whole at 512: that is tried before expert layers go to RAM (IQ3_S at
+            327k on a 4090: ~900 MiB over at 1024, fits at 512, 134 tok/s)."""
+            b = min(_full_gpu_batch(), c)
+            auto = min(max(b // 2, 512), 4096)        # the exact fit's auto ubatch
+            m, over = None, 0.0
+            for ub in sorted({auto, 512}, reverse=True):
+                m = _fit_params_measure(model_path, c, ngl=int(out.get("num_gpu") or 99),
+                                        n_cpu_moe=0, kv_k=_k_whole,
+                                        kv_v=out.get("kv_cache_type_v") or _k_whole,
+                                        ubatch=ub, batch=b, flash=bool(_s_tune.get("flash_attn", True)))
+                if not m:
+                    return None, 0.0, 0
+                av = _fit_avail(list(m["devices"]))
+                extra = (mmproj_mb + draft_mb
+                         + ((mtp_fixed_mb + mtp_compute_per_512 * ub / 512) if _mtp_whole else 0.0)
+                         + draft_kv_per_tok * c / (1024 * 1024)
+                         + (_mtp_gap(m, c, ub, next(iter(m["devices"]))) if _mtp_whole else 0.0))
+                over = max(v + (extra if i == 0 else 0.0) - av[d] for i, (d, v) in enumerate(m["devices"].items()))
+                if over <= 0:
+                    return m, over, (ub if ub != auto else 0)
+            return m, over, 0
+
+        _c_whole = max(_CTX_CEILING_DEFAULT, min_ctx)
+        _m_whole, _over_whole, _pin = _whole_at(_c_whole)
+        # A model whose saved setup already runs whole on the GPU is not moved to
+        # RAM because its saved context sits just past what fits: it keeps every
+        # expert layer on the GPU at the longest context that does (the owner
+        # turned down exactly that offload, 2026-12-09; a whole-GPU IQ3_S writes
+        # ~134 tok/s, the offload plan far less).
+        _saved_whole = int((proven_cfg or {}).get("n_cpu_moe", -1) if isinstance(proven_cfg, dict) else -1) == 0
+        if _m_whole and _over_whole > 0 and _saved_whole and _c_whole > _CTX_CEILING_DEFAULT:
+            _m_low, _over_low, _pin_low = _whole_at(_CTX_CEILING_DEFAULT)
+            if _m_low and _over_low <= 0:
+                notes.append(f"whole model on the GPU: the saved {_c_whole:,} tokens would need "
+                             f"{_over_whole:,.0f} MiB more VRAM; this model already runs whole on the "
+                             f"GPU, so it stays there at the longest context that fits instead of moving "
+                             f"expert layers to RAM.")
+                _whole_floor = _CTX_CEILING_DEFAULT
+                _c_whole, _m_whole, _over_whole, _pin = _CTX_CEILING_DEFAULT, _m_low, _over_low, _pin_low
         if _m_whole:
-            _av_whole = _fit_avail(list(_m_whole["devices"]))
-            _extra_whole = (mmproj_mb + draft_mb
-                            + ((mtp_fixed_mb + mtp_compute_per_512 * _ub_whole / 512)
-                               if mtp_mb and spec_for_speed == "draft-mtp" else 0.0)
-                            + draft_kv_per_tok * _c_whole / (1024 * 1024))
-            _over_whole = max(v + (_extra_whole if i == 0 else 0.0) - _av_whole[d]
-                              for i, (d, v) in enumerate(_m_whole["devices"].items()))
             if _over_whole <= 0:
+                _ub_whole_pin = _pin                  # the plan keeps the ubatch that fits
                 tier_notes = [
                     f"whole model on the GPU: at {_c_whole:,} tokens every expert layer fits in VRAM "
                     f"(llama.cpp's estimate), which reads and writes far faster than the "
@@ -1549,6 +1628,10 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     elif cpu_offload:
         out["n_ubatch"] = 512
         notes.append("n_ubatch: 512 (dense layers partly on the CPU).")
+    elif _ub_whole_pin:
+        out["n_ubatch"] = _ub_whole_pin
+        notes.append(f"n_ubatch: {_ub_whole_pin} (the whole model fits on the GPU only at this ubatch; "
+                     f"auto would pick a bigger one).")
     else:
         out["n_ubatch"] = 0
         notes.append("n_ubatch: 0 (auto — spawn path picks min(max(n_batch//2, 512), 1024) for full-GPU runs).")
@@ -1631,7 +1714,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     # config (no model load, ~0.6 s). It replaces the ~8% blanket headroom with
     # a measured number, and the slack becomes context. Things the tool can't
     # see (vision projector, speculative drafts, the MoE cache) are added on.
-    _ctx_floor_exact = min_ctx if min_ctx > 0 else 4096
+    _ctx_floor_exact = (_whole_floor or min_ctx) if min_ctx > 0 else 4096
     exact_mem = None          # (used MiB, usable MiB) when llama-fit-params ran
     if bool(_s_tune.get("exact_fit", True)) and src == "gguf" and not out.get("does_not_fit"):
         _b = int(out.get("num_batch") or 512)
@@ -1642,9 +1725,11 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
 
         def _fit(c: int, ub: int = 0, b: int = 0):
             # ubatch/batch default to the CURRENT plan's (the scan below may lower _ub).
-            return _fit_params_measure(model_path, c, ngl=int(out.get("num_gpu") or 99),
-                                       n_cpu_moe=int(out.get("n_cpu_moe") or 0), kv_k=_kk,
-                                       kv_v=_kv2, ubatch=ub or _ub, batch=b or _b, flash=_flash)
+            m = _fit_params_measure(model_path, c, ngl=int(out.get("num_gpu") or 99),
+                                    n_cpu_moe=int(out.get("n_cpu_moe") or 0), kv_k=_kk,
+                                    kv_v=_kv2, ubatch=ub or _ub, batch=b or _b, flash=_flash)
+            # Remember the ubatch it was measured at (the MTP pricing needs it).
+            return dict(m, ubatch=ub or _ub) if m else m
 
         c0 = int(out["num_ctx"])
         m0 = _fit(c0)
@@ -1656,15 +1741,27 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             extras_fixed = mmproj_mb + draft_mb + _mtp_now + cache_mb
             draft_mb_tok = draft_kv_per_tok / (1024 * 1024)
 
+            def _gap(m: dict, c: int) -> float:
+                """Qwen4's MTP draft beyond the flat pricing (see _mtp_gap). The
+                flat part in extras_fixed is priced at the plan's ubatch; a
+                measurement at another one (the halving scan) gets its own, or
+                ubatch 512 looked ~400 MiB worse than it is and never won."""
+                if not (_mtp_now and _mtp_q4):
+                    return 0.0
+                ub_m = int(m.get("ubatch") or _ub)
+                return (mtp_compute_per_512 * (ub_m - _ub) / 512
+                        + _mtp_gap(m, c, ub_m, devs[0]))
+
             def _need(m: dict, c: int) -> dict:
-                return {d: m["devices"][d] + ((extras_fixed + draft_mb_tok * c) if i == 0 else 0.0)
+                return {d: m["devices"][d] + ((extras_fixed + draft_mb_tok * c + _gap(m, c)) if i == 0 else 0.0)
                         for i, d in enumerate(devs)}
 
             alt = max(4096, c0 // 2) if c0 > 8192 else c0 * 2
 
             def _slopes(ma: dict, mb: dict) -> dict:
                 return {d: (ma["devices"][d] - mb["devices"].get(d, ma["devices"][d])) / (c0 - alt)
-                        + (draft_mb_tok if i == 0 else 0.0) for i, d in enumerate(devs)}
+                        + ((draft_mb_tok + (_gap(ma, c0) - _gap(mb, alt)) / (c0 - alt)) if i == 0 else 0.0)
+                        for i, d in enumerate(devs)}
 
             def _reach(ma: dict, sl: dict) -> int:
                 """Context llama.cpp's estimate says fits, extrapolated from c0."""

@@ -23,6 +23,7 @@ from unittest.mock import patch
 
 import bridge
 from _patching import bridge_patch
+from accuretta.runtime.llama_vram_budget import LLAMA_PLAN_MARGIN_MIB
 from _sandbox import sandbox_user_files
 from test_qwen4_tune import PER_LAYER_MIB, QWEN4
 
@@ -33,7 +34,7 @@ INKLING_COMPUTE = 12.9 * 1024 / (131072 * 512)
 
 
 def tune(profile=QWEN4, *, ram=(31.1, 26.0), free_gb=22.9, compute_k=QWEN4_COMPUTE, extra="",
-         fit=True, caps_extra=None, min_ctx=0):
+         fit=True, caps_extra=None, min_ctx=0, proven=None, llama_free=None):
     """auto_tune on a 4090-like card; the fake llama-fit-params prices a
     compute buffer that grows with context x ubatch."""
     def fake_fit(model_path, ctx, *, ngl, n_cpu_moe, kv_k, kv_v, ubatch, batch, flash):
@@ -60,8 +61,10 @@ def tune(profile=QWEN4, *, ram=(31.1, 26.0), free_gb=22.9, compute_k=QWEN4_COMPU
          bridge_patch("_typical_fill_tokens", lambda p: (32768, "test")), \
          bridge_patch("_decode_calibration", lambda p, f: (1.0, 0)), \
          bridge_patch("llama_caps", lambda *a: dict(caps)), \
-         bridge_patch("storage_read_iops", lambda p: 60000.0):
-        return bridge.auto_tune("m.gguf", free_gb, profile=dict(profile), min_ctx=min_ctx, proven_cfg={})
+         bridge_patch("storage_read_iops", lambda p: 60000.0), \
+         bridge_patch("llama_usable_mib", lambda d: (llama_free - LLAMA_PLAN_MARGIN_MIB) if llama_free else None):
+        return bridge.auto_tune("m.gguf", free_gb, profile=dict(profile), min_ctx=min_ctx,
+                                proven_cfg=dict(proven or {}))
 
 
 class PinRuleTests(unittest.TestCase):
@@ -217,6 +220,49 @@ class WholeOnGpuTests(unittest.TestCase):
         self.assertGreater(big["n_cpu_moe"], 0)
         self.assertGreaterEqual(big["num_ctx"], 600000)
         self.assertIn("whole model on the GPU: 600,000 tokens would need", big["notes"])
+
+    def test_a_file_that_fits_whole_only_at_ubatch_512_keeps_it(self):
+        # Qwen4's compute buffer grows with context x ubatch: at the auto ubatch
+        # the whole plan is over, at 512 it fits. It used to move expert layers
+        # to RAM; now the plan stays whole and carries the 512 to the launch.
+        r = tune(self.IQ3S, free_gb=20.6)
+        self.assertEqual(r["n_cpu_moe"], 0)
+        self.assertEqual(r["n_ubatch"], 512)
+        self.assertIn("fits on the GPU only at this ubatch", r["notes"])
+
+    def test_llama_cpps_own_limit_caps_the_plan(self):
+        # llama.cpp checks a launch against its own free figure (on Windows a
+        # fixed budget, unlike nvidia-smi's): a plan past it gets part of the
+        # model moved to the CPU at every start (138 -> 3.6 tok/s, 2026-12-11).
+        plain = tune(self.IQ3S, free_gb=22.9)
+        capped = tune(self.IQ3S, free_gb=22.9, llama_free=21600)
+        self.assertEqual(capped["n_cpu_moe"], 0)
+        self.assertLess(capped["num_ctx"], plain["num_ctx"])
+        self.assertIn(f"of {21600 - LLAMA_PLAN_MARGIN_MIB:,} MiB usable", capped["notes"])
+        # A figure above what nvidia-smi allows changes nothing.
+        loose = tune(self.IQ3S, free_gb=22.9, llama_free=30000)
+        self.assertEqual(loose["num_ctx"], plain["num_ctx"])
+
+    def test_a_model_already_whole_on_the_gpu_is_not_moved_to_ram(self):
+        # Its saved context sits just past what fits whole: the owner turned
+        # down the offload that keeps it (2026-12-09). It stays whole at the
+        # longest context that fits.
+        r = tune(self.IQ3S, min_ctx=600000, proven={"n_cpu_moe": 0})
+        self.assertEqual(r["n_cpu_moe"], 0)
+        self.assertGreater(r["num_ctx"], 262144)
+        self.assertLess(r["num_ctx"], 600000)
+        self.assertIn("stays there at the longest context that fits", r["notes"])
+
+    def test_mtp_is_priced_like_llama_server_allocates_it(self):
+        # Measured on a 4090: the draft's f16 cache holds the indexer too (one
+        # of ten attention layers of the main cache) and its compute buffer is
+        # half the main one. Priced on top, Qwen4 only.
+        mtp = {**self.IQ3S, "has_mtp": True, "nextn_predict_layers": 1}
+        q4 = tune(mtp, free_gb=23.4)
+        other = tune({**mtp, "architecture": "qwen35moe"}, free_gb=23.4)
+        self.assertEqual(q4["n_cpu_moe"], 0)
+        self.assertEqual(q4["spec_strategy"], "draft-mtp")
+        self.assertNotIn("whole model on the GPU", other["notes"])   # other archs untouched
 
     def test_mtp_is_priced_into_the_whole_gpu_plan(self):
         plain = tune(self.IQ3S, free_gb=23.4)

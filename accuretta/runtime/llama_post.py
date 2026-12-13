@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from accuretta.core.endpoints import LLAMA
 from accuretta.core.savings import _savings_add
+from accuretta.runtime import kv_disk
 
 
 def _savings_note_completion(data) -> None:
@@ -36,6 +37,8 @@ def _savings_note_completion(data) -> None:
 
 def llama_post(path: str, payload: dict, base: str | None = None, timeout: float = 30) -> dict:
     data = json.dumps(payload).encode("utf-8")
+    if path.endswith("/completions") or path.endswith("/completion"):
+        kv_disk.other_use(base or LLAMA)   # a side call takes the chat's slot
     req = urllib.request.Request(
         f"{base or LLAMA}{path}", data=data,
         headers={"Content-Type": "application/json"}, method="POST",

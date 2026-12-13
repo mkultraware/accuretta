@@ -7,7 +7,15 @@ from __future__ import annotations
 
 import os
 import re
+from accuretta.security.soft_paths import _SOFT_MAC
 from pathlib import Path
+
+
+def _posix_home() -> str:
+    """$HOME and ~ for a POSIX command: the paired Mac's home folder while one
+    of its commands is judged, else the sandbox's /root."""
+    mac = _SOFT_MAC.get()
+    return mac.home if mac is not None and mac.home else "/root"
 
 
 def _soft_assignments(code: str, lits: list[str], posix: bool) -> dict[str, str]:
@@ -43,7 +51,7 @@ def _soft_expand(text: str, variables: dict[str, str], posix: bool, depth: int =
         if env:
             value = os.environ.get(name)
         elif name.upper() == "HOME":
-            value = "/root" if posix else str(Path.home())
+            value = _posix_home() if posix else str(Path.home())
         elif posix and name == "TMPDIR":
             value = "/tmp"
         else:
@@ -66,5 +74,5 @@ def _soft_expand(text: str, variables: dict[str, str], posix: bool, depth: int =
     out = re.sub(r"\$\{?(env:)?([A-Za-z_]\w*)\}?", var, text, flags=re.IGNORECASE)
     out = re.sub(r"%([A-Za-z_]\w*)%", cmd_env, out)
     if out.startswith("~"):
-        out = ("/root" if posix else str(Path.home())) + out[1:]
+        out = (_posix_home() if posix else str(Path.home())) + out[1:]
     return None if unknown else out

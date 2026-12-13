@@ -28,6 +28,10 @@ from accuretta.security.desktop_intent import _desktop_session_unlocked
 from accuretta.security.desktop_intent import _desktop_target_owned
 from accuretta.security.desktop_intent import _user_asked_desktop_interaction
 from accuretta.security.git_rules import _git_concern
+from accuretta.security.mac_gate import MAC_KINDS
+from accuretta.security.mac_gate import mac_goal_gated
+from accuretta.security.mac_gate import mac_shell_concerns
+from accuretta.security.mac_gate import mac_write_concerns
 from accuretta.security.session_allow import _approval_session_allow
 from accuretta.security.soft_commands import _big_delete_concern
 from accuretta.security.soft_commands import _soft_command_concerns
@@ -145,11 +149,10 @@ _SAFE_WRITE_KINDS = {"write_file", "edit_file", "replace_ast_node"}
 # chat["goal_mode"] so it survives a UI reload and is rehydrated next turn.
 #
 # Kinds below stay gated even under /goal: they delete data or make a
-# hard-to-reverse change. remote_* act on a paired Mac (a separate device) and
-# desktop.close can discard unsaved work.
+# hard-to-reverse change; desktop.close can discard unsaved work. The paired
+# Mac's kinds are judged like the PC's (mac_goal_gated).
 _GOAL_GATE_KINDS = {
     "registry", "dangerous_import", "security_change",
-    "remote_shell", "remote_file_write", "remote_file_copy",
     "desktop.close",
 }
 
@@ -168,7 +171,7 @@ def _chat_in_goal_mode(chat_id: str) -> bool:
 
 
 def _goal_action_is_gated(kind, command: str, cwd: str | None = None,
-                          run_cwd: str | None = None) -> bool:
+                          run_cwd: str | None = None, details: dict | None = None) -> bool:
     """True when a request must keep its approval gate even under /goal: a
     hard-to-reverse kind, a deletion Soft would ask about (outside the
     workspace, a whole project, a big folder), throwing away work or
@@ -176,6 +179,8 @@ def _goal_action_is_gated(kind, command: str, cwd: str | None = None,
     its own scratch files inside the workspace no longer stops a long run."""
     if kind in _GOAL_GATE_KINDS:
         return True
+    if kind in MAC_KINDS:
+        return mac_goal_gated(kind, command, details or {})
     if kind == "delete":
         kind = "powershell"
     if kind in _SOFT_COMMAND_KINDS:
@@ -251,8 +256,9 @@ def _shell_concerns_for(kind, command: str, details: dict) -> list[str]:
 def _request_approval_core(title: str, command: str, details: dict, timeout_s: int) -> dict:
     """Soft mode allows routine, non-destructive project work and what the
     user's own words asked for; medium trusts only validated in-workspace
-    writes; hard prompts for every action. Critical, remote, web-tainted and
-    forced actions always keep their stricter gate."""
+    writes; hard prompts for every action. Critical, web-tainted and forced
+    actions always keep their stricter gate. Commands and file changes on the
+    paired Mac follow the same Soft rules (mac_gate)."""
     kind = details.get("kind")
     chat_id = _get_current_chat()
     # Web-taint gate: this action comes from untrusted web text (see
@@ -278,7 +284,7 @@ def _request_approval_core(title: str, command: str, details: dict, timeout_s: i
             # soft/medium/hard mode. Critical, force_prompt and web-tainted requests were
             # already excluded above; destructive ones fall through to the normal gate.
             if _chat_in_goal_mode(chat_id):
-                if _goal_action_is_gated(kind, command, details.get("cwd"), details.get("run_cwd")):
+                if _goal_action_is_gated(kind, command, details.get("cwd"), details.get("run_cwd"), details):
                     details.setdefault("goal_gated", True)
                     reasons = _gate_reasons(kind, command, details)
                     if reasons and all(_concern_authorized(r, chat_id, command) for r in reasons):
@@ -308,9 +314,10 @@ def _request_approval_core(title: str, command: str, details: dict, timeout_s: i
             if mode == "soft":
                 if kind == "registry":
                     pass                                    # registry stays gated
-                elif kind in ("delete", "launch") or kind in _SOFT_COMMAND_KINDS:
-                    # delete_file / open_program / shell-ish: ask only for what
-                    # can't be undone and wasn't asked for.
+                elif kind in ("delete", "launch") or kind in _SOFT_COMMAND_KINDS or kind in MAC_KINDS:
+                    # delete_file / open_program / shell-ish (here or on the
+                    # paired Mac): ask only for what can't be undone and wasn't
+                    # asked for.
                     concerns = _gate_reasons(kind, command, details)
                     if not concerns:
                         return {"status": "auto-approved", "decision": "approve", "auto": True, "details": details}
@@ -402,6 +409,10 @@ def _gate_reasons(kind, command: str, details: dict) -> list[str]:
         return [concern] if concern else []
     if kind in _SOFT_COMMAND_KINDS:
         return _shell_concerns_for(kind, command, details)
+    if kind == "remote_shell":
+        return mac_shell_concerns(command, details)
+    if kind in MAC_KINDS:
+        return mac_write_concerns(kind, details)
     return []
 
 

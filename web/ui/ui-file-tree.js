@@ -4,8 +4,8 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["file-tree"] = ({
-  $, SOURCE_VIEW_LANGS, SVG_BOOK, SVG_EYE, SVG_PYCHECK, _deckHeightBefore, _deckHeightNow,
-  _deckHeightSlide, api, appendSandboxText, appendTerminalText, approvalIconSvg,
+  $, SOURCE_VIEW_LANGS, SVG_BOOK, SVG_EYE, SVG_PYCHECK,
+  api, appendSandboxText, appendTerminalText, approvalIconSvg,
   downloadWorkspaceFile, esc, notifyApproval, previewWorkspaceHtml, previewWorkspaceMarkdown,
   previewWorkspaceSource, renderChatList, runPythonCheck, shortPath, state, tcardSync, toast,
   toolLabel, wbFileKind, wbGitCodeFor, wbGitLabel, wbLoadGit, wbOpenWorkspaceFile,
@@ -757,7 +757,6 @@ window.Acc.sections["file-tree"] = ({
     if (!deck) return;
     
     const approvals = [...state.approvals.values()];
-    const heightBefore = _deckHeightBefore(deck);
     deck.classList.toggle("has-approval", approvals.length > 0);
     const liveIds = new Set(approvals.map(a => String(a.id)));
     const existing = new Map();
@@ -767,7 +766,6 @@ window.Acc.sections["file-tree"] = ({
     });
     if (!approvals.length) {
       if (deck.children.length === 0) deck.innerHTML = "";
-      _deckHeightSlide(deck, heightBefore, _deckHeightNow(deck));
       return;
     }
     const newestIndex = approvals.length - 1;
@@ -828,7 +826,9 @@ window.Acc.sections["file-tree"] = ({
           ${depth === 0 && approvals.length > 1 ? `<span class="approval-stack-count">${approvals.length} pending</span>` : ""}
           <div class="perm-head-actions">
             <button class="perm-quick perm-quick-deny" data-act="deny" type="button" title="Deny">Deny</button>
-            ${a.details && a.details.critical ? `` : `<button class="perm-quick perm-quick-approve" data-act="approve" type="button" title="Approve">Approve</button>`}
+            ${a.details && a.details.critical
+              ? `<button class="perm-quick perm-btn-hold" type="button" title="Press and hold to approve"><span class="hold-fill"></span><span class="hold-label">Hold to approve</span></button>`
+              : `<button class="perm-quick perm-quick-approve" data-act="approve" type="button" title="Approve">Approve</button>`}
           </div>
           <button class="revealer-card-toggle" type="button"><i class="ph ph-caret-down"></i></button>
         </div>
@@ -859,9 +859,9 @@ window.Acc.sections["file-tree"] = ({
       head.addEventListener("click", () => card.classList.toggle("collapsed"));
       
       // Critical (protected) approvals: approve is press-and-HOLD (1.5s) so a
-      // single mis-click can't push through a registry/System32 change.
-      const holdBtn = card.querySelector(".perm-btn-hold");
-      if (holdBtn) {
+      // single mis-click can't push through a registry/System32 change. One
+      // hold button sits on the strip's line and one in the open details.
+      card.querySelectorAll(".perm-btn-hold").forEach(holdBtn => {
         let holdTimer = null;
         const fill = holdBtn.querySelector(".hold-fill");
         const startHold = (e) => {
@@ -889,7 +889,9 @@ window.Acc.sections["file-tree"] = ({
         holdBtn.addEventListener("touchstart", startHold, { passive: false });
         ["mouseup", "mouseleave", "touchend", "touchcancel"].forEach(ev =>
           holdBtn.addEventListener(ev, cancelHold));
-      }
+        // The line's hold button sits in the head, whose click opens details.
+        holdBtn.addEventListener("click", (e) => e.stopPropagation());
+      });
       // Bind both the head quick-actions and the body buttons; stopPropagation
       // keeps a head click from toggling the card's collapse. With "remember this
       // action for this session" ticked, approve with always=true so the bridge
@@ -906,7 +908,6 @@ window.Acc.sections["file-tree"] = ({
 
       deck.appendChild(card);
     });
-    _deckHeightSlide(deck, heightBefore, _deckHeightNow(deck));
   }
 
   // A new approval can arrive twice (the turn's own stream and the shared
@@ -941,7 +942,12 @@ window.Acc.sections["file-tree"] = ({
       const pending = Array.isArray(r.pending) ? r.pending : [];
       const known = new Set(state.approvals.keys());
       state.approvals.clear();
-      for (const approval of pending) state.approvals.set(approval.id, approval);
+      // Clicking Approve in a window that wasn't focused also fires the focus
+      // resync below; its list can come back before the decision lands, so an
+      // approval answered here must not be drawn again from it.
+      for (const approval of pending) {
+        if (!decidedApprovals.has(approval.id)) state.approvals.set(approval.id, approval);
+      }
       renderApprovals();
       if (announceNew) {
         for (const approval of pending) {
@@ -958,21 +964,202 @@ window.Acc.sections["file-tree"] = ({
     }
   }
 
-  // The box above the input (approval cards, notices, queued updates) shows
-  // only when something is in it. That was a CSS :has() rule, and Safari
-  // doesn't always re-check :has() when children are added later: on a Mac
-  // the approval card sat in a hidden box until some other change restyled it.
-  // A class set here works the same in every browser.
+  // The strip above the box carries what used to pop up inside it (approvals,
+  // notices, the edit banner, running work, queued updates, the goal), one
+  // line at a time, so the box never changes size. Each row is still drawn
+  // where it always was (the deck, the goal row, the queue); this only picks
+  // which one takes the line, keeps the rest behind "+N more", and opens
+  // details as a card over the chat. Classes, not :has(): Safari doesn't
+  // always re-check :has() when children arrive later (on a Mac an approval
+  // card once sat hidden until something else restyled it).
+  //
+  // Progress cards (red-team and research) are too big for a line, so each
+  // gets a short line of its own here and the card opens above it.
+  const STRIP_CARDS = {
+    "attack-rail": [".ar-kicker", ".ar-target-title", ".ar-state-text"],
+    "osint-card": [".oc-kicker", ".oc-target-title", ".oc-live-text"],
+    "secret-rail": [".sr-kicker", ".sr-target", ".sr-state"],
+    "research-rail": [".research-rail-label", ".research-rail-activity", ".research-rail-count"],
+  };
+  const STRIP_CLASSES = ["strip-front", "strip-queued", "strip-open", "strip-card", "strip-shown", "tray-first", "tray-last"];
+
   function watchComposerInbox() {
     const inbox = document.querySelector(".composer-inbox");
-    if (!inbox) return;
-    const sync = () => {
-      const on = [...inbox.children].some(child => !child.classList.contains("hidden")
-        && (child.children.length > 0 || child.textContent.trim() !== ""));
-      if (inbox.classList.contains("has-items") !== on) inbox.classList.toggle("has-items", on);
+    const stack = inbox?.querySelector(".strip-stack");
+    const deck = document.getElementById("revealer-deck");
+    if (!inbox || !stack || !deck) return;
+    const strip = inbox.closest(".composer-projects");
+    const more = inbox.querySelector(".strip-more");
+    const lines = new Map();   // progress card -> its line in the strip
+    const opened = new Set();  // queue and progress cards opened from the strip
+    let managed = new Set();
+    let trayOpen = false;
+    let pinned = null;         // a row picked from the list holds the line while its details are open
+    let restTimer = 0;
+
+    const setClass = (el, name, on) => {
+      if (el.classList.contains(name) !== on) el.classList.toggle(name, on);
     };
-    new MutationObserver(sync).observe(inbox, {
-      childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"],
+    const setOrder = (el, order) => {
+      if (el.style.order !== order) el.style.order = order;
+    };
+    const setText = (el, text) => {
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    const visible = (el) => !el.classList.contains("hidden") && el.style.display !== "none"
+      && (el.children.length > 0 || el.textContent.trim() !== "");
+
+    function cardLine(card) {
+      let line = lines.get(card);
+      if (!line) {
+        line = document.createElement("div");
+        line.className = "strip-line strip-card-line";
+        line.innerHTML = '<span class="strip-card-label"></span><span class="strip-card-text"></span>'
+          + '<button type="button" class="strip-card-toggle"></button>';
+        line._card = card;
+        lines.set(card, line);
+        stack.appendChild(line);
+      }
+      const kind = Object.keys(STRIP_CARDS).find(k => card.classList.contains(k));
+      const [labelSel, ...textSels] = STRIP_CARDS[kind] || [];
+      const pick = (sel) => (sel && card.querySelector(sel)?.textContent.trim()) || "";
+      const text = textSels.map(pick).filter(Boolean).join(" · ")
+        || card.textContent.replace(/\s+/g, " ").trim().slice(0, 90);
+      setText(line.children[0], pick(labelSel) || "Working");
+      setText(line.children[1], text);
+      setText(line.children[2], opened.has(card) ? "Hide" : "Show");
+      return line;
+    }
+
+    // Most urgent first: an approval the agent is waiting on, then a notice,
+    // the edit banner, running work, queued updates and the goal.
+    function describe(el) {
+      const head = el.querySelector(":scope > .revealer-card-head");
+      const body = el.querySelector(":scope > .revealer-card-body");
+      if (el.classList.contains("permissions")) return { el, rank: 0, line: head, body, open: !el.classList.contains("collapsed") };
+      if (el.classList.contains("notifications")) return { el, rank: 1, line: el.querySelector(":scope > .status-tab-primary") || el };
+      if (el.classList.contains("bubble-editing-banner")) return { el, rank: 2, line: el };
+      if (head) return { el, rank: 3, line: head, body, open: !el.classList.contains("collapsed") };
+      if (el.id === "message-queue") {
+        return { el, rank: 4, line: el.querySelector(":scope > .message-queue-head"), body: el.querySelector(":scope > .message-queue-list"), open: opened.has(el) };
+      }
+      if (el.id === "composer-goal") return { el, rank: 5, line: el };
+      return { el, rank: 3, card: true, open: opened.has(el) };
+    }
+
+    function sync() {
+      const rows = [];
+      for (const child of stack.children) {
+        if (child === deck) rows.push(...deck.children);
+        else if (!child.classList.contains("strip-card-line")) rows.push(child);
+      }
+      const items = rows.filter(visible).map((el, i) => ({ ...describe(el), i }))
+        .sort((a, b) => (b.el === pinned) - (a.el === pinned) || a.rank - b.rank || a.i - b.i);
+      if (pinned && items[0]?.el !== pinned) pinned = null;
+      const waiting = items.length - 1;
+      if (waiting < 1) trayOpen = false;
+      const next = new Set();
+      items.forEach((item, n) => {
+        const front = n === 0;
+        const host = item.card ? cardLine(item.el) : item.el;
+        // The line sits at the bottom of the strip; the "+N more" list stacks
+        // above it with the most urgent nearest, so the order runs backwards.
+        const order = front ? 1000 : 2 * (100 - n);
+        setClass(host, "strip-front", front);
+        setClass(host, "strip-queued", !front);
+        setClass(host, "tray-first", n === items.length - 1 && !front);
+        setClass(host, "tray-last", n === 1);
+        setOrder(host, String(order));
+        if (item.line) setClass(item.line, "strip-line", true);
+        if (item.body) setClass(item.body, "strip-body", true);
+        setClass(host, "strip-open", !!item.open && !item.card);
+        if (item.card) {
+          setClass(item.el, "strip-card", true);
+          setClass(item.el, "strip-shown", !!item.open && front);
+          setOrder(item.el, String(order - 1));
+          next.add(item.el);
+        }
+        next.add(host);
+      });
+      for (const el of managed) {
+        if (next.has(el)) continue;
+        STRIP_CLASSES.forEach(name => setClass(el, name, false));
+        if (el.style.order) el.style.order = "";
+      }
+      for (const [card, line] of lines) {
+        if (next.has(card)) continue;
+        line.remove();
+        lines.delete(card);
+        opened.delete(card);
+      }
+      if (!next.has(document.getElementById("message-queue"))) opened.delete(document.getElementById("message-queue"));
+      managed = next;
+
+      const on = items.length > 0;
+      setClass(inbox, "has-items", on);
+      setClass(inbox, "has-more", waiting > 0);
+      setClass(inbox, "tray-open", trayOpen);
+      if (more) {
+        if (more.hidden !== !(waiting > 0)) more.hidden = !(waiting > 0);
+        setText(more, waiting > 0 ? `+${waiting} more` : "");
+        if (more.getAttribute("aria-expanded") !== String(trayOpen)) more.setAttribute("aria-expanded", String(trayOpen));
+      }
+      if (strip) {
+        if (strip.classList.contains("inbox-on") && !on) {
+          // The folder, branch and context come back in as the last row leaves.
+          clearTimeout(restTimer);
+          strip.classList.add("strip-rest-in");
+          restTimer = setTimeout(() => strip.classList.remove("strip-rest-in"), 320);
+        }
+        setClass(strip, "inbox-on", on);
+      }
+    }
+
+    // Anything open (the list, details, a progress card) closes on a click
+    // outside the strip, like a menu.
+    function closeAll() {
+      trayOpen = false;
+      pinned = null;
+      opened.clear();
+      deck.querySelectorAll(":scope > .revealer-card:not(.collapsed)").forEach(card => {
+        if (card.querySelector(":scope > .revealer-card-body")) card.classList.add("collapsed");
+      });
+      sync();
+    }
+    more?.addEventListener("click", () => {
+      trayOpen = !trayOpen;
+      sync();
+    });
+    // Show (a progress card) and View (queued updates) open details. A row
+    // picked from the list takes the line with its details open (an
+    // approval's head click has already opened its own), and the list closes.
+    stack.addEventListener("click", (e) => {
+      const cardLineEl = e.target.closest(".strip-card-line");
+      const queueHead = e.target.closest("#message-queue > .message-queue-head");
+      const target = cardLineEl?._card || (queueHead && queueHead.parentElement);
+      const fromList = trayOpen && e.target.closest(".strip-queued");
+      if (target) {
+        if (fromList || !opened.has(target)) opened.add(target);
+        else opened.delete(target);
+      }
+      if (fromList) {
+        const picked = target || e.target.closest(".revealer-card:not(.collapsed)");
+        const hasDetails = picked && (target || picked.querySelector(":scope > .revealer-card-body"));
+        if (!hasDetails) return;
+        pinned = picked;
+        trayOpen = false;
+      }
+      if (target || fromList) sync();
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (inbox.contains(e.target)) return;
+      const anyOpen = trayOpen || opened.size > 0
+        || deck.querySelector(":scope > .revealer-card:not(.collapsed) > .revealer-card-body");
+      if (anyOpen) closeAll();
+    }, true);
+
+    new MutationObserver(sync).observe(stack, {
+      childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden"],
     });
     sync();
   }

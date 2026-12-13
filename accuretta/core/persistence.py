@@ -25,6 +25,16 @@ _FILE_LOCK = threading.RLock()
 _CHATS_TX_LOCK = threading.RLock()
 
 
+# Chats deleted while this process runs. A copy loaded before the delete (a
+# turn still finishing, another window) must not write the chat back.
+_DELETED_CHAT_IDS: set[str] = set()
+
+
+def mark_chat_deleted(chat_id: str) -> None:
+    with _CHATS_TX_LOCK:
+        _DELETED_CHAT_IDS.add(str(chat_id))
+
+
 class _ChatSnapshot(dict):
     """Revision-aware chats.json snapshot.
 
@@ -133,6 +143,9 @@ def _save_chats_snapshot(snapshot: _ChatSnapshot) -> None:
         }
         conflicts = []
         for cid in changed_ids:
+            if cid in _DELETED_CHAT_IDS:
+                merged_chats.pop(cid, None)
+                continue
             before = base_chats.get(cid)
             proposed = snap_chats.get(cid)
             live = current_chats.get(cid)
@@ -236,5 +249,11 @@ def save_json(path: Path, value: Any) -> None:
     if path == CHATS_FILE and isinstance(value, _ChatSnapshot):
         _save_chats_snapshot(value)
         return
+    if path == CHATS_FILE and isinstance(value, dict) and isinstance(value.get("chats"), dict):
+        with _CHATS_TX_LOCK:
+            gone = _DELETED_CHAT_IDS & set(value["chats"])
+        if gone:
+            value = {**value, "chats": {k: v for k, v in value["chats"].items() if k not in gone},
+                     "order": [c for c in value.get("order") or [] if c not in gone]}
     with _FILE_LOCK:
         _write_json_atomic_unlocked(path, value)

@@ -1,0 +1,86 @@
+# Builds llama.dll with Accuretta's chat-saving fix (ggml-org/llama.cpp#34590) for
+# the newest official llama.cpp release that doesn't have it yet, the same way
+# llama.cpp's own windows-cpu release job builds it, and publishes it on this
+# repository's "llama-fix" release. The app swaps it into the llama.cpp builds it
+# downloaded (accuretta/runtime/llama_fix.py). Once a llama.cpp release has the
+# change itself, this records that and builds nothing more.
+# Details: tools/llama-fix/llama_fix_job.py
+name: llama.cpp fix
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: llama-fix
+  cancel-in-progress: false
+
+jobs:
+  llama-dll:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Plan
+        id: plan
+        run: python tools/llama-fix/llama_fix_job.py plan
+
+      - name: Record that llama.cpp has the change
+        if: steps.plan.outputs.action == 'mark_fixed'
+        run: python tools/llama-fix/llama_fix_job.py mark-fixed ${{ steps.plan.outputs.tag }}
+
+      - name: Official files
+        if: steps.plan.outputs.action == 'build'
+        run: python tools/llama-fix/llama_fix_job.py official ${{ steps.plan.outputs.tag }}
+
+      - name: Source with the change
+        if: steps.plan.outputs.action == 'build'
+        run: |
+          git clone --depth 1 --branch ${{ steps.plan.outputs.tag }} https://github.com/ggml-org/llama.cpp.git llama-src
+          git -C llama-src apply ../tools/llama-fix/pinned-state-save.patch
+
+      - name: Toolchain version
+        id: llvm
+        if: steps.plan.outputs.action == 'build'
+        run: python tools/llama-fix/llama_fix_job.py llvm llama-src
+
+      - name: Install Ninja and LLVM
+        if: steps.plan.outputs.action == 'build'
+        run: |
+          choco install ninja -y
+          choco install llvm --version=${{ steps.llvm.outputs.llvm }} -y --allow-downgrade
+          echo "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+
+      - name: Build llama.dll
+        if: steps.plan.outputs.action == 'build'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake -S llama-src -B build -G "Ninja Multi-Config" ^
+            -D CMAKE_TOOLCHAIN_FILE=%GITHUB_WORKSPACE%\llama-src\cmake\x64-windows-llvm.cmake ^
+            -DGGML_NATIVE=OFF ^
+            -DGGML_BACKEND_DL=ON ^
+            -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DGGML_OPENMP=ON ^
+            -DGGML_OPENMP_FETCH=ON ^
+            -DLLAMA_BUILD_NUMBER=${{ steps.plan.outputs.build }}
+          cmake --build build --config Release --target llama
+
+      - name: Check against the official files
+        if: steps.plan.outputs.action == 'build'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          python tools/llama-fix/llama_fix_job.py verify ${{ steps.plan.outputs.tag }}
+
+      - name: Publish
+        if: steps.plan.outputs.action == 'build'
+        run: python tools/llama-fix/llama_fix_job.py publish ${{ steps.plan.outputs.tag }}

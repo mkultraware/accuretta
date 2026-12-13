@@ -55,6 +55,7 @@ from accuretta.agent.research_runs import _research_context
 from accuretta.agent.research_runs import _research_store
 from accuretta.agent.rolling_summary import _log_compact
 from accuretta.agent.skills import _active_skill_section
+from accuretta.agent.system_prompt import _rt_mode_line
 from accuretta.agent.system_prompt import _text_tool_lines
 from accuretta.agent.thinking_recovery import _REASONING_CLEANUP_KEEP_ROUNDS
 from accuretta.agent.thinking_recovery import _REASONING_CLEANUP_MIN_FRAC
@@ -171,6 +172,7 @@ from accuretta.redteam.mission_logs import _rt_log_mission_ended
 from accuretta.redteam.mission_panel import _rt_mission_render
 from accuretta.redteam.network_scope import _RT_EXPLOIT_TOOL_NAMES
 from accuretta.redteam.network_scope import _rt_incl_exploit_for
+from accuretta.runtime import kv_disk
 from accuretta.runtime.llama_http import _conversation_token_scale
 from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_process import _CTX_EST_CACHE
@@ -419,6 +421,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 "target": str(_mission.get("target") or ""),
                 "engagement": str(_mission.get("engagement") or "recon"),
             })
+        # The mode line the system prompt was built with (see _rt_mode_line).
+        _rt_mode_sent = _rt_mode_line(_rt_chat, settings) if _rt_on else ""
         # Objective anchor for long-horizon drift. Only authorized red-team runs have
         # a mission block, and pin_note depends on the model calling it, so a plain
         # long task has no durable statement of its goal once folds or the trimmer
@@ -550,6 +554,17 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             # The red-team capability gate is recomputed each round from the selected
             # engagement mode and mission state.
             _rt_incl_exploit = _rt_incl_exploit_for(_rt_chat, settings)
+            # A finding validated mid-turn opens the exploit tools this round. The
+            # system prompt's mode line changes with them here, in the same round,
+            # so the prompt is re-read once instead of again at the next message.
+            if _rt_mode_sent:
+                _mode_now = _rt_mode_line(_rt_chat, settings)
+                _sys0 = conversation[0] if conversation else {}
+                _sys_text = _sys0.get("content") if _sys0.get("role") == "system" else None
+                if (_mode_now != _rt_mode_sent and isinstance(_sys_text, str)
+                        and _sys_text.count(_rt_mode_sent) == 1):
+                    _sys0["content"] = _sys_text.replace(_rt_mode_sent, _mode_now)
+                    _rt_mode_sent = _mode_now
             tools_overhead = 0
             if use_tools and native_tools:
                 try:
@@ -1050,6 +1065,13 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             _transient_retries = 0
             _llama_retries = 0
             _model_loading_waits = 0
+            try:
+                # After a restart or model reload, a long chat comes back from disk
+                # instead of being read again from the start.
+                kv_disk.claim(chat_id, kv_disk.prompt_signature(payload.get("messages") or [],
+                                                                payload.get("tools")))
+            except Exception:
+                pass
             for _ctx_attempt in range(4):
                 try:
                     resp = llama_post_stream("/v1/chat/completions", payload)
@@ -2700,4 +2722,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         _live_turn_messages.pop(chat_id, None)
         with _chat_live_activity_lock:
             _chat_live_activity.pop(chat_id, None)
+        try:
+            kv_disk.turn_done(chat_id, _last_prompt_tokens_by_chat.get(chat_id, 0))
+        except Exception:
+            pass
         _unregister_cancel(chat_id)

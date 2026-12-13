@@ -104,6 +104,37 @@ def _text_tool_lines(chat_id: str) -> list[str]:
     return lines
 
 
+def _rt_mode_line(chat: dict | None, settings: dict) -> str:
+    """The engagement's mode paragraph in the system prompt. It follows the
+    same test as the exploit tools (_rt_incl_exploit_for), so run_chat_turn
+    swaps it in the round those tools appear: the cached prompt is then
+    re-read once, not again at the next message, and the model is never told
+    the tools it holds are not part of its mode."""
+    if _rt_passive_mission(chat):
+        return (
+            "passive OSINT policy: zero direct target contact. query only public "
+            "third-party sources with recon_rdap, recon_dns without AXFR, "
+            "recon_subdomains, recon_web_archive, recon_shodan, recon_cve_match, "
+            "and web_search. "
+            "never fetch a target URL, open a target socket, run shell networking, "
+            "or use TLS, HTTP, port, content, validation, takeover, injection, or "
+            "exploit tools. the bridge enforces this allowlist. report which "
+            "third-party source supports each material claim."
+        )
+    if _rt_incl_exploit_for(chat, settings):
+        return (
+            "red team mode: the user authorized active testing of the in-scope target "
+            "when they started this engagement. work through the mission steps in order "
+            "without asking for permission again; the tools refuse anything out of scope."
+        )
+    return (
+        "target recon mode: map and report the exposed surface. injection probes, "
+        "SQL exploitation, fuzzing, auth spray and attack requests are not part of "
+        "this mode; if the surface suggests a vulnerability, record it as a candidate "
+        "and tell the user a Red Team engagement is needed to test it."
+    )
+
+
 def build_system_prompt(include_tools: bool, chat_mode: str = "agent",
                         include_tool_list: bool = True) -> str:
     """Build a token-efficient system prompt (target: < 1500 tokens).
@@ -258,10 +289,8 @@ you may occasionally append exactly one of these to the absolute end of your res
             _bp_chat = ((get_chats().get("chats", {}) or {}).get(_bp_cid)
                         if _bp_cid else None)
             _bp_rt_active = bool(_rt_authorized_mission(_bp_chat))
-            _bp_passive = _rt_passive_mission(_bp_chat)
         except Exception:
             _bp_rt_active = False
-            _bp_passive = False
         if settings.get("red_team_enabled") and _bp_rt_active:
             parts.append(
                 "red-team note: real engagements are NOT CTFs. never report a flag "
@@ -290,30 +319,7 @@ you may occasionally append exactly one of these to the absolute end of your res
                 "of scope. the tools hard-refuse these regardless, so aiming at them "
                 "just wastes a turn."
             )
-            if _bp_passive:
-                parts.append(
-                    "passive OSINT policy: zero direct target contact. query only public "
-                    "third-party sources with recon_rdap, recon_dns without AXFR, "
-                    "recon_subdomains, recon_web_archive, recon_shodan, recon_cve_match, "
-                    "and web_search. "
-                    "never fetch a target URL, open a target socket, run shell networking, "
-                    "or use TLS, HTTP, port, content, validation, takeover, injection, or "
-                    "exploit tools. the bridge enforces this allowlist. report which "
-                    "third-party source supports each material claim."
-                )
-            elif _rt_incl_exploit_for(_bp_chat, settings):
-                parts.append(
-                    "red team mode: the user authorized active testing of the in-scope target "
-                    "when they started this engagement. work through the mission steps in order "
-                    "without asking for permission again; the tools refuse anything out of scope."
-                )
-            else:
-                parts.append(
-                    "target recon mode: map and report the exposed surface. injection probes, "
-                    "SQL exploitation, fuzzing, auth spray and attack requests are not part of "
-                    "this mode; if the surface suggests a vulnerability, record it as a candidate "
-                    "and tell the user a Red Team engagement is needed to test it."
-                )
+            parts.append(_rt_mode_line(_bp_chat, settings))
         if _sandbox_ready_cached():
             if compact_agent:
                 parts.append(

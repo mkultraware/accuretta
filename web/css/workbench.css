@@ -2938,30 +2938,161 @@ button.sb-section-empty:hover { background: color-mix(in srgb, var(--fg) 5%, tra
 /* Sources opens a search's details, so its row drops the check and caret */
 .tcard.search-only .tcard-row:not(.err) > .tcard-line > :is(.tcard-state, .tcard-caret) { display: none; }
 
-/* Notices, approvals, queued messages and the edit banner sit inside the
-   box above the input, as soft rows, instead of stacking tabs on top of it.
-   Long cards (red-team and research rails) scroll inside their row. */
-#app .composer > .composer-inbox { grid-area: deck; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0 0 4px; }
-/* app.js sets .has-items (watchComposerInbox); a :has() rule here was not
-   re-checked by Safari when a card arrived, leaving it hidden. */
-#app .composer > .composer-inbox:not(.has-items) { display: none; }
-#app .composer-inbox > .revealer-deck {
-  position: static; display: flex; flex-direction: column; gap: 6px; width: auto; max-width: none;
-  max-height: min(42vh, 380px); margin: 0; padding: 0; overflow-y: auto; transform: none;
-  border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+/* The strip above the box carries what used to pop up inside it: approvals,
+   notices, the edit banner, running work, queued updates and the goal. One
+   line shows at a time, in place of the folder, branch and context, so the
+   box never changes size. watchComposerInbox (ui-file-tree.js) picks the
+   line, keeps the rest behind "+N more", and marks the parts: .strip-line is
+   what sits on the line, .strip-body the details that open above it.
+   The list and the details are cards over the chat; nothing moves. */
+#app .composer-projects { position: relative; }
+#app .composer-projects > .composer-inbox { display: none; }
+#app .composer-projects.inbox-on > :not(.composer-inbox, .project-menu) { display: none !important; }
+#app .composer-projects.inbox-on > .composer-inbox {
+  position: relative; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; height: 26px; margin: 0; padding: 0;
 }
-#app .composer-inbox > .revealer-deck:empty { display: none; }
-#app .composer-inbox > .revealer-deck > :is(.revealer-card, .status-tab, .attack-rail, .osint-card, .secret-rail, .research-rail) {
-  border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent);
+#app .composer-projects.strip-rest-in > :not(.composer-inbox, .project-menu) { animation: strip-in .26s cubic-bezier(.2, .8, .2, 1); }
+#app .composer-inbox > .strip-stack {
+  display: flex; flex-direction: column; justify-content: flex-end; flex: 1 1 auto; min-width: 0; height: 26px;
 }
-#app .composer-inbox > .message-queue {
-  position: static; align-self: stretch; width: auto; max-width: none; margin: 0; padding: 8px 10px;
-  border: 0; border-radius: 12px; background: color-mix(in srgb, var(--fg) 4%, transparent);
+#app .strip-stack > .revealer-deck { display: contents; }
+#app .strip-stack > :not(.revealer-deck, .strip-front, .strip-queued, .strip-shown),
+#app .strip-stack > .revealer-deck > :not(.strip-front, .strip-queued, .strip-shown) { display: none !important; }
+#app .composer-inbox:not(.tray-open) .strip-queued { display: none !important; }
+
+/* Every row the strip shows drops its old card look and stacks upward from
+   the line: details above, the line at the bottom. */
+#app .strip-stack :is(.strip-front, .strip-queued) {
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; flex: 0 0 auto; position: relative;
+  width: auto; min-width: 0; max-width: none; max-height: none; margin: 0; padding: 0; overflow: visible;
+  border: 0; border-radius: 0; background: none; box-shadow: none; transform: none; backdrop-filter: none;
+  color: var(--fg-muted); font: 400 12.5px/1.2 var(--font-sans); animation: none;
 }
-#app .composer-inbox > .bubble-editing-banner {
-  margin: 0; max-width: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 34%, transparent); border-radius: 12px;
+#app .strip-stack .strip-front { animation: strip-in .26s cubic-bezier(.2, .8, .2, 1); transition: opacity .18s ease; }
+#app .strip-stack .fade-out { opacity: 0; pointer-events: none; }
+@keyframes strip-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes strip-pop { from { opacity: 0; transform: translateY(6px); } }
+
+#app .strip-stack .strip-line {
+  display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px;
+  flex: 0 0 26px; order: 2; height: 26px; min-width: 0; min-height: 0; max-width: none; box-sizing: border-box;
+  margin: 0; padding: 0 0 0 6px; border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: var(--fg-muted); font: 400 12.5px/1.2 var(--font-sans); white-space: nowrap; user-select: none;
 }
-#app .composer-inbox > .bubble-editing-banner strong { white-space: nowrap; }
+#app .composer-inbox.has-more .strip-front.strip-line,
+#app .composer-inbox.has-more .strip-front > .strip-line { padding-right: 78px; }
+#app .strip-line :is(.revealer-card-title, .status-task-title, .composer-goal-text, .strip-card-text) {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#app .strip-line :is(.revealer-card-title, .status-task-title, .composer-goal-text, .strip-card-label) {
+  color: var(--fg); font: 500 12.5px/1.2 var(--font-sans); letter-spacing: 0;
+}
+#app .strip-line :is(.strip-dismiss, .composer-goal-off, .bubble-editing-cancel) {
+  display: grid; place-items: center; flex: 0 0 auto; width: 24px; height: 24px; margin: 0; padding: 0;
+  border: 0; border-radius: 7px; background: transparent; box-shadow: none; color: var(--fg-faint); font-size: 13px; cursor: pointer;
+}
+#app .strip-line :is(.strip-dismiss, .composer-goal-off, .bubble-editing-cancel):hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg);
+}
+
+/* An approval: what it wants, why it asked, Deny and Approve on the line;
+   the arrow opens the full request above it. */
+#app .strip-stack .revealer-card-head.strip-line { cursor: pointer; }
+#app .strip-line .revealer-card-icon { flex: 0 0 auto; font-size: 15px; }
+#app .strip-line .revealer-card-icon svg { width: 15px; height: 15px; }
+#app .strip-line .revealer-card-title { flex: 0 1 auto; max-width: 48%; }
+#app .strip-line .revealer-card-stats {
+  display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--fg-faint); font: 400 12px/1.2 var(--font-sans);
+}
+#app .strip-line .grow { flex: 1 1 0; min-width: 0; }
+#app .strip-line .approval-stack-count { display: none; }
+#app .strip-line .perm-head-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+#app .strip-line :is(.perm-quick, .status-action-btn) {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 7px;
+  font: 500 12px/1 var(--font-sans); white-space: nowrap;
+}
+#app .strip-line .revealer-card-toggle {
+  display: grid; place-items: center; flex: 0 0 auto; width: 24px; height: 24px; padding: 0; font-size: 13px;
+}
+
+/* A notice: its dot and text, and a quiet × (it also leaves on its own). */
+#app .strip-line.status-tab-primary { gap: 10px; }
+#app .strip-line .status-tab-left { gap: 8px; }
+#app .strip-line .status-tab-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+#app .strip-line .status-env-badge { display: none; }
+#app .strip-line .status-dot { width: 6px; height: 6px; }
+
+/* The goal, the edit banner and queued updates read as plain lines. */
+#app .strip-line > .ph-target { flex: 0 0 auto; color: var(--accent); font-size: 15px; }
+#app .strip-line .composer-goal-label { flex: 0 0 auto; color: var(--fg-faint); font: 400 12.5px/1 var(--font-sans); }
+#app .strip-line .composer-goal-text { flex: 1 1 auto; }
+#app .strip-line.bubble-editing-banner strong { flex: 0 0 auto; color: var(--fg); font-weight: 500; }
+#app .strip-line.bubble-editing-banner span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-faint); }
+#app .strip-line.message-queue-head { cursor: pointer; }
+#app .strip-line.message-queue-head > span { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); font: 500 12.5px/1 var(--font-sans); }
+#app .strip-line.message-queue-head .queue-count { padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg-muted); font: inherit; }
+#app .strip-line.message-queue-head small {
+  display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-faint); font-size: 12px;
+}
+#app .strip-line.message-queue-head::after { content: "View"; flex: 0 0 auto; padding: 0 6px; color: var(--fg-muted); font-size: 12px; }
+#app .strip-open > .strip-line.message-queue-head::after { content: "Hide"; }
+
+/* A progress card (red-team, research) gets a short line of its own; Show
+   opens the card above it. */
+#app .strip-stack .strip-card-line { cursor: pointer; }
+#app .strip-card-line .strip-card-label { flex: 0 0 auto; }
+#app .strip-card-line .strip-card-text { flex: 1 1 auto; color: var(--fg-faint); }
+#app .strip-card-line .strip-card-toggle {
+  flex: 0 0 auto; height: 24px; margin: 0; padding: 0 6px; border: 0; border-radius: 7px;
+  background: transparent; box-shadow: none; color: var(--fg-muted); font: 400 12px/1 var(--font-sans); cursor: pointer;
+}
+#app .strip-card-line .strip-card-toggle:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+
+/* Details open as a card above the line. */
+#app .strip-stack .strip-body { display: none; }
+#app .strip-stack .strip-front.strip-open > .strip-body { display: block; }
+#app .strip-stack .strip-front.strip-open > .strip-body,
+#app .strip-stack .strip-card.strip-shown {
+  order: 1; box-sizing: border-box; width: auto; max-width: none; max-height: min(56vh, 480px); margin: 0 0 8px;
+  padding: 12px 14px; overflow: auto; transform: none;
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 14px;
+  background: var(--bg-raised); box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .45);
+  color: var(--fg); animation: strip-pop .2s cubic-bezier(.2, .8, .2, 1);
+}
+
+/* "+N more" sits at the line's right end; the rest open as a list above. */
+#app .composer-inbox > .strip-more {
+  position: absolute; right: 0; bottom: 0; z-index: 1; height: 26px; margin: 0; padding: 0 8px;
+  border: 0; border-radius: 7px; background: transparent; box-shadow: none;
+  color: var(--fg-muted); font: 500 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+}
+#app .composer-inbox > .strip-more[hidden] { display: none; }
+#app .composer-inbox > .strip-more:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+#app .composer-inbox.tray-open .strip-queued {
+  padding: 2px 6px; border: solid color-mix(in srgb, var(--fg) 12%, transparent); border-width: 0 1px;
+  background: var(--bg-raised); animation: strip-pop .2s cubic-bezier(.2, .8, .2, 1);
+}
+#app .composer-inbox.tray-open .strip-queued.tray-first { padding-top: 6px; border-top-width: 1px; border-radius: 14px 14px 0 0; }
+#app .composer-inbox.tray-open .strip-queued.tray-last {
+  margin-bottom: 8px; padding-bottom: 6px; border-bottom-width: 1px; border-radius: 0 0 14px 14px;
+  box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .45);
+}
+#app .composer-inbox.tray-open .strip-queued.tray-first.tray-last { border-radius: 14px; }
+/* Phones keep no strip above the box (owner's pick, 2026-11-20) until
+   something needs showing: then it rises from behind the box's top edge, on
+   its own layer over the chat, so nothing moves. */
+@media (max-width: 600px) {
+  :root[data-theme] body #app .composer-wrap > .composer-projects.inbox-on {
+    display: flex !important; position: absolute; left: 18px; right: 18px; bottom: calc(100% - 14px); z-index: 1;
+    width: auto; max-width: none; margin: 0; padding: 4px 6px 18px; box-sizing: border-box;
+    border: 0; border-radius: 14px 14px 0 0; background: color-mix(in srgb, var(--fg) 6%, var(--bg));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app .strip-stack :is(.strip-front, .strip-queued, .strip-body, .strip-card),
+  #app .composer-projects.strip-rest-in > * { animation: none !important; }
+}
 
 /* Settings: a scrolling side fades out where more is hidden behind it
    (app.js sets fade-top / fade-bottom from the scroll position). */
@@ -2993,25 +3124,9 @@ body.wb-composer #app .chat-scroll {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
 }
 
-/* The running /goal: a row at the top of the box's inbox, its task on one
-   line (the full text on hover) and a button that ends it. */
-#app .composer-inbox > .composer-goal {
-  display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 38px; padding: 0 6px 0 12px;
-  border-radius: 12px; background: color-mix(in srgb, var(--accent) 9%, transparent);
-  color: var(--fg); font: 400 13.5px/1.3 var(--font-sans);
-}
-#app .composer-inbox > .composer-goal.hidden { display: none; }
-.composer-goal > .ph-target { flex: 0 0 auto; color: var(--accent); font-size: 16px; }
-.composer-goal-label {
-  flex: 0 0 auto; padding: 2px 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent); font: 600 11px/1.3 var(--font-sans);
-}
-.composer-goal-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-goal-off {
-  display: grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; padding: 0;
-  border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: var(--fg-muted); cursor: pointer;
-}
-.composer-goal-off:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+/* The running /goal is one of the strip's lines (styled with the others
+   above): its task on one line, the full text on hover, and an × that ends it. */
+#app .composer-goal.hidden { display: none; }
 
 /* MCP window: a server whose browser runs without the sandbox. */
 .mcp-row-warn { flex: 0 0 auto; color: var(--warning, #d97706); font-size: 14px; }

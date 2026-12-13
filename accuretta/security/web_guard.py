@@ -62,7 +62,7 @@ def _web_guard_reason(kind: str | None, command: str, details: dict | None = Non
     if not _recent_web_taint():
         return None
     cmd = str(command or "")
-    if kind in _SOFT_COMMAND_KINDS:
+    if kind in _SOFT_COMMAND_KINDS or kind == "remote_shell":
         if _DOWNLOAD_RUN_RE.search(cmd):
             return "downloads something and runs it, after reading a web page"
         if _web_copied(cmd):

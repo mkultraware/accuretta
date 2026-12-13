@@ -17,6 +17,8 @@ from accuretta.security.danger import _secret_named
 from accuretta.security.data_guard import _soft_data_text_hit
 from accuretta.security.git_rules import _GIT_REMOTE_MUTATING_VERBS
 from accuretta.security.shell_paths import _soft_resolve
+from accuretta.security.soft_paths import _SOFT_MAC
+from accuretta.security.soft_paths import _posix_depth_under
 from accuretta.security.soft_paths import _soft_depth_under
 from accuretta.security.soft_paths import _soft_target_ok
 from pathlib import Path
@@ -171,7 +173,17 @@ _SOFT_DOC_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".ic
 def _soft_protected(resolved: tuple[str, str] | None) -> bool:
     """Destinations whose change persists or reaches outside the project:
     Windows / Program Files / ProgramData, startup folders, PowerShell profile
-    folders, ~/.ssh and shell dotfiles, and the app's own folder."""
+    folders, ~/.ssh and shell dotfiles, and the app's own folder. On the
+    paired Mac: system folders, /Applications, LaunchAgents, ~/.ssh and
+    shell dotfiles."""
+    if resolved is not None and resolved[0] == "guest" and _SOFT_MAC.get() is not None:
+        home = _SOFT_MAC.get().home.rstrip("/")
+        places = ["/System", "/Library", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/Applications"]
+        if home:
+            places += [f"{home}/{name}" for name in (
+                ".ssh", "Library/LaunchAgents", ".bashrc", ".bash_profile", ".profile", ".zshrc",
+                ".zprofile", ".zshenv", ".gitconfig", ".npmrc", ".pypirc")]
+        return any(_posix_depth_under(resolved[1], p) >= 0 for p in places)
     if resolved is None or resolved[0] != "host":
         return False
     path = resolved[1]
@@ -205,11 +217,21 @@ _SOFT_KEYS_REASON = "reads or changes Accuretta's MCP key file (bridge_mcp_confi
 _SOFT_KEYS_TEXT_RE = re.compile(r"bridge_mcp_config(?!\.example)", re.IGNORECASE)
 
 
-def _soft_data_text_reason(text: str) -> str:
-    """The key file's name, the data folder's path, or its environment
-    variable appears in the text (see _soft_data_text_hit)."""
+_SOFT_EMAIL_REASON = "reads or changes the email account file (mailbox password)"
+
+
+# The account file's name; email_config.example.json is a different name.
+_SOFT_EMAIL_TEXT_RE = re.compile(r"(?<![\w-])email_config\.json", re.IGNORECASE)
+
+
+def _soft_data_text_reason(text: str, *, email_name_ok: bool = False) -> str:
+    """A key file's name, a data folder's path, or the data folder's environment
+    variable appears in the text (see _soft_data_text_hit). `email_name_ok`: the
+    text is one of the email plugin's own scripts, which name their account file."""
     if _SOFT_KEYS_TEXT_RE.search(text or ""):
         return _SOFT_KEYS_REASON
+    if not email_name_ok and _SOFT_EMAIL_TEXT_RE.search(text or ""):
+        return _SOFT_EMAIL_REASON
     return _SOFT_DATA_REASON if _soft_data_text_hit(text) else ""
 
 
@@ -414,12 +436,13 @@ def _soft_code_run(name: str, head: str, args: list[str], posix: bool) -> tuple[
 
 
 def _soft_scan_code(code: str, lang: str, label: str, *, base_ok: bool, self_dir_ok: bool,
-                    posix: bool, project_file: bool = False) -> list[str]:
+                    posix: bool, project_file: bool = False, email_script: bool = False) -> list[str]:
     """Concerns for Python or JavaScript source about to run. `base_ok`: the
     process runs from inside the workspace or temp. `self_dir_ok`: the code's
-    own file sits there (it counts when the code builds paths from it)."""
+    own file sits there (it counts when the code builds paths from it).
+    `email_script`: one of the email plugin's own scripts."""
     concerns = []
-    hit = _soft_data_text_reason(code)
+    hit = _soft_data_text_reason(code, email_name_ok=email_script)
     if hit:
         concerns.append(f"{label} {hit}")
     strings = [m.group(2) for m in _SOFT_CODE_STRING_RE.finditer(code)]

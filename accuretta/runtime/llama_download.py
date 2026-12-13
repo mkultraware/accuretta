@@ -127,6 +127,13 @@ def fetch_llama_release(kind: str, progress: dict, lock: threading.Lock,
             install_root.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(extract_dir), str(install_root))
             server = install_root / relative_server
+        # Accuretta's chat-saving fix for this build, if published: swapped in
+        # when llama-server next starts (llama_fix).
+        try:
+            from accuretta.runtime import llama_fix
+            llama_fix.stage(str(server))
+        except Exception:
+            pass
         return tag, server
     finally:
         shutil.rmtree(stage, ignore_errors=True)

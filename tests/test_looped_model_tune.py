@@ -261,15 +261,16 @@ class BootRetuneEndpointTests(unittest.TestCase):
 
 
 class BootRetuneClientSourceTests(unittest.TestCase):
-    def test_boot_retune_waits_and_never_degrades(self):
+    def test_the_page_never_retunes_on_its_own(self):
+        # The boot re-tune grew a Qwen4 context while the model was loaded
+        # (294,912 -> 367,616) and restarted it. That never fit llama.cpp's own
+        # check, so part of the model ran on the CPU: 3.6 tok/s writing instead
+        # of 138 (2026-12-11). The owner: it shouldn't be allowed to do that.
+        # Tunes change only when the user asks.
         src = frontend_source()
-        start = src.index("async function autoRetuneOnBoot")
-        body = src[start:src.index("function reflectIdeToggles", start)]
-        self.assertIn("llama_up", body)                             # waits for the model to load
-        self.assertIn("background: true", body)                     # server doesn't save
-        self.assertIn("sug.does_not_fit", body)                     # skips plans that can't load
-        self.assertIn("Number(sug.n_cpu_moe || 0) > curMoe", body)  # never more experts to RAM
-        self.assertLess(body.index("llama_up"), body.index("/api/llama/auto-tune"))
+        self.assertNotIn("autoRetuneOnBoot", src)
+        self.assertNotIn("background: true", src)
+        self.assertNotIn("auto-tune grew context", src)
 
 
 if __name__ == "__main__":
