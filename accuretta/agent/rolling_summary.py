@@ -22,6 +22,7 @@ from accuretta.agent.visible_text import _take_summary_chunk
 from accuretta.core.events import broadcast_event
 from accuretta.core.paths import DATA
 from accuretta.runtime.llama_post import llama_post
+from accuretta.runtime.reasoning_capability import _thinking_off_kwargs
 
 
 _SUMMARY_MIN_OUTPUT_CHARS = 40  # summarizer output below this is degenerate (e.g. 11-char) — treat as failure
@@ -167,7 +168,7 @@ def _summarize_slice(prefix: str, rendered: str, chat_id: str, notify: bool,
         # Summary tokens must be spent on the state block, not an invisible
         # reasoning preamble. llama.cpp ignores unknown template kwargs, so
         # this remains safe for non-reasoning models.
-        "chat_template_kwargs": {"enable_thinking": False, "thinking_budget": 0},
+        "chat_template_kwargs": _thinking_off_kwargs(),
     }
     try:
         # This synchronous call can take 2-60s on a local model; tell the UI so it

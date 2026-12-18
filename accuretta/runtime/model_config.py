@@ -129,6 +129,22 @@ def _save_model_config(model_path: str, flags: dict) -> None:
         for k in _MODEL_CONFIG_KEYS:
             if k in flags:
                 ent[k] = flags[k]
+        if "vision_gpu_mb" in flags:
+            # The projector VRAM the saved context was sized for. Only a fit
+            # knows it (a tune's output, the projector re-fit), so only a fit
+            # writes it: a save that merely carries num_ctx (a hand-set value,
+            # an applied suggestion, the health advisor) must not, or the next
+            # load can't tell the projector moved (model_sampling).
+            ent["vision_gpu_mb"] = int(round(float(flags.get("vision_gpu_mb") or 0)))
+            ent["vision_sized"] = True
+        if "num_ctx" in flags:
+            # The context a projector re-fit shortened from, to restore when
+            # the projector leaves the GPU. Any other context save (a tune, a
+            # hand-set value) replaces that memory.
+            if flags.get("vision_ctx_from"):
+                ent["vision_ctx_from"] = int(flags["vision_ctx_from"])
+            else:
+                ent.pop("vision_ctx_from", None)
         ent["tuned_at"] = int(time.time())
         allc[model_path] = ent
         save_json(MODELS_CONFIG_FILE, allc)

@@ -24,8 +24,10 @@ from accuretta.runtime.kv_sizing import _hybrid_info
 from accuretta.runtime.kv_sizing import _kv_total_bytes
 from accuretta.runtime.kv_sizing import _kv_total_mb
 from accuretta.runtime.kv_sizing import _swa_info
-from accuretta.runtime.launch_helpers import _mmproj_on_cpu
 from accuretta.runtime.launch_helpers import _pin_expert_offload
+from accuretta.runtime.launch_helpers import _VISION_SLACK_MB
+from accuretta.runtime.launch_helpers import _vision_gpu_mb
+from accuretta.runtime.launch_helpers import _vision_sized_for
 from accuretta.runtime.llama_bin import _fit_params_bin
 from accuretta.runtime.llama_bin import find_llama_bin
 from accuretta.runtime.llama_caps import llama_caps
@@ -469,8 +471,12 @@ def _fit_params_measure(model_path: str, ctx: int, *, ngl: int, n_cpu_moe: int, 
 
 
 def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: int = 0,
-              proven_cfg: dict = None) -> dict:
+              proven_cfg: dict = None, vision_gpu_mb: float | None = None) -> dict:
     """Suggest llama-server flags for a (model, VRAM) pair.
+
+    `vision_gpu_mb` prices the vision projector at that much VRAM instead of
+    where the settings put it (a what-if: the load-time projector re-fit tunes
+    once per placement and moves the saved context by the difference).
 
     Uses GGUF header metadata (layer count, expert count, GQA config) when
     available for accurate KV cache + MoE expert offload math. Falls back to
@@ -585,12 +591,22 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         _mp = _resolve_mmproj_for_tune(model_path, _s_tune)
         if _mp:
             _mp_name = os.path.basename(_mp)
-            _mp_cpu = _mmproj_on_cpu(llama_caps(find_llama_bin() or ""))
-            if not _mp_cpu:
-                mmproj_mb = os.path.getsize(_mp) / (1024 * 1024)
-                budget_mb = max(budget_mb - mmproj_mb, 256.0)
+        if vision_gpu_mb is not None:
+            # A what-if price (the load-time projector re-fit compares two).
+            mmproj_mb = max(0.0, float(vision_gpu_mb))
+            _mp_name = _mp_name or "the vision projector"
+        elif _mp:
+            # One helper for the tune and the load-time check, so both agree on
+            # what the projector costs (see _vision_gpu_mb).
+            mmproj_mb = _vision_gpu_mb(model_path, _s_tune)
+        _mp_cpu = bool(_mp) and not mmproj_mb
+        if mmproj_mb:
+            budget_mb = max(budget_mb - mmproj_mb, 256.0)
     except Exception:
         mmproj_mb = 0.0
+    # Saved with the tune: a later load compares it to tell whether the saved
+    # context was sized for the projector's current place.
+    out["vision_gpu_mb"] = round(mmproj_mb)
     # Speculative intent — decided BEFORE the draft reserve so an auto-tuned
     # pick also pays for its draft:
     #   * a manual choice is honored as-is (the advisor must not nag it away);
@@ -805,9 +821,12 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     # The ubatch the batch heuristics below will settle on (full GPU: 1024
     # from 24 GB up, else 512) — the exact fit re-prices with the real one.
     _ub_assumed = 1024 if card >= 24 else 512
+    # Builds that run the draft's graphs in the main compute buffer (see
+    # llama_caps) only cost a draft graph bigger than the main one: none here.
+    _draft_shares = bool(_tune_caps.get("draft_shares_compute"))
     if has_mtp and nextn and n_layer and size_mb > 0:
         mtp_fixed_mb = nextn * (size_mb / n_layer) + (3 * 150.0 if hy["hybrid"] else 0.0)
-        mtp_compute_per_512 = 2 * 200.0
+        mtp_compute_per_512 = 0.0 if _draft_shares else 2 * 200.0
         mtp_mb = mtp_fixed_mb + mtp_compute_per_512 * _ub_assumed / 512
         _bpe = 2.0               # f16 draft KV (see the spawn note on -ctkd)
         _hkv = profile.get("head_count_kv") or 0
@@ -823,6 +842,8 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         + (f" + MTP {mtp_mb:.0f} MB ({nextn} heads)" if mtp_mb else "") + ")."
         + (f" MTP draft KV: {draft_kv_per_tok / 1024:.1f} KB/token, priced per context tier."
            if draft_kv_per_tok else "")
+        + (" MTP drafts compute in the model's own buffer (this llama.cpp shares it)."
+           if mtp_mb and _draft_shares else "")
     )
 
     def _kvx(kv_dtype: str, tier: int, v_dtype: str = "") -> float:
@@ -861,7 +882,11 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         _v = str(out.get("kv_cache_type_v") or _k)
         _main_bytes = (_KV_DTYPE_BYTES.get(_k, 2.0) + _KV_DTYPE_BYTES.get(_v, 2.0)) / 2
         cache = float((m.get("ctx") or {}).get(dev, 0.0)) * nextn / _kv_layers * (2.0 / _main_bytes)
-        compute = 0.5 * nextn * float((m.get("compute") or {}).get(dev, 0.0))
+        _main_compute = float((m.get("compute") or {}).get(dev, 0.0))
+        compute = 0.5 * nextn * _main_compute
+        if _draft_shares:
+            # One shared buffer sized for the bigger graph: only the excess costs.
+            compute = max(0.0, compute - _main_compute)
         return (max(0.0, cache - draft_kv_per_tok * c / (1024 * 1024))
                 + max(0.0, compute - mtp_compute_per_512 * ub / 512))
 
@@ -1389,6 +1414,20 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             or (kv_v_pref and str(proven.get("kv_cache_type_v") or proven.get("kv_cache_type") or "q8_0").lower()
                 != kv_v_pref)):
         proven = {}      # it booted with other cache types, so it proves nothing here
+    # A saved or proven context sized with the vision projector elsewhere (or
+    # with no record of where, while one is on the GPU now) proves nothing for
+    # this placement: honoring it is the spill (2026-12-18, Qwen4 387k proven
+    # with the projector on the CPU, then on the GPU: reading 5,300 -> 3,700).
+    # The projector-aware fit decides instead. Same placement: unchanged.
+    if min_ctx > 0 or proven:
+        _sized_for = _vision_sized_for(proven_cfg)
+        _moved = (mmproj_mb > _VISION_SLACK_MB if _sized_for is None
+                  else abs(mmproj_mb - _sized_for) > _VISION_SLACK_MB)
+        if _moved:
+            notes.append(f"vision projector: the saved context was sized with the projector "
+                         f"placed elsewhere, so it is re-fit for where it is now "
+                         f"({mmproj_mb:.0f} MB of VRAM) instead of kept.")
+            min_ctx, proven = 0, {}
     honored_proven = False
     # ">=": when the estimate merely ties the proven ctx, the proven combo still
     # wins. Re-solving it re-derives the offload and ubatch from live free VRAM,

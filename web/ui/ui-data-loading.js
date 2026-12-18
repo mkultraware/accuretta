@@ -13,9 +13,14 @@ window.Acc.sections["data-loading"] = ({
     if (state.settings) {
       const savedMode = String(state.settings.composer_mode || "agent").toLowerCase();
       state.mode = savedMode === "ide" ? "ide" : "agent";
+      // Every level a model can offer (Qwen's xHigh too): this list once left
+      // xHigh out, so each settings reload (picking a level saves one) put the
+      // effort back on Default while the pill still said xHigh.
       const savedEffort = String(state.settings.reasoning_effort || "auto").toLowerCase();
-      state.reasoningEffort = ["auto", "low", "medium", "high"].includes(savedEffort)
+      state.reasoningEffort = ["auto", "minimal", "low", "medium", "high", "xhigh", "max"].includes(savedEffort)
         ? savedEffort : "auto";
+      // Pill, slider and the level sent all follow it, fitted to the loaded model.
+      renderReasoningEffort();
       const storedTheme = state.settings.theme || "light";
       const theme = normalizeTheme(storedTheme);
       state.settings.theme = theme;

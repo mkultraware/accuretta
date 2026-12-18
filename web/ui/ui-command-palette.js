@@ -11,7 +11,7 @@ window.Acc.sections["command-palette"] = ({
   removeProjectGroup, renderMarkdown, renderPlanPanel, renderStoppedTurn, renderTaskHandoff,
   renderTurnChanges, revealSettingsControl, saveSettings, saveSnapshot, sbFillEmptySections,
   sbListSections, sbRenderFilesView, sbSetView, scheduleMessageQueueDrain, screenshotPreview,
-  scrollToBottom, selectChat, send, setChatFollowBottom, setStreamingUI, shownImagesHtml,
+  scrollToBottom, selectChat, send, setChatFollowBottom, setStreamingUI, shownImagesHtml, mcpCardsHtml, mcpHydrate,
   splitCascade, splitThinking, state, stoppedTurnMarkup, streamChat, streamPaceFinish,
   stripMentionRefs, toast, wbChatGroup, wbClock, wbCollapsedGroups, wbDecorateFileRefs, wbDuration,
   wbFileIndex, wbLoadFileIndex, wbMcpOpen, wbModelShort, wbNorm, wbPaletteCommands, wbPaletteFiles,
@@ -693,12 +693,14 @@ window.Acc.sections["command-palette"] = ({
         ${thoughtChip}
         <div class="bubble ${m.role === "user" ? "user" : "agent"}${m._stopped && !visible.trim() ? " hidden" : ""}">${renderMarkdown(visible)}</div>
         ${m.role === "assistant" ? shownImagesHtml(m._images) : ""}
+        ${m.role === "assistant" ? mcpCardsHtml(m._mcp) : ""}
         ${cascadeChips}
         ${stoppedMarker}
         <div class="bubble-meta"${tokTip}>${metaText}${tokLabel}</div>
       </div>`;
     const savedThinkContent = row.querySelector(".think-content");
     if (savedThinkContent) savedThinkContent._fullText = thinkingText;
+    if (m._mcp?.length) mcpHydrate(row);
     
     // Single copy action under every bubble, in the same .bubble-actions row as
     // the assistant's regenerate strip. renderRegenerateChip rebuilds the last

@@ -307,6 +307,7 @@
       send: (...args) => send(...args), setChatFollowBottom,
       setStreamingUI: (...args) => setStreamingUI(...args),
       shownImagesHtml: (...args) => shownImagesHtml(...args),
+      mcpCardsHtml: (...args) => mcpCardsHtml(...args), mcpHydrate: (...args) => mcpHydrate(...args),
       splitCascade: (...args) => splitCascade(...args),
       splitThinking: (...args) => splitThinking(...args), state,
       stoppedTurnMarkup: (...args) => stoppedTurnMarkup(...args),
@@ -412,6 +413,18 @@
     }
   );
 
+  // ---------- MCP connection card (servers the agent adds from the chat) ----------
+  const {
+    mcpConnectToolStart, mcpConnectEvent, mcpConnectToolResult, mcpCardsHtml, mcpHydrate,
+    mcpCardsFromRow,
+  } = Acc.sections["mcp-connect"](
+    {
+      $, esc, scrollToBottom, state, toast,
+      wbMcpLoad: (...args) => wbMcpLoad(...args),
+      wbMcpOpen: (...args) => wbMcpOpen(...args),
+    }
+  );
+
   // ---- streaming paint pipeline ----
   const { scheduleStreamPaint, cancelStreamPaint } = Acc.sections["paint-pipeline"]();
 
@@ -456,7 +469,7 @@
       folderLeafName: (...args) => folderLeafName(...args),
       injectMobilePreviewCard: (...args) => injectMobilePreviewCard(...args), isAttackRailEnabled,
       isLikelyLiveWorkingNotes, isMobile, messageQueue, orbPhaseForTool, osintCardToolResult,
-      osintCardToolStart, pacedBuf,
+      osintCardToolStart, pacedBuf, mcpConnectToolStart, mcpConnectToolResult, mcpCardsFromRow,
       parseMultiFileBlocks: (...args) => parseMultiFileBlocks(...args), passiveIntelMission,
       receiveApproval: (...args) => receiveApproval(...args), renderBubble, renderChatList,
       renderClientContext, renderCostWidget: (...args) => renderCostWidget(...args),
@@ -633,7 +646,8 @@
       finalizeToolGroup, finishCompactionRow, finishSkillSaveRow, foldBoundaryVisibleIdx,
       handleEvent, isRenderedMessage, leaveWelcome, loadChats,
       loadMemories: (...args) => loadMemories(...args), loadModels, loadSecurityOverview,
-      loadSettings, loadSkills: (...args) => loadSkills(...args), loadWorkspace, openRequestedChat,
+      loadSettings, loadSkills: (...args) => loadSkills(...args), loadWorkspace, mcpConnectEvent,
+      openRequestedChat,
       osintCardFinalize, populateSettingsForm: (...args) => populateSettingsForm(...args),
       receiveApproval, reflectApprovalInLiveTurn,
       refreshDesktopStatus: (...args) => refreshDesktopStatus(...args), renderApprovals,

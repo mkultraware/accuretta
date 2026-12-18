@@ -202,6 +202,8 @@ _TOOL_BUNDLES: dict[str, set[str] | None] = {
     "sandbox": {"sandbox_run"},
     "remote": _REMOTE_TOOL_NAMES,
     "mcp": None,  # dynamic prefix: mcp_<server>_<tool>
+    # Saving a new MCP server from the chat ("add Stripe's MCP", a pasted npx line).
+    "mcp-setup": {"add_mcp_server"},
 }
 
 

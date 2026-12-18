@@ -8,11 +8,52 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
 from accuretta.security.child_env import _child_env
 from collections import deque
+
+
+_ENV_REF_RE = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def expand_env_refs(args: list[str], env: dict[str, str]) -> list[str]:
+    """${NAME} (or ${env:NAME}) in an argument takes the server's own saved
+    value, so a key written into the arguments can live in env instead and stay
+    out of sight. Names the server has no value for are left as written."""
+    def sub(m: re.Match) -> str:
+        value = env.get(m.group(1))
+        return str(value) if value not in (None, "") else m.group(0)
+    return [_ENV_REF_RE.sub(sub, str(a)) for a in args]
+
+
+# Characters cmd.exe acts on. On Windows a server starts through cmd.exe, so a
+# saved value written into its arguments must not hold them.
+_CMD_UNSAFE_RE = re.compile(r'["&|<>^\r\n\0]')
+
+
+def unsafe_env_refs(args: list[str], env: dict[str, str]) -> list[str]:
+    """Names an argument refers to as ${NAME} whose saved value holds a
+    character cmd.exe would act on (" & | < > ^)."""
+    out: list[str] = []
+    for arg in args or []:
+        for name in _ENV_REF_RE.findall(str(arg)):
+            if _CMD_UNSAFE_RE.search(str((env or {}).get(name) or "")) and name not in out:
+                out.append(name)
+    return out
+
+
+def missing_env_refs(args: list[str], env: dict[str, str]) -> list[str]:
+    """Names an argument refers to as ${NAME} that are listed in env but empty:
+    the server can't start until the user fills them in."""
+    out: list[str] = []
+    for arg in args or []:
+        for name in _ENV_REF_RE.findall(str(arg)):
+            if name in (env or {}) and not str(env.get(name) or "") and name not in out:
+                out.append(name)
+    return out
 
 
 class MCPClient:
@@ -43,14 +84,20 @@ class MCPClient:
         except Exception:
             pass
 
-    def start(self):
+    def start(self, init_deadline: float = 30.0):
         # Third-party code: the basics plus the variables saved for this
         # server in the MCP servers window, never the bridge's own environment.
         process_env = _child_env(self.env, keep=("network_public",))
+        if os.name == "nt":
+            bad = unsafe_env_refs(self.args, self.env)
+            if bad:
+                return {"error": f"the value saved for {', '.join(bad)} holds a character "
+                                 f"(\" & | < > ^) Windows can't pass to the server safely; "
+                                 f"check it in Settings → MCP servers"}
 
         try:
             self.process = subprocess.Popen(
-                [self.command] + self.args,
+                [self.command] + expand_env_refs(self.args, self.env),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -74,7 +121,7 @@ class MCPClient:
                 "name": "accuretta-bridge",
                 "version": "1.0.0"
             }
-        })
+        }, deadline=init_deadline)
         
         self._send_notification("notifications/initialized")
         return init_response

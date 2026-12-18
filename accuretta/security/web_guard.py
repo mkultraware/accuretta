@@ -74,6 +74,12 @@ def _web_guard_reason(kind: str | None, command: str, details: dict | None = Non
         if any(os.path.basename(p) in low for p in derived):
             return "runs a file whose content came from a web page"
         return None
+    if kind == "mcp_install":
+        # Adding an MCP server runs its package. One the user didn't paste or name
+        # but a page did (the agent looked the setup up) asks once.
+        if any(_web_copied(m) for m in details.get("setup_marks") or []):
+            return "this MCP server's setup comes from a web page"
+        return None
     if _is_desktop_approval_kind(kind):
         if kind == "desktop.keys" and re.search(r"\bwin(?:dows)?\s*\+\s*[rx]\b", cmd, re.IGNORECASE):
             return "opens the Windows Run box, after reading a web page"

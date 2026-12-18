@@ -20,6 +20,7 @@ from accuretta.agent.plan_notes import tool_unpin_note
 from accuretta.agent.plan_notes import tool_update_plan
 from accuretta.agent.plan_notes import tool_verification_guidance
 from accuretta.agent.skill_load import tool_load_skill
+from accuretta.agent.mcp_install import tool_add_mcp_server
 from accuretta.agent.skill_save import tool_save_skill
 from accuretta.agent.subagent_tool import _SUBAGENT_TOOL_SUMMARY
 from accuretta.agent.subagent_tool import _research_action
@@ -2304,7 +2305,8 @@ TOOLS["list_more_tools"] = {
         "keyboard); analysis (reverse engineering: Ghidra decompile, disassembly, "
         "strings, binary/APK/firmware inspection, YARA, pcap); rt-recon and "
         "rt-exploit (authorized security testing); findings; sandbox (isolated "
-        "runs); remote (paired Mac); mcp (connected servers). Load only what the task needs."
+        "runs); remote (paired Mac); mcp (connected servers); mcp-setup (add an MCP "
+        "server to the user's settings). Load only what the task needs."
     ),
     "parameters": {
         "type": "object",
@@ -2390,6 +2392,38 @@ TOOLS["save_skill"] = {
         "required": [],
     },
     "fn": tool_save_skill,
+}
+
+TOOLS["add_mcp_server"] = {
+    "description": (
+        "Save an MCP server to the user's settings and start it, so its tools become available. "
+        "Use when the user asks to add, save or connect an MCP server, or pastes one's setup "
+        "(an npx/uvx/docker command, a JSON config, a `claude mcp add` line, an install link or "
+        "the server's URL): pass that text unchanged in setup. If they only name a product "
+        "(\"add Stripe's MCP\"), first find its official setup with web_search (prefer the "
+        "vendor's own docs or GitHub) and pass what the docs say. Missing API keys are asked "
+        "for in the card this shows in the chat; never ask the user to paste a key in the chat."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "setup": {
+                "type": "string",
+                "description": "The setup, copied unchanged: command line, JSON block, install link or server URL.",
+            },
+            "name": {
+                "type": "string",
+                "description": "Short server name, like stripe. Derived when omitted.",
+            },
+            "env": {
+                "type": "object",
+                "description": "Key values the user already gave, by variable name. Use \"\" for a needed key they haven't given.",
+                "additionalProperties": {"type": "string"},
+            },
+        },
+        "required": ["setup"],
+    },
+    "fn": tool_add_mcp_server,
 }
 
 TOOLS["sandbox_run"] = {

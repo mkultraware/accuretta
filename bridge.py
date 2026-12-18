@@ -634,6 +634,7 @@ from accuretta.runtime.launch_helpers import (  # noqa: F401  re-export: moved 2
     _no_mmap_flags,
     _pin_expert_offload,
     _stamp_proven_boot,
+    _vision_gpu_mb,
 )
 
 
@@ -2886,6 +2887,14 @@ from accuretta.agent.mcp_servers import (  # noqa: F401  re-export: moved 2026-1
     _mcp_delete_server,
     _mcp_restart_server,
     _mcp_import,
+    _mcp_upsert,
+    _mcp_set_keys,
+)
+from accuretta.agent.mcp_setup import (  # noqa: F401  re-export: added 2026-12-15
+    parse_mcp_setup,
+)
+from accuretta.agent.mcp_install import (  # noqa: F401  re-export: added 2026-12-15
+    tool_add_mcp_server,
 )
 
 
@@ -3351,6 +3360,7 @@ from accuretta.runtime.model_sampling import (  # noqa: F401  re-export: moved 2
     _apply_model_sampling,
     _preserve_manual_model_spec,
     _auto_tune_for_load,
+    _retune_if_projector_moved,
 )
 
 

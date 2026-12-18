@@ -709,6 +709,7 @@ window.Acc.sections["tool-card"] = ({
       case "forget":         return `Removing a saved memory…`;
       case "load_skill":     return `Loading skill${args.name ? ` ${args.name}` : ""}…`;
       case "save_skill":     return `Saving skill${args.name ? ` ${args.name}` : ""}…`;
+      case "add_mcp_server": return `Adding MCP server${args.name ? ` ${args.name}` : ""}…`;
       case "list_more_tools": return `Looking for more tools…`;
       case "compact_history": return `Compacting the conversation…`;
       case "git_status":     return `Checking repository status…`;

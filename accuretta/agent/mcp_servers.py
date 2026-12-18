@@ -11,6 +11,9 @@ import os
 import re
 import threading
 import time
+from accuretta.agent.mcp_setup import SetupError
+from accuretta.agent.mcp_setup import _remote_entry
+from accuretta.agent.mcp_setup import parse_mcp_setup
 from accuretta.agent.tool_contracts import _ANALYSIS_TOOL_NAMES
 from accuretta.agent.workbench_status import _ACTIVE_MCP_CLIENTS
 from accuretta.agent.workbench_status import _WORKBENCH_CACHE
@@ -19,7 +22,15 @@ from accuretta.core.paths import USER_DIR
 from accuretta.core.tool_registry import TOOLS
 from accuretta.tools.mcp_calls import _mcp_make_tool_callable
 from accuretta.tools.mcp_client import MCPClient
+from accuretta.tools.mcp_client import missing_env_refs
+from accuretta.tools.mcp_client import unsafe_env_refs
 from typing import Any
+
+
+# Background starts (a save, a restart, an install from the chat) wait longer for
+# the first answer than the boot-time start: a first `npx -y` downloads the
+# package, and a remote server may wait for the user's browser sign-in.
+_MCP_ASYNC_INIT_S = 150.0
 
 
 def _prune_playwright_mcp(days: int = 3) -> None:
@@ -90,9 +101,16 @@ def _mcp_clean_server(raw: Any, existing: dict | None) -> dict:
     what is already stored, so saved keys never round-trip through the UI."""
     if not isinstance(raw, dict):
         raise ValueError("server entry must be an object")
-    if raw.get("url") or str(raw.get("type") or "").lower() in {"http", "sse", "streamable-http"}:
-        raise ValueError("remote (HTTP/SSE) MCP servers aren't supported yet; "
-                         "use a command that runs the server locally")
+    if (raw.get("url") or raw.get("serverUrl")) and not raw.get("command"):
+        # A remote (HTTP / SSE) server runs through mcp-remote, which speaks
+        # stdio to us and handles the vendor's sign-in in the browser.
+        raw = {**raw, **_remote_entry({"name": str(raw.get("name") or ""),
+                                       "url": raw.get("url") or raw.get("serverUrl"),
+                                       "headers": raw.get("headers") or {},
+                                       "env": raw.get("env") or {},
+                                       "disabled": raw.get("disabled")})}
+        raw.pop("url", None)
+        raw.pop("type", None)
     command = str(raw.get("command") or "").strip()
     if not command or len(command) > 512 or any(c in command for c in "\r\n\0"):
         raise ValueError("command is required (one line, at most 512 characters)")
@@ -140,7 +158,7 @@ def _mcp_stop_server(name: str) -> None:
             TOOLS.pop(tool, None)
             _ANALYSIS_TOOL_NAMES.discard(tool)
         if state:
-            state.update(state="stopped", registered=[], tools=[])
+            state.update(state="stopped", phase="", registered=[], tools=[], client=None)
         clients = [c for c in _ACTIVE_MCP_CLIENTS if c.name == name]
         for client in clients:
             _ACTIVE_MCP_CLIENTS.remove(client)
@@ -149,7 +167,8 @@ def _mcp_stop_server(name: str) -> None:
         client.stop()
 
 
-def _mcp_start_server(name: str, server_config: dict, gen: int | None = None) -> dict:
+def _mcp_start_server(name: str, server_config: dict, gen: int | None = None,
+                      init_deadline: float = 30.0) -> dict:
     """(Re)start one server and register its tools as mcp_<server>_<tool>.
     A newer start for the same name (a quick second save) wins: the older
     one sees its generation is stale and shuts its own process down."""
@@ -162,30 +181,44 @@ def _mcp_start_server(name: str, server_config: dict, gen: int | None = None) ->
     with _MCP_LOCK:
         if _MCP_STATE.get(name, {}).get("gen") != gen:
             return _MCP_STATE.get(name, {})
-        _MCP_STATE[name] = {"state": "starting", "error": "", "tools": [], "registered": [],
-                            "started": time.time(), "gen": gen, "stderr": []}
+        _MCP_STATE[name] = {"state": "starting", "phase": "launching", "error": "", "tools": [],
+                            "registered": [], "started": time.time(), "gen": gen, "stderr": [],
+                            "missing": []}
 
-    def fail(error: str, client=None) -> dict:
+    def fail(error: str, client=None, missing: list | None = None) -> dict:
         if client is not None:
             client.stop()
         with _MCP_LOCK:
             cur = _MCP_STATE.get(name)
             if cur and cur.get("gen") == gen:
-                cur.update(state="error", error=error,
+                cur.update(state="error", phase="", error=error, client=None, missing=missing or [],
                            stderr=client.stderr_lines() if client is not None else [])
             _WORKBENCH_CACHE.pop("mcp", None)
         return _MCP_STATE.get(name, {})
 
+    # A key the arguments refer to (${NAME}) is still empty: don't launch a
+    # server that can only fail, or open a sign-in page for a missing token.
+    missing = missing_env_refs(server_config.get("args") or [], server_config.get("env") or {})
+    if missing:
+        return fail(f"needs a value for {', '.join(missing)}", missing=missing)
     try:
         client = MCPClient(name=name, command=server_config["command"],
                            args=server_config.get("args", []), env=server_config.get("env", {}))
     except Exception as e:
         return fail(str(e))
+    with _MCP_LOCK:
+        cur = _MCP_STATE.get(name)
+        if cur and cur.get("gen") == gen:
+            cur["client"] = client          # the chat card reads its output while it starts
     print(f"[*] Starting MCP server: {name}...")
-    res = client.start()
+    res = client.start(init_deadline=init_deadline)
     if "error" in res:
         print(f"[!] Failed to start MCP {name}: {res['error']}")
         return fail(_mcp_error_text(res["error"]), client)
+    with _MCP_LOCK:
+        cur = _MCP_STATE.get(name)
+        if cur and cur.get("gen") == gen:
+            cur["phase"] = "tools"
     tools_response = client.list_tools()
     if "error" in tools_response:
         print(f"[!] Failed to list tools for {name}: {tools_response['error']}")
@@ -214,11 +247,33 @@ def _mcp_start_server(name: str, server_config: dict, gen: int | None = None) ->
                 registered.append(prefixed_name)
                 listed.append({"name": tool_name, "description": str(tool_def.get("description") or "")[:300]})
                 print(f"  -> Registered MCP tool: {prefixed_name}")
-            cur.update(state="running", error="", tools=listed, registered=registered)
+            cur.update(state="running", phase="", error="", tools=listed, registered=registered,
+                       client=None)
             _WORKBENCH_CACHE.pop("mcp", None)
     if stale:
         client.stop()
     return _MCP_STATE.get(name, {})
+
+
+# What a starting server's output says when it waits for the user to sign in
+# (mcp-remote's OAuth flow, and servers that open a login page themselves).
+_SIGNIN_HINT_RE = re.compile(
+    r"authoriz|sign[\s-]?in|log[\s-]?in|oauth|browser (?:window|to)|open(?:ing)? .{0,40}https?://|visit(?:ing)? .{0,40}https?://",
+    re.IGNORECASE)
+
+
+def _mcp_phase(st: dict) -> str:
+    """Where a starting server is: launching (download and handshake), signin
+    (waiting for the user's browser sign-in) or tools (asking for its tools)."""
+    phase = str(st.get("phase") or "launching")
+    client = st.get("client")
+    if phase == "launching" and client is not None:
+        try:
+            if any(_SIGNIN_HINT_RE.search(line) for line in client.stderr_lines()[-12:]):
+                return "signin"
+        except Exception:
+            pass
+    return phase
 
 
 def _mcp_error_text(err: Any) -> str:
@@ -233,13 +288,14 @@ def _mcp_next_gen(name: str) -> int:
     return cur["gen"]
 
 
-def _mcp_start_async(name: str, server_config: dict) -> None:
+def _mcp_start_async(name: str, server_config: dict, init_deadline: float = _MCP_ASYNC_INIT_S) -> int:
     with _MCP_LOCK:
         gen = _mcp_next_gen(name)
-        _MCP_STATE[name].update(state="starting", error="", stderr=[])
+        _MCP_STATE[name].update(state="starting", phase="launching", error="", stderr=[], missing=[])
         _WORKBENCH_CACHE.pop("mcp", None)
-    threading.Thread(target=_mcp_start_server, args=(name, server_config, gen),
+    threading.Thread(target=_mcp_start_server, args=(name, server_config, gen, init_deadline),
                      daemon=True, name=f"mcp-start-{name}").start()
+    return gen
 
 
 def _mcp_tool_tokens(registered: list) -> int:
@@ -293,6 +349,9 @@ def _mcp_list_servers() -> dict:
                 "remote": bool(sc.get("url")),
                 "unsandboxed": _mcp_unsandboxed(sc),
                 "state": state,
+                "phase": _mcp_phase(st) if state == "starting" else "",
+                # keys the arguments need (${NAME}) that are still empty
+                "needs": missing_env_refs(sc.get("args") or [], sc.get("env") or {}),
                 "error": st.get("error", "") if state == "error" else "",
                 "tools": st.get("tools", []) if state == "running" else [],
                 "tokens": _mcp_tool_tokens(st.get("registered") or []) if state == "running" else 0,
@@ -360,35 +419,30 @@ def _mcp_restart_server(name: str) -> dict:
 
 
 def _mcp_import(text: str) -> dict:
-    """Paste-in from a server's README: {"mcpServers": {...}}, a bare
-    {"name": {...}} map, or a fragment like "name": {...}. Existing names
-    are replaced, which is what pasting an updated snippet means."""
+    """Paste-in from a server's README: any shape parse_mcp_setup reads (a
+    {"mcpServers": {...}} block or a fragment of one, VS Code / Zed / Codex
+    configs, an npx or uvx command line, a `claude mcp add` line, an install
+    link or the server's URL). Existing names are replaced, which is what
+    pasting an updated snippet means; keys already saved for them are kept
+    when the snippet leaves them empty."""
     text = str(text or "").strip()
     if not text:
-        raise ValueError("paste a JSON snippet first")
+        raise ValueError("paste a JSON snippet or a command first")
     if len(text) > 200_000:
         raise ValueError("that snippet is too large")
     try:
-        data = json.loads(text)
-    except ValueError:
-        try:
-            data = json.loads("{" + text.strip().strip(",") + "}")
-        except ValueError:
-            raise ValueError("that isn't valid JSON") from None
-    if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict):
-        data = data["mcpServers"]
-    elif isinstance(data, dict) and isinstance(data.get("servers"), dict):
-        data = data["servers"]
-    if not isinstance(data, dict) or not data or any(not isinstance(v, dict) for v in data.values()):
-        raise ValueError('expected {"mcpServers": {"name": {"command": "...", "args": [...]}}}')
+        entries = parse_mcp_setup(text)
+    except SetupError as exc:
+        raise ValueError(str(exc)) from None
     added = {}
-    for name, raw in data.items():
-        name = str(name).strip()
-        if not _MCP_NAME_RE.match(name):
-            raise ValueError(f"invalid server name: {name[:40]!r}")
-        added[name] = _mcp_clean_server(raw, None)
     with _MCP_LOCK:
         cfg = _mcp_read_config()
+        for raw in entries:
+            name = str(raw.get("name") or "").strip()
+            if not _MCP_NAME_RE.match(name):
+                raise ValueError(f"invalid server name: {name[:40]!r}")
+            added[name] = _mcp_clean_server(_keep_saved_keys(raw, cfg["mcpServers"].get(name)),
+                                            cfg["mcpServers"].get(name))
         cfg["mcpServers"].update(added)
         _mcp_write_config(cfg)
     for name, entry in added.items():
@@ -399,3 +453,77 @@ def _mcp_import(text: str) -> dict:
     result = _mcp_list_servers()
     result["imported"] = list(added)
     return result
+
+
+def _keep_saved_keys(raw: dict, existing: Any) -> dict:
+    """A value the new entry leaves empty keeps the one already saved (None tells
+    _mcp_clean_server to keep it), so re-adding a server never wipes its key."""
+    old_env = (existing or {}).get("env") or {} if isinstance(existing, dict) else {}
+    env = {}
+    for key, value in (raw.get("env") or {}).items():
+        env[key] = None if (value in (None, "") and str(old_env.get(key) or "")) else value
+    return {**raw, "env": env}
+
+
+def _mcp_upsert(entry: dict) -> tuple[dict, bool]:
+    """Save one server entry (from the chat) under its name, replacing a server
+    of the same name but keeping keys already saved for it. Returns the stored
+    entry and whether a server of that name existed."""
+    name = str(entry.get("name") or "").strip()
+    if not _MCP_NAME_RE.match(name):
+        raise ValueError("name: letters, numbers, - and _, up to 40 characters")
+    with _MCP_LOCK:
+        cfg = _mcp_read_config()
+        existing = cfg["mcpServers"].get(name)
+        stored = _mcp_clean_server(_keep_saved_keys(entry, existing),
+                                   existing if isinstance(existing, dict) else None)
+        stored.pop("disabled", None)
+        cfg["mcpServers"][name] = stored
+        _mcp_write_config(cfg)
+    return stored, existing is not None
+
+
+# Names a key form must never set: they change how the server's program loads.
+_LOADER_ENV_RE = re.compile(
+    r"^(?:PATH|PATHEXT|COMSPEC|SYSTEMROOT|WINDIR|NODE_OPTIONS|NODE_PATH|PYTHON\w*|LD_\w+|DYLD_\w+|"
+    r"JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|PERL5\w*|RUBY\w*|BUN_\w+|DENO_\w+)$",
+    re.IGNORECASE)
+
+
+def _mcp_set_keys(name: str, values: Any) -> dict:
+    """Fill in keys for a saved server from the chat card: only names the entry
+    already lists, never loader variables, values never echoed back. Starts the
+    server when it isn't turned off."""
+    if not isinstance(values, dict) or not values:
+        raise ValueError("no keys given")
+    with _MCP_LOCK:
+        cfg = _mcp_read_config()
+        entry = cfg["mcpServers"].get(name)
+        if not isinstance(entry, dict):
+            raise ValueError(f"no server named {name}")
+        env = dict(entry.get("env") or {})
+        changed = 0
+        for key, value in values.items():
+            key = str(key).strip()
+            value = "" if value is None else str(value).strip()
+            if key not in env:
+                raise ValueError(f"{name} has no setting named {key[:40]}")
+            if _LOADER_ENV_RE.match(key):
+                raise ValueError(f"{key} can't be set from here; edit the server in Settings")
+            if not value:
+                continue
+            if len(value) > 8192 or any(c in value for c in "\r\n\0"):
+                raise ValueError(f"the value for {key} isn't a single line")
+            if unsafe_env_refs(entry.get("args") or [], {key: value}):
+                # It goes into the command line, which Windows runs through cmd.exe.
+                raise ValueError(f"the value for {key} can't hold \" & | < > or ^")
+            env[key] = value
+            changed += 1
+        if not changed:
+            raise ValueError("paste the key first")
+        entry["env"] = env
+        cfg["mcpServers"][name] = entry
+        _mcp_write_config(cfg)
+    if not entry.get("disabled"):
+        _mcp_start_async(name, entry)
+    return _mcp_list_servers()

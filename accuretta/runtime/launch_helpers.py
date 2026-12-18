@@ -53,7 +53,7 @@ def _measure_load_speed(base_url: str) -> float:
         return 0.0
 
 
-def _mmproj_on_cpu(caps: dict) -> bool:
+def _mmproj_on_cpu(caps: dict, settings: dict | None = None) -> bool:
     """Run the vision projector on the CPU whenever the build can.
 
     It only runs when an image arrives. Measured on a 4090 with Qwen3.8-27B
@@ -63,11 +63,56 @@ def _mmproj_on_cpu(caps: dict) -> bool:
     where the projector actually runs. Settings "mmproj_device": "gpu" keeps it
     on the GPU for setups with VRAM to spare (a second card, say)."""
     try:
-        if str(get_settings().get("mmproj_device") or "cpu").strip().lower() == "gpu":
+        s = settings if isinstance(settings, dict) else get_settings()
+        if str(s.get("mmproj_device") or "cpu").strip().lower() == "gpu":
             return False
     except Exception:
         pass
     return bool((caps or {}).get("no_mmproj_offload"))
+
+
+# Projector prices this close count as the same placement.
+_VISION_SLACK_MB = 64
+
+
+def _vision_sized_for(rec: dict) -> float | None:
+    """The projector price (MiB) a saved model config's context was sized
+    for, or None when unknown. Only a fit (a tune's output or the projector
+    re-fit) writes "vision_gpu_mb" with "vision_sized"; "vision_ctx_from" is
+    only ever set by the re-fit. A record without either predates that rule
+    (any save carrying num_ctx used to stamp the current price), so it says
+    nothing about how the context was sized."""
+    rec = rec if isinstance(rec, dict) else {}
+    if rec.get("vision_sized") or rec.get("vision_ctx_from"):
+        return float(rec.get("vision_gpu_mb") or 0)
+    return None
+
+
+def _vision_gpu_mb(model_path: str, settings: dict | None = None) -> float:
+    """VRAM (MiB) the vision projector takes when `model_path` loads with these
+    settings: its file size when it runs on the GPU, 0 when it is off or on the
+    CPU. The tuner reserves this, and every saved tune records it, so a load
+    after the projector moved can tell the saved context was sized without it.
+
+    The file size is enough: the projector's own work memory while it reads a
+    picture stays inside the tuner's margin. Measured 2026-12-18 on a 4090,
+    Qwen4 F16 projector (858 MiB) on the GPU at the tuned 311k context: VRAM
+    grew 100-210 MiB reading 1568x882 and 1568x1568 pictures (the largest the
+    app sends), ~700 MiB stayed free, and reading/writing kept full speed."""
+    s = settings if isinstance(settings, dict) else get_settings()
+    try:
+        from accuretta.runtime.model_files import _resolve_mmproj_for_tune
+        path = _resolve_mmproj_for_tune(model_path, s)
+        if not path:
+            return 0.0
+        from accuretta.runtime.llama_bin import find_llama_bin
+        from accuretta.runtime.llama_caps import llama_caps
+        if _mmproj_on_cpu(llama_caps(find_llama_bin() or ""), s):
+            return 0.0
+        import os
+        return os.path.getsize(path) / (1024 * 1024)
+    except Exception:
+        return 0.0
 
 
 def _runtime_spec_strategy(spec_strategy: str, mmproj_path: str) -> str:

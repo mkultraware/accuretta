@@ -270,6 +270,11 @@ window.Acc.sections["mobile-preview"] = ({
   }
 
   function effortLabel(level) {
+    // Default sends no level, so the model uses its own (Qwen4: High, Qwen3.8:
+    // xHigh). Name it: on the slider Default sits at the Faster end.
+    const cap = state.reasoningCapability || {};
+    if (level === "auto" && cap.mode === "native_effort" && EFFORT_NAMES[cap.native_default])
+      return `Default (${EFFORT_NAMES[cap.native_default]})`;
     return EFFORT_NAMES[level] || String(level || "");
   }
 

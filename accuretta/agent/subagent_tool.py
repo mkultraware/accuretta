@@ -11,6 +11,8 @@ import subagents
 import urllib.error
 import urllib.parse
 import urllib.request
+from accuretta.runtime.reasoning_capability import _reasoning_capability
+from accuretta.runtime.reasoning_capability import _with_thinking_switch
 from accuretta.agent.execution_target import _execution_target_allows_tool
 from accuretta.agent.invalid_calls import _invalid_tool_path
 from accuretta.agent.invalid_calls import _missing_required_tool_args
@@ -101,6 +103,12 @@ def _subagent_complete(chat_id: str, messages: list[dict], tools: list[dict]) ->
     tpl_kwargs = {"enable_thinking": True, "thinking_budget": _SUBAGENT_THINK_BUDGET}
     if _verification_wanted(s, _effort_tier(s.get("reasoning_effort")), str(s.get("model_path") or "")):
         tpl_kwargs["verification"] = True
+    # Its own thinking switch where the template has one (Mistral Medium 3.5
+    # thinks only when asked).
+    try:
+        tpl_kwargs = _with_thinking_switch(tpl_kwargs, _reasoning_capability())
+    except Exception:
+        pass
     payload["chat_template_kwargs"] = tpl_kwargs
     if tools:
         payload["tools"] = tools

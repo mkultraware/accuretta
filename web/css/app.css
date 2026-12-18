@@ -18964,3 +18964,827 @@ html[data-custom-ink="light"] .brand .brand-mark-dark { display: block; }
 #revealer-deck :is(button, .revealer-card-icon, .permission-item-icon, .file-icon) .ph {
   font-size: 13px;
 }
+
+/* ==========================================================================
+   MCP connection card (ui-mcp-connect.js)
+   When the agent adds an MCP server from the chat, a card under the reply
+   shows the connection being made: reading the setup, starting, browser
+   sign-in, asking for tools, then connected (its tools listed), waiting for a
+   key (a field that saves it straight to settings) or couldn't start. The card
+   is the same everywhere; the small drawing at its left (.mcpx-emb, built per
+   theme in ui-mcp-connect.js) and the card's material are each theme's own.
+   ========================================================================== */
+.mcpx-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: stretch;
+  max-width: 560px;
+  margin: 10px 0 4px;
+}
+.mcpx {
+  --mcpx-bg: color-mix(in srgb, var(--fg) 2.5%, var(--bg));
+  --mcpx-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --mcpx-tempo: 1.15s;
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 14px;
+  padding: 12px 10px 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg, 12px);
+  background: var(--mcpx-bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  animation: mcpx-in 320ms var(--mcpx-ease) backwards;
+}
+.mcpx.is-static { animation: none; }
+.mcpx-emb {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.mcpx-emb svg { display: block; overflow: visible; }
+.mcpx-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 1px; }
+.mcpx-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mcpx-kicker {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+.mcpx-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.mcpx-status { min-height: 17px; font-size: 12px; color: var(--fg-muted); }
+/* Working: a light passes along the words (a loop that never leaves them blank). */
+.mcpx.is-working .mcpx-status-text {
+  background: linear-gradient(90deg, var(--fg-muted) 0 38%, var(--mcpx-shine, color-mix(in srgb, var(--accent) 65%, var(--fg))) 50%, var(--fg-muted) 62% 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: mcpx-shine 1.9s linear infinite;
+}
+@keyframes mcpx-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.mcpx[data-phase="ready"] .mcpx-status { color: var(--fg); }
+.mcpx[data-phase="needs_key"] .mcpx-status { color: var(--warning); }
+.mcpx[data-phase="failed"] .mcpx-status { color: var(--danger); }
+.mcpx:is([data-phase="cancelled"], [data-phase="removed"]) .mcpx-status { color: var(--fg-faint); }
+.mcpx-route { display: none; }
+.mcpx-cmd {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+.mcpx-cmd[hidden], .mcpx-tools[hidden], .mcpx-key[hidden], .mcpx-error[hidden] { display: none; }
+.mcpx-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 3px 16px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.mcpx-tools li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcpx-tools li.more { color: var(--fg-faint); }
+.mcpx.just-changed[data-phase="ready"] .mcpx-tools li {
+  animation: mcpx-tool-in 420ms var(--mcpx-ease) backwards;
+  animation-delay: calc(160ms + var(--i) * 45ms);
+}
+.mcpx-error {
+  margin: 4px 0 0;
+  max-height: 4.6em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.mcpx-error code {
+  display: block;
+  margin-top: 3px;
+  white-space: pre-wrap;
+  font: 10.5px/1.45 var(--font-mono);
+  color: var(--fg-faint);
+}
+.mcpx-key { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.mcpx-key-row {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(140px, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.mcpx-key-name {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--fg-muted);
+}
+.mcpx-key input {
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md, 8px);
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px var(--font-mono);
+  outline: none;
+}
+.mcpx-key input:focus { border-color: var(--accent); }
+.mcpx-key-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mcpx-key-foot small { font-size: 11px; color: var(--fg-faint); }
+.mcpx-connect {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-md, 8px);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: 600 12px var(--font-sans);
+  cursor: pointer;
+}
+.mcpx-connect:disabled { opacity: 0.55; cursor: default; }
+.mcpx-optional {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-faint);
+  font: 11px var(--font-sans);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.mcpx-optional:hover { color: var(--fg-muted); }
+.mcpx-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md, 8px);
+  background: transparent;
+  color: var(--fg-faint);
+  font: 500 11.5px var(--font-sans);
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+.mcpx-open:hover { color: var(--fg); border-color: var(--border); background: var(--bg); }
+.mcpx-open[hidden] { display: none; }
+@keyframes mcpx-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes mcpx-tool-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes mcpx-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes mcpx-spin { to { transform: rotate(360deg); } }
+@media (max-width: 600px) {
+  .mcpx { grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; }
+  .mcpx-emb { width: 32px; height: 32px; transform: scale(0.8); transform-origin: top left; }
+  .mcpx-open { grid-column: 2; justify-self: start; margin: 6px 0 0 -9px; }
+  .mcpx-key-row { grid-template-columns: 1fr; gap: 4px; }
+}
+
+/* ---- Dark, Light: the dot matrix the compaction row uses. A wave of dots
+   runs from this PC to the server while it works; once connected the middle
+   row and both end columns stay lit, a line between two plugs. ---- */
+[data-theme="dark"] .mcpx,
+[data-theme="light"] .mcpx { --mcpx-tempo: 1.1s; }
+.mcpx-emb[data-kind="matrix"] .mx {
+  display: grid;
+  grid-template-columns: repeat(7, 4px);
+  grid-auto-rows: 4px;
+  gap: 1.5px;
+}
+.mcpx-emb[data-kind="matrix"] i {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.16;
+  transform: scale(0.8);
+  transition: opacity 0.32s ease, transform 0.32s ease;
+  transition-delay: calc(var(--c) * 40ms);
+}
+.mcpx.is-working .mcpx-emb[data-kind="matrix"] i {
+  animation: mcpx-mx-wave var(--mcpx-tempo) cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  animation-delay: calc(var(--c) * 95ms + var(--r) * 35ms);
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="matrix"] :is(.r1, .c0, .c6) { opacity: 1; transform: scale(1); }
+.mcpx.just-changed[data-phase="ready"] .mcpx-emb[data-kind="matrix"] .r1 {
+  animation: mcpx-mx-lock 0.5s var(--mcpx-ease) backwards;
+  animation-delay: calc(var(--c) * 45ms);
+}
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="matrix"] { color: var(--warning); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="matrix"] :is(.r1.c1, .r1.c2, .r1.c3, .r1.c4, .c0) { opacity: 0.9; transform: scale(1); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="matrix"] .c6 { animation: mcpx-blink 1.6s ease-in-out infinite; }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="matrix"] { color: var(--danger); }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="matrix"] :is(.r1.c0, .r1.c1, .r1.c2, .r1.c4, .r1.c5, .r1.c6) { opacity: 0.85; transform: scale(1); }
+.mcpx:is([data-phase="cancelled"], [data-phase="removed"]) .mcpx-emb { color: var(--fg-faint); }
+@keyframes mcpx-mx-wave {
+  0%, 100% { opacity: 0.12; transform: scale(0.74); }
+  28% { opacity: 0.95; transform: scale(1); }
+  56% { opacity: 0.3; transform: scale(0.84); }
+}
+@keyframes mcpx-mx-lock { from { opacity: 0.2; transform: scale(0.5); } }
+
+/* ---- Dim: the same warm room at a slower pace. Beads slide along a thread
+   from this PC to the server; connected, they rest evenly on it. ---- */
+[data-theme="dim"] .mcpx { --mcpx-tempo: 2.2s; }
+.mcpx-emb[data-kind="beads"] .bd-line {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  right: 4px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.22;
+  transition: opacity 0.5s ease;
+}
+.mcpx-emb[data-kind="beads"] i {
+  position: absolute;
+  top: calc(50% - 2.5px);
+  left: calc(4px + var(--i) * 6.75px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  transition: left 0.6s var(--mcpx-ease), opacity 0.3s ease, background-color 0.3s ease;
+  transition-delay: calc(var(--i) * 50ms);
+}
+.mcpx.is-working .mcpx-emb[data-kind="beads"] i {
+  left: 3px;
+  opacity: 0;
+  animation: mcpx-bead var(--mcpx-tempo) cubic-bezier(0.45, 0, 0.35, 1) infinite;
+  animation-delay: calc(var(--i) * var(--mcpx-tempo) / -5);
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="beads"] .bd-line { opacity: 0.7; }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="beads"] { color: var(--warning); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="beads"] i:last-child { background: transparent; box-shadow: inset 0 0 0 1.2px currentColor; }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="beads"] { color: var(--danger); }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="beads"] i:nth-of-type(3) { opacity: 0; }
+@keyframes mcpx-bead {
+  0% { transform: translateX(0); opacity: 0; }
+  18%, 82% { opacity: 0.95; }
+  100% { transform: translateX(29px); opacity: 0; }
+}
+
+/* ---- Retro: a striped sunset. While it connects the sun sits on the
+   horizon with bands rising through it; connected, it is up. ---- */
+[data-theme="retro"] .mcpx {
+  --mcpx-bg: var(--bg-raised);
+  /* the theme's lemon and orange are too pale to read on the mauve card */
+  --warning: #6E5200;
+  --danger: #9E2E08;
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme="retro"] .mcpx-key input { background: var(--bg-inset); }
+.mcpx-emb[data-kind="sun"] .sn-sky {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  width: 30px;
+  height: 25px;
+  overflow: hidden;
+}
+.mcpx-emb[data-kind="sun"] .sn-sun {
+  position: absolute;
+  bottom: 2px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--btn-send-gradient, var(--accent));
+  overflow: hidden;
+  transform: translateY(11px);
+  transition: transform 0.9s var(--mcpx-ease), filter 0.4s ease;
+}
+.mcpx-emb[data-kind="sun"] .sn-sun i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--mcpx-bg);
+}
+.mcpx-emb[data-kind="sun"] .sn-sun i:nth-child(1) { bottom: 3px; height: 2.2px; }
+.mcpx-emb[data-kind="sun"] .sn-sun i:nth-child(2) { bottom: 7px; height: 1.6px; }
+.mcpx-emb[data-kind="sun"] .sn-sun i:nth-child(3) { bottom: 10.5px; height: 1px; }
+.mcpx.is-working .mcpx-emb[data-kind="sun"] .sn-sun i { animation: mcpx-sun-band 1.4s linear infinite; }
+.mcpx.is-working .mcpx-emb[data-kind="sun"] .sn-sun i:nth-child(2) { animation-delay: -0.47s; }
+.mcpx.is-working .mcpx-emb[data-kind="sun"] .sn-sun i:nth-child(3) { animation-delay: -0.93s; }
+.mcpx-emb[data-kind="sun"] .sn-horizon {
+  position: absolute;
+  top: 29px;
+  left: 3px;
+  right: 3px;
+  height: 1px;
+  background: var(--fg-muted);
+  opacity: 0.55;
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="sun"] .sn-sun { transform: translateY(0); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="sun"] .sn-sun { transform: translateY(7px); filter: saturate(0.55); }
+.mcpx:is([data-phase="failed"], [data-phase="cancelled"], [data-phase="removed"]) .mcpx-emb[data-kind="sun"] .sn-sun {
+  transform: translateY(15px);
+  filter: grayscale(1) opacity(0.6);
+}
+@keyframes mcpx-sun-band {
+  from { bottom: 0; height: 2.6px; }
+  to { bottom: 12px; height: 0.4px; }
+}
+
+/* ---- Opal: a ring of play-of-colour with a gap, turning while it
+   connects; the gap closes and the stone shows once it's in. ---- */
+@property --mcpx-gap {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+[data-theme="opal"] .mcpx {
+  --mcpx-bg: var(--bg-raised);
+  border-color: var(--border);
+}
+[data-theme="opal"] .mcpx::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--opal-stops), transparent);
+  opacity: 0;
+  transform: scaleX(0.2);
+  transition: opacity 0.6s ease, transform 0.9s var(--mcpx-ease);
+}
+[data-theme="opal"] .mcpx[data-phase="ready"]::before { opacity: 0.55; transform: scaleX(1); }
+.mcpx-emb[data-kind="ring"] .rg-ring {
+  --mcpx-gap: 0%;
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: conic-gradient(var(--opal-stops, #6FB6FF, #7CEBC6, #EFE07E, #FF9E74, #FF86B8, #A792FF, #6FB6FF));
+  -webkit-mask:
+    radial-gradient(farthest-side, transparent calc(100% - 2.4px), #000 calc(100% - 2px)),
+    conic-gradient(#000 calc(100% - var(--mcpx-gap)), transparent 0);
+  -webkit-mask-composite: source-in;
+  mask:
+    radial-gradient(farthest-side, transparent calc(100% - 2.4px), #000 calc(100% - 2px)),
+    conic-gradient(#000 calc(100% - var(--mcpx-gap)), transparent 0);
+  mask-composite: intersect;
+  transition: --mcpx-gap 0.7s var(--mcpx-ease), filter 0.4s ease;
+  animation: mcpx-spin 1.5s linear infinite paused;
+}
+.mcpx.is-working .mcpx-emb[data-kind="ring"] .rg-ring { --mcpx-gap: 32%; animation-play-state: running; }
+.mcpx-emb[data-kind="ring"] .rg-stone {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg);
+  transform: scale(0);
+  transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.25s;
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="ring"] .rg-stone { transform: scale(1); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="ring"] .rg-ring { --mcpx-gap: 32%; filter: saturate(0.35); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="ring"] .rg-stone { transform: scale(1); background: transparent; box-shadow: inset 0 0 0 1.2px var(--warning); }
+.mcpx:is([data-phase="failed"], [data-phase="cancelled"], [data-phase="removed"]) .mcpx-emb[data-kind="ring"] .rg-ring {
+  --mcpx-gap: 50%;
+  filter: grayscale(1) opacity(0.5);
+}
+
+/* ---- Showcase: a sheet of the theme's pale glass. Two lines of light run
+   out from a corner, a point of light travelling along each while it
+   connects; connected, they are drawn in full and the corner is marked. ---- */
+[data-theme="showcase"] .mcpx {
+  --mcpx-bg: var(--sc-glass-hi);
+  border: 0;
+  border-radius: 18px;
+  background: var(--sc-glass-hi);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.66);
+  outline: 1px solid rgba(255, 255, 255, 0.3);
+  outline-offset: -6px;
+}
+[data-theme="showcase"] .mcpx :is(.mcpx-kicker, .mcpx-status) {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+[data-theme="showcase"] .mcpx { --mcpx-shine: #FFFFFF; }
+[data-theme="showcase"] .mcpx::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, #FFFFFF, rgba(255, 255, 255, 0) 70%);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.9s var(--mcpx-ease);
+}
+[data-theme="showcase"] .mcpx[data-phase="ready"]::after { transform: scaleX(1); }
+[data-theme="showcase"] .mcpx-key input { background: rgba(255, 255, 255, 0.4); border-color: rgba(23, 14, 10, 0.22); }
+.mcpx-emb[data-kind="corner"] > span { position: absolute; }
+.mcpx-emb[data-kind="corner"] .cn-v {
+  left: 6px;
+  bottom: 6px;
+  width: 1px;
+  height: 30px;
+  background: linear-gradient(to top, #FFFFFF, rgba(255, 255, 255, 0));
+  transform: scaleY(0.3);
+  transform-origin: bottom;
+  transition: transform 0.8s var(--mcpx-ease);
+}
+.mcpx-emb[data-kind="corner"] .cn-h {
+  left: 6px;
+  bottom: 6px;
+  width: 30px;
+  height: 1px;
+  background: linear-gradient(to right, #FFFFFF, rgba(255, 255, 255, 0));
+  transform: scaleX(0.3);
+  transform-origin: left;
+  transition: transform 0.8s var(--mcpx-ease) 0.08s;
+}
+.mcpx-emb[data-kind="corner"] .cn-p {
+  left: 5.5px;
+  bottom: 5.5px;
+  width: 2px;
+  height: 2px;
+  background: #FFFFFF;
+  opacity: 0;
+}
+.mcpx.is-working .mcpx-emb[data-kind="corner"] .cn-pv { animation: mcpx-cn-up 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.mcpx.is-working .mcpx-emb[data-kind="corner"] .cn-ph { animation: mcpx-cn-right 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite 0.65s; }
+.mcpx-emb[data-kind="corner"] .cn-mark {
+  left: 4px;
+  bottom: 4px;
+  width: 5px;
+  height: 5px;
+  background: #FFFFFF;
+  transform: scale(0);
+  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.45s;
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="corner"] :is(.cn-v, .cn-h) { transform: none; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="corner"] .cn-mark { transform: scale(1); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="corner"] .cn-v { transform: none; }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="corner"] .cn-mark { transform: scale(1); background: transparent; box-shadow: inset 0 0 0 1px #FFFFFF; }
+.mcpx:is([data-phase="failed"], [data-phase="cancelled"], [data-phase="removed"]) .mcpx-emb[data-kind="corner"] { opacity: 0.45; }
+@keyframes mcpx-cn-up { 0% { opacity: 0; transform: none; } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-28px); } }
+@keyframes mcpx-cn-right { 0% { opacity: 0; transform: none; } 15% { opacity: 1; } 100% { opacity: 0; transform: translateX(28px); } }
+
+/* ---- Neumorphic: a switch pressed into the surface. The knob searches
+   along its well while it connects and settles at the end, on. ---- */
+[data-theme="neumorphic"] .mcpx {
+  --mcpx-bg: var(--bg);
+  border: 0;
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.4s ease;
+}
+[data-theme="neumorphic"] .mcpx.is-working { box-shadow: var(--shadow-xs); }
+[data-theme="neumorphic"] .mcpx-key input { border: 0; background: var(--bg); box-shadow: var(--shadow-inset); }
+[data-theme="neumorphic"] .mcpx-connect { box-shadow: var(--btn-shadow-rest); }
+[data-theme="neumorphic"] .mcpx-connect:active { box-shadow: var(--btn-shadow-active); }
+.mcpx-emb[data-kind="socket"] .sk-track {
+  position: relative;
+  width: 32px;
+  height: 16px;
+  border-radius: 999px;
+  box-shadow: var(--shadow-inset, inset 2px 2px 4px rgba(0, 0, 0, 0.2));
+}
+.mcpx-emb[data-kind="socket"] .sk-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg);
+  box-shadow: 2px 2px 4px rgba(163, 177, 198, 0.7), -2px -2px 4px rgba(255, 255, 255, 0.9);
+  transition: transform 0.55s var(--mcpx-ease), background-color 0.35s ease;
+}
+.mcpx.is-working .mcpx-emb[data-kind="socket"] .sk-knob { animation: mcpx-knob 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="socket"] .sk-knob { transform: translateX(16px); background: var(--accent); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="socket"] .sk-knob { transform: translateX(8px); background: var(--warning); }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="socket"] .sk-knob { background: var(--danger); }
+@keyframes mcpx-knob { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(16px); } }
+
+/* ---- Amaranth: the theme's identity marker. A red bar runs down the card's
+   edge while it connects and holds there once it's in; the server's initial
+   sits on a dark tile, and the card lifts a little when it's ready. ---- */
+[data-theme="amaranth"] .mcpx {
+  --mcpx-bg: var(--bg-raised);
+  border-color: var(--border-subtle);
+  transition: transform 0.45s var(--mcpx-ease), box-shadow 0.45s ease;
+}
+[data-theme="amaranth"] .mcpx::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--accent);
+  transform: scaleY(0);
+  transform-origin: top;
+}
+[data-theme="amaranth"] .mcpx.is-working::before { animation: mcpx-marker 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+[data-theme="amaranth"] .mcpx[data-phase="ready"]::before { transform: none; transition: transform 0.5s var(--mcpx-ease); }
+[data-theme="amaranth"] .mcpx[data-phase="needs_key"]::before { transform: scaleY(0.5); background: var(--warning); }
+[data-theme="amaranth"] .mcpx[data-phase="ready"]:not(.is-static) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.8);
+}
+.mcpx-emb[data-kind="marker"] .mk-tile {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--bg-inset);
+  color: var(--fg-subtle);
+  font: 600 16px var(--font-display, var(--font-sans));
+  transition: color 0.4s ease, background-color 0.4s ease;
+}
+.mcpx.is-working .mcpx-emb[data-kind="marker"] .mk-tile { animation: mcpx-blink 1.4s ease-in-out infinite; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="marker"] .mk-tile { color: #FFFFFF; background: var(--accent); }
+@keyframes mcpx-marker {
+  0% { transform: scaleY(0); transform-origin: top; }
+  50% { transform: scaleY(1); transform-origin: top; }
+  50.01% { transform: scaleY(1); transform-origin: bottom; }
+  100% { transform: scaleY(0); transform-origin: bottom; }
+}
+
+/* ---- Aperture, Aperture Dark: an iris. The blades breathe and turn while
+   it connects, then open wide around a point once it's in. ---- */
+[data-theme="aperture"] .mcpx,
+[data-theme="aperture-dark"] .mcpx { --mcpx-bg: var(--bg-raised); border-radius: 16px; }
+[data-theme="aperture-dark"] .mcpx { border-color: var(--border); }
+.mcpx-emb[data-kind="iris"] svg { color: var(--fg); }
+.mcpx-emb[data-kind="iris"] .ir-rim { fill: none; stroke: currentColor; stroke-width: 1.4; opacity: 0.85; }
+.mcpx-emb[data-kind="iris"] .ir-blade {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: 0 -15px;
+  transform: rotate(-14deg);
+  transition: transform 0.7s var(--mcpx-ease);
+}
+.mcpx-emb[data-kind="iris"] .ir-spin { transform-box: view-box; transform-origin: 0 0; }
+.mcpx.is-working .mcpx-emb[data-kind="iris"] .ir-spin { animation: mcpx-spin 3.2s linear infinite; }
+.mcpx.is-working .mcpx-emb[data-kind="iris"] .ir-blade { animation: mcpx-blade 1.3s ease-in-out infinite; }
+.mcpx-emb[data-kind="iris"] .ir-core {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s;
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="iris"] .ir-blade { transform: rotate(18deg); }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="iris"] .ir-core { transform: scale(1); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="iris"] .ir-core { transform: scale(1); fill: var(--warning); }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="iris"] svg { color: var(--danger); }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="iris"] .ir-blade { transform: rotate(-30deg); }
+@keyframes mcpx-blade { 0%, 100% { transform: rotate(-22deg); } 50% { transform: rotate(4deg); } }
+
+/* ---- Atelier: ink. A thread of the gold accent is drawn along its curve
+   while it connects and finished with a nib point once it's in; the name is
+   set in the theme's serif. ---- */
+[data-theme="atelier"] .mcpx { --mcpx-bg: var(--bg-raised); border-radius: 16px; }
+[data-theme="atelier"] .mcpx-name { font-family: var(--font-display); font-weight: 400; font-style: italic; font-size: 16px; letter-spacing: 0; }
+.mcpx-emb[data-kind="thread"] path { fill: none; stroke-linecap: round; }
+.mcpx-emb[data-kind="thread"] .th-guide { stroke: var(--fg-faint); stroke-width: 1; stroke-dasharray: 1 3; opacity: 0.7; }
+.mcpx-emb[data-kind="thread"] .th-ink {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 0.9s var(--mcpx-ease);
+}
+.mcpx.is-working .mcpx-emb[data-kind="thread"] .th-ink { stroke-dasharray: 22 78; animation: mcpx-thread 1.7s cubic-bezier(0.45, 0, 0.35, 1) infinite; }
+.mcpx-emb[data-kind="thread"] .th-nib {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(0);
+  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) 0.7s;
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="thread"] .th-ink { stroke-dashoffset: 0; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="thread"] .th-nib { transform: scale(1); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="thread"] .th-ink { stroke: var(--warning); stroke-dashoffset: 48; }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="thread"] .th-ink { stroke: var(--danger); stroke-dasharray: 30 8 100; stroke-dashoffset: 0; }
+@keyframes mcpx-thread { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+/* ---- Soft: a seam sewn across, stitch by stitch, from this PC to the
+   server; once it's in, a small knot ties each end. ---- */
+[data-theme="soft"] .mcpx { --mcpx-bg: var(--bg-raised); border-radius: 16px; box-shadow: 0 1px 2px rgba(90, 74, 58, 0.08); }
+.mcpx-emb[data-kind="stitch"] .st-row {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px);
+  border-radius: 1px;
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 0.6s var(--mcpx-ease);
+}
+.mcpx.is-working .mcpx-emb[data-kind="stitch"] .st-row { animation: mcpx-sew 1.6s steps(4, end) infinite; }
+.mcpx-emb[data-kind="stitch"] .st-knot {
+  position: absolute;
+  top: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.mcpx-emb[data-kind="stitch"] .st-k1 { left: 3px; }
+.mcpx-emb[data-kind="stitch"] .st-k2 { right: 3px; transition-delay: 0.18s; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="stitch"] .st-knot { transform: scale(1); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="stitch"] .st-row { clip-path: inset(0 45% 0 0); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="stitch"] .st-k1 { transform: scale(1); }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="stitch"] .st-row { clip-path: inset(0 55% 0 0); filter: grayscale(1); }
+@keyframes mcpx-sew { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* ---- Pastel: three soft bubbles hop while it connects, then gather into
+   one with a tick, with a little spring. ---- */
+[data-theme="pastel"] .mcpx {
+  --mcpx-ease: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --mcpx-bg: var(--bg-raised);
+  border-color: var(--border-strong);
+  border-radius: 20px;
+  animation-name: mcpx-pop;
+  animation-duration: 420ms;
+}
+.mcpx-emb[data-kind="bubbles"] .bb {
+  position: absolute;
+  top: calc(50% - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
+}
+.mcpx-emb[data-kind="bubbles"] .bb1 { left: 8px; background: #C8B6FF; }
+.mcpx-emb[data-kind="bubbles"] .bb2 { left: 16.5px; background: var(--accent); }
+.mcpx-emb[data-kind="bubbles"] .bb3 { left: 25px; background: #A8E6CF; }
+.mcpx.is-working .mcpx-emb[data-kind="bubbles"] .bb { animation: mcpx-hop 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) infinite; }
+.mcpx.is-working .mcpx-emb[data-kind="bubbles"] .bb2 { animation-delay: 0.12s; }
+.mcpx.is-working .mcpx-emb[data-kind="bubbles"] .bb3 { animation-delay: 0.24s; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="bubbles"] .bb1 { transform: translateX(8.5px) scale(0.4); opacity: 0; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="bubbles"] .bb3 { transform: translateX(-8.5px) scale(0.4); opacity: 0; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="bubbles"] .bb2 { transform: scale(3.1); }
+.mcpx-emb[data-kind="bubbles"] svg { position: absolute; inset: 0; }
+.mcpx-emb[data-kind="bubbles"] .bb-check {
+  fill: none;
+  stroke: #FFFFFF;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 10;
+  stroke-dashoffset: 10;
+  transition: stroke-dashoffset 0.35s ease 0.35s;
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="bubbles"] .bb-check { stroke-dashoffset: 0; }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="bubbles"] .bb3 { background: var(--warning); animation: mcpx-blink 1.4s ease-in-out infinite; }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="bubbles"] .bb { background: var(--fg-faint); }
+@keyframes mcpx-hop { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-6px); } }
+@keyframes mcpx-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+
+/* ---- Cartograph: a route. A marker travels the dashed road from this PC to
+   the server's pin; once it's in, the road is drawn solid and the pin drops.
+   The route reads out under the name, as on a map. ---- */
+[data-theme="cartograph"] .mcpx {
+  --mcpx-bg: var(--bg-raised);
+  animation-name: mcpx-materialize;
+  animation-duration: 520ms;
+}
+[data-theme="cartograph"] .mcpx-route {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+.mcpx-emb[data-kind="route"] .rt-path { fill: none; stroke: var(--fg-faint); stroke-width: 1.2; stroke-dasharray: 2 3; }
+.mcpx.is-working .mcpx-emb[data-kind="route"] .rt-path { animation: mcpx-march 0.6s linear infinite; }
+.mcpx-emb[data-kind="route"] .rt-done {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 0.8s var(--mcpx-ease);
+}
+.mcpx-emb[data-kind="route"] .rt-from { fill: var(--fg-muted); }
+.mcpx-emb[data-kind="route"] .rt-pin { fill: var(--fg-faint); transform: translateY(-3px); transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), fill 0.3s ease; }
+.mcpx-emb[data-kind="route"] .rt-pin circle { fill: var(--bg-raised); }
+.mcpx-emb[data-kind="route"] .rt-car {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  offset-path: path("M7 31 C 17 31, 17 13, 32 11");
+  offset-distance: 0%;
+  opacity: 0;
+}
+.mcpx.is-working .mcpx-emb[data-kind="route"] .rt-car { animation: mcpx-drive 1.5s cubic-bezier(0.45, 0, 0.35, 1) infinite; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="route"] .rt-done { stroke-dashoffset: 0; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="route"] .rt-pin { fill: var(--accent); transform: none; transition-delay: 0.55s; }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="route"] .rt-done { stroke: var(--warning); stroke-dashoffset: 45; }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="route"] .rt-pin { fill: var(--danger); }
+@keyframes mcpx-march { to { stroke-dashoffset: -10; } }
+@keyframes mcpx-drive { 0% { offset-distance: 0%; opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@keyframes mcpx-materialize { from { opacity: 0; filter: blur(4px); } to { opacity: 1; filter: none; } }
+
+/* ---- Folio: an index card. A ribbon marks the page while it's being
+   filed and a small seal is pressed on once the server is in; the name is
+   set in the theme's book face. ---- */
+[data-theme="folio"] .mcpx {
+  --mcpx-bg: var(--bg-raised);
+  border-color: var(--border);
+  border-radius: 4px 18px 4px 18px;
+  box-shadow: 3px 3px 0 var(--border-subtle);
+  animation-name: folio-settle;
+  animation-duration: 420ms;
+}
+[data-theme="folio"] .mcpx-name { font-family: var(--font-display); font-weight: 400; font-size: 16px; letter-spacing: -0.02em; }
+[data-theme="folio"] .mcpx-kicker { font-family: var(--font-display); font-style: italic; text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+[data-theme="folio"] .mcpx-connect { border-radius: 6px 14px 6px 14px; }
+.mcpx-emb[data-kind="ribbon"] .rb-ribbon {
+  position: absolute;
+  top: -12px;
+  left: 14px;
+  width: 11px;
+  height: 30px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  transform: translateY(-10px);
+  transition: transform 0.6s var(--mcpx-ease);
+}
+.mcpx.is-working .mcpx-emb[data-kind="ribbon"] .rb-ribbon { animation: mcpx-ribbon 1.5s ease-in-out infinite; }
+.mcpx-emb[data-kind="ribbon"] .rb-seal {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  font: 400 11px/1 var(--font-display);
+  opacity: 0;
+  transform: scale(1.6) rotate(-18deg);
+  transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.4s, opacity 0.2s ease 0.4s;
+}
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="ribbon"] .rb-ribbon { transform: none; }
+.mcpx[data-phase="ready"] .mcpx-emb[data-kind="ribbon"] .rb-seal { opacity: 1; transform: rotate(-8deg); }
+.mcpx[data-phase="needs_key"] .mcpx-emb[data-kind="ribbon"] .rb-ribbon { transform: translateY(-5px); background: var(--warning); }
+.mcpx[data-phase="failed"] .mcpx-emb[data-kind="ribbon"] .rb-ribbon { background: var(--fg-faint); }
+@keyframes mcpx-ribbon { 0%, 100% { transform: translateY(-12px); } 50% { transform: translateY(-2px); } }
+
+/* Still: every drawing shows its settled state and nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .mcpx, .mcpx *, .mcpx::before, .mcpx::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

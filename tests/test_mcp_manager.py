@@ -102,8 +102,15 @@ class McpManagerTests(unittest.TestCase):
         out = bridge._mcp_import(snippet)
         self.assertEqual(out["imported"], ["fakeimport"])
         self.assertEqual(out["servers"][0]["state"], "disabled")
-        with self.assertRaises(ValueError):
-            bridge._mcp_import('{"mcpServers": {"x": {"url": "https://example.com/mcp"}}}')
+        # A remote server (a URL) runs through mcp-remote instead of being refused.
+        out = bridge._mcp_import('{"mcpServers": {"fakeremote": {"url": "https://example.com/mcp", "disabled": true}}}')
+        remote = next(s for s in out["servers"] if s["name"] == "fakeremote")
+        self.assertEqual(remote["command"], "npx")
+        self.assertIn("https://example.com/mcp", remote["args"])
+        self.assertTrue(any(a.startswith("mcp-remote") for a in remote["args"]))
+        # The paste box also takes a command line.
+        out = bridge._mcp_import("npx -y @acme/fakecmd-mcp --api-key=YOUR_KEY")
+        self.assertEqual(out["imported"], ["fakecmd"])
 
     def test_validation(self):
         bad = [{"name": "has space", "command": "x"},

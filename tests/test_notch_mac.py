@@ -37,12 +37,11 @@ class IslandLogicTests(unittest.TestCase):
         self.ui = FakeUI()
         self.logic = mac.IslandLogic(self.ui)
 
-    def test_first_rect_reveals_once(self):
+    def test_first_rect_stays_tucked_away(self):
+        # Startup must not pop the island up on its own: only the hotkey, a
+        # hover, or a real event (approval, model ready, error) reveals it.
         self.logic.on_page_message(rect())
-        self.assertTrue(self.logic.visible)
-        self.assertIn({"type": "enter"}, self.ui.posted)
-        self.ui.posted.clear()
-        self.logic.on_page_message(rect())
+        self.assertFalse(self.logic.visible)
         self.assertNotIn({"type": "enter"}, self.ui.posted)
 
     def test_hotkey_toggles_down_and_back_up(self):
@@ -60,6 +59,7 @@ class IslandLogicTests(unittest.TestCase):
         self.assertIn("hide", self.ui.calls)
 
     def test_clicks_pass_through_except_on_the_island(self):
+        self.logic.show(now=0)
         self.logic.on_page_message(rect())
         self.logic.tick(0, (360, 16), False, False, False)
         self.assertTrue(self.ui.interactive)
@@ -80,7 +80,6 @@ class IslandLogicTests(unittest.TestCase):
         self.assertFalse(self.logic.visible)
 
     def test_hover_pill_tucks_away_soon_after_the_pointer_leaves(self):
-        self.logic.revealed_once = True       # long past the startup reveal
         self.logic.tick(0, None, False, True, False)
         self.logic.tick(0.2, None, False, True, False)
         self.logic.on_page_message(rect())
@@ -93,11 +92,13 @@ class IslandLogicTests(unittest.TestCase):
         for state in ("gate", "prompt", "home", "notice", "work", "alert", "drop"):
             ui = FakeUI()
             logic = mac.IslandLogic(ui)
+            logic.show(now=0)
             logic.on_page_message(rect(state, 640, 180))
             logic.tick(60, (10, 400), False, False, False)
             self.assertTrue(logic.visible, f"{state} was hidden on a timer")
 
     def test_click_outside_an_open_card_folds_it(self):
+        self.logic.show(now=0)
         self.logic.on_page_message(rect("prompt", 640, 200))
         self.logic.tick(0, (10, 400), True, False, False)
         self.assertIn({"type": "outside-click"}, self.ui.posted)
@@ -120,7 +121,6 @@ class QuietAfterHotkeyTests(unittest.TestCase):
     def setUp(self):
         self.ui = FakeUI()
         self.logic = mac.IslandLogic(self.ui)
-        self.logic.revealed_once = True
         self.logic.toggle("hotkey", now=0)                 # down
         self.logic.on_page_message(rect())
         self.logic.toggle("hotkey", now=1)                 # and tucked away

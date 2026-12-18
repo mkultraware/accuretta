@@ -177,5 +177,42 @@ class ToggleIslandTests(unittest.TestCase):
                         "an owner-raised island must stay up until they dismiss it")
 
 
+class StartupStaysTuckedTests(unittest.TestCase):
+    """The overlay must not pop up on its own at startup: it stays hidden
+    until the hotkey, a hover, or a real event (approval, model ready,
+    error) reveals it."""
+
+    def setUp(self):
+        self.host = notch_host.NotchHost()
+        self.posted = []
+        self.host._to_page = self.posted.append
+        self.host.visible = False                    # create_window hides it
+        self._real_user32, self._real_log = notch_host.user32, notch_host.log
+        notch_host.user32 = _FakeUser32()
+        notch_host.log = lambda *_: None
+        self.host._apply_region = lambda: None
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        notch_host.user32, notch_host.log = self._real_user32, self._real_log
+
+    def _page(self, msg):
+        class Args:
+            WebMessageAsJson = __import__("json").dumps(msg)
+        self.host._on_web_message(None, Args())
+
+    def test_first_island_rect_does_not_reveal_the_island(self):
+        self._page({"type": "island-rect", "state": "home",
+                    "x": 40, "y": 0, "w": 640, "h": 180})
+        self.assertFalse(self.host.visible,
+                         "startup must stay tucked away until the owner asks")
+        self.assertNotIn({"type": "enter"}, self.posted)
+
+    def test_the_hotkey_still_reveals_it(self):
+        self.host._toggle_island("hotkey")
+        self.assertTrue(self.host.visible)
+        self.assertIn({"type": "enter"}, self.posted)
+
+
 if __name__ == "__main__":
     unittest.main()

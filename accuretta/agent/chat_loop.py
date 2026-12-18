@@ -190,6 +190,7 @@ from accuretta.runtime.model_sampling import _mark_model_reasoning_observed
 from accuretta.runtime.model_sampling import _model_no_think_sampling
 from accuretta.runtime.model_sampling import _model_no_tools_sampling
 from accuretta.runtime.reasoning_capability import _reasoning_capability
+from accuretta.runtime.reasoning_capability import _with_thinking_switch
 from accuretta.runtime.reasoning_request import _resolve_reasoning_request
 from accuretta.runtime.tuning_math import _reasoning_payload_overrides
 from accuretta.security.approvals import _chat_in_goal_mode
@@ -993,6 +994,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             _thinking_off = tpl_kwargs.get("enable_thinking") is False
             if _thinking_off:
                 tpl_kwargs = _without_effort(tpl_kwargs)
+            # Templates with their own switch instead of enable_thinking (Kimi's
+            # `thinking`, DeepSeek V3.2's `thinking_mode`, Mistral Medium's
+            # reasoning_effort none/high) get it too, so on and off reach them.
+            tpl_kwargs = _with_thinking_switch(tpl_kwargs, reasoning_capability)
             # Sage-A1.5 Verification Mode: the template appends its trained
             # trigger to the system message. The self-review happens inside
             # the reasoning, so it only applies to rounds that think, and the

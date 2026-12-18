@@ -37,6 +37,7 @@ from accuretta.runtime.llama_http import llama_get
 from accuretta.runtime.llama_http import llama_ping
 from accuretta.runtime.llama_process import _llama
 from accuretta.runtime.model_sampling import _apply_model_sampling
+from accuretta.runtime.model_sampling import _retune_if_projector_moved
 from accuretta.runtime.notch_process import notch_start
 from accuretta.runtime.notch_process import notch_stop
 from accuretta.runtime.vision_server import _start_vision_fallback_if_needed
@@ -215,6 +216,10 @@ def _main_owned(httpd):
         # 2026-11-22) otherwise only took effect after switching models.
         # Idempotent; the user's own edits for this model win.
         _apply_model_sampling(last_model)
+        # Startup boots the saved settings without the load-time tune: if the
+        # vision projector moved since the context was sized (a settings edit
+        # with no reload, say), re-fit the context first so it doesn't spill.
+        _retune_if_projector_moved(last_model)
         print(f"  spawning llama-server with {model_name} ...")
         res = _llama.start(last_model, wait=True, wait_seconds=120)
         if res.get("ok"):

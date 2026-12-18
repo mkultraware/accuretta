@@ -11,7 +11,8 @@ window.Acc.sections["streaming-fade"] = ({
   fenceBodyLooksLikeCode, findStableCut, findToolActivity, finishSkillSaveRow, finishToolActivity,
   fmtToolDuration, folderLeafName, injectMobilePreviewCard, isAttackRailEnabled,
   isLikelyLiveWorkingNotes, isMobile, messageQueue, orbPhaseForTool, osintCardToolResult,
-  osintCardToolStart, pacedBuf, parseMultiFileBlocks, passiveIntelMission, receiveApproval,
+  osintCardToolStart, pacedBuf, mcpConnectToolStart, mcpConnectToolResult, mcpCardsFromRow,
+  parseMultiFileBlocks, passiveIntelMission, receiveApproval,
   renderBubble, renderChatList, renderClientContext, renderCostWidget, renderCtxGauge,
   renderMarkdown, renderMessageQueue, renderMessages, renderNetworkChart, renderPlanPanel,
   renderPreview, renderProjectChip, renderRegenerateChip, renderStatus, renderStatusFast,
@@ -461,6 +462,7 @@ window.Acc.sections["streaming-fade"] = ({
         const skill = typeof evt.arguments?.name === "string" ? evt.arguments.name.trim() : "";
         ensureSkillSaveRow(chatId, skill, String(evt.call_id || ""));
       }
+      if (evt.name === "add_mcp_server") mcpConnectToolStart(row, evt.arguments, String(evt.call_id || ""));
       // Mark the content boundary: everything streamed before this tool call is
       // interim narration (rendered dimmed), everything after is the live answer.
       // Each step's narration ends here, so give it its own paragraph: steps
@@ -593,6 +595,7 @@ window.Acc.sections["streaming-fade"] = ({
         renderClientContext();
         toast(`Commands now target ${evt.result.target_label || "the selected device"}`, "info", 2200);
       }
+      if (evt.name === "add_mcp_server") mcpConnectToolResult(row, evt.result, String(evt.call_id || ""));
       if (evt.name === "save_skill") {
         const chatId = state.liveTurn?.chatId || state.chatId;
         const failed = toolResultFailed(evt.result);
@@ -798,6 +801,8 @@ window.Acc.sections["streaming-fade"] = ({
         prompt_tokens: state._lastMsgPromptTokens || 0,
       };
       if (row?._shownImages?.length) msg._images = row._shownImages.slice(-12);
+      const mcpCards = mcpCardsFromRow(row);
+      if (mcpCards.length) msg._mcp = mcpCards;
       // The final message belongs to the chat this turn streamed into, not
       // whichever chat is selected now (state.messages is the selected chat's
       // in-memory copy). It is already persisted server-side, so only graft it into

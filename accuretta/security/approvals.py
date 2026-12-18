@@ -340,6 +340,13 @@ def _request_approval_core(title: str, command: str, details: dict, timeout_s: i
                                                          or _desktop_target_owned()):
                         return {"status": "auto-approved", "decision": "approve", "auto": True, "details": details}
                     # otherwise desktop stays gated
+                elif kind == "mcp_install":
+                    # Adding an MCP server runs its program: free when the user's
+                    # own message asked for it or pasted it, a question otherwise
+                    # (that case also sets force_prompt, so it never reaches here).
+                    if details.get("user_asked"):
+                        return {"status": "words-approved", "decision": "approve", "auto": True,
+                                "details": details}
                 elif (kind or "").startswith("mcp_"):
                     if not _MCP_SOFT_BLOCK.search(kind):    # playwright runs free; delete-ish MCP still prompts
                         return {"status": "auto-approved", "decision": "approve", "auto": True, "details": details}

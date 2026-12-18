@@ -8,7 +8,7 @@ window.Acc.sections["live-events"] = ({
   collapseWorkBlock, decidedApprovals, ensureCompactionRow, ensureSkillSaveRow, esc,
   finalizeToolGroup, finishCompactionRow, finishSkillSaveRow, foldBoundaryVisibleIdx, handleEvent,
   isRenderedMessage, leaveWelcome, loadChats, loadMemories, loadModels, loadSecurityOverview,
-  loadSettings, loadSkills, loadWorkspace, openRequestedChat, osintCardFinalize,
+  loadSettings, loadSkills, loadWorkspace, mcpConnectEvent, openRequestedChat, osintCardFinalize,
   populateSettingsForm, receiveApproval, reflectApprovalInLiveTurn, refreshDesktopStatus,
   renderApprovals, renderBubble, renderChatList, renderCtxGauge, renderMessages, renderModelPill,
   renderReasoningEffort, renderSkillPill, renderStatus, renderTaskHandoff, renderWorkspace,
@@ -231,6 +231,9 @@ window.Acc.sections["live-events"] = ({
         loadWorkspace().then(renderWorkspace);
       } else if (evt.type === "skills:update") {
         loadSkills(true);
+      } else if (evt.type === "mcp:connect") {
+        mcpConnectEvent(evt);
+        if (["ready", "needs_key", "failed"].includes(evt.phase)) appendAgentLog(`MCP server ${evt.server || ""}: ${evt.phase}.`);
       } else if (evt.type === "skill:saving") {
         const chatId = evt.chat_id || state.chatId;
         ensureSkillSaveRow(chatId, evt.skill || "", evt.call_id || "");

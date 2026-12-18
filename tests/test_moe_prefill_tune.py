@@ -272,6 +272,47 @@ class WholeOnGpuTests(unittest.TestCase):
         self.assertLess(mtp["num_ctx"], plain["num_ctx"])     # its heads and drafts cost context
 
 
+class SharedDraftComputeTests(unittest.TestCase):
+    """From llama.cpp b13338 (#34202) a draft runs in its target's compute
+    buffers. Qwen4 IQ3_S + MTP at 361,472 ctx on a 4090 (2026-12-17): the
+    draft took 1,774 MiB on b13171 and 1,402 on b13417, and the tuner kept
+    pricing the old figure, so the freed memory never became context."""
+
+    def setUp(self):
+        sandbox_user_files(self)
+
+    def test_the_shared_buffer_becomes_context(self):
+        mtp = {**WholeOnGpuTests.IQ3S, "has_mtp": True, "nextn_predict_layers": 1}
+        old = tune(mtp, free_gb=23.4)
+        new = tune(mtp, free_gb=23.4, caps_extra={"draft_shares_compute": True})
+        plain = tune(WholeOnGpuTests.IQ3S, free_gb=23.4)
+        self.assertEqual(new["n_cpu_moe"], 0)
+        self.assertEqual(new["spec_strategy"], "draft-mtp")
+        self.assertGreater(new["num_ctx"], old["num_ctx"])
+        self.assertLess(new["num_ctx"], plain["num_ctx"])     # heads and draft cache still cost
+        self.assertIn("shares it", new["notes"])
+        self.assertNotIn("shares it", old["notes"])
+
+    def caps_for(self, build):
+        import subprocess
+        done = subprocess.CompletedProcess(["llama-server", "--help"], 0,
+                                           stdout="--spec-type draft-mtp\n", stderr="")
+        bridge._LLAMA_CAPS_CACHE.clear()
+        try:
+            with patch.object(bridge.subprocess, "run", return_value=done), \
+                 patch("accuretta.runtime.llama_update.llama_build_number", return_value=build):
+                return bridge.llama_caps("fake-llama-server.exe")
+        finally:
+            bridge._LLAMA_CAPS_CACHE.clear()
+
+    def test_the_build_number_says_whether_drafts_share(self):
+        self.assertTrue(self.caps_for(13338)["draft_shares_compute"])
+        self.assertTrue(self.caps_for(13417)["draft_shares_compute"])
+        self.assertFalse(self.caps_for(13337)["draft_shares_compute"])
+        self.assertFalse(self.caps_for(0)["draft_shares_compute"])      # unknown build: old price
+        self.assertFalse(bridge.llama_caps("")["draft_shares_compute"])
+
+
 class LaunchTests(unittest.TestCase):
     def setUp(self):
         sandbox_user_files(self)

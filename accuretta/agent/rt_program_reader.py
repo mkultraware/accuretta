@@ -15,6 +15,7 @@ from accuretta.agent.token_budget import _approx_tokens
 from accuretta.redteam.mission_panel import _rt_program_fields
 from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_post import llama_post
+from accuretta.runtime.reasoning_capability import _thinking_off_kwargs
 from accuretta.runtime.llama_process import _llama_props_ctx
 
 
@@ -107,7 +108,7 @@ def _rt_read_program(program_text: str) -> dict:
         "stream": False,
         "temperature": 0.0,
         "max_tokens": 2400,
-        "chat_template_kwargs": {"enable_thinking": False, "thinking_budget": 0},
+        "chat_template_kwargs": _thinking_off_kwargs(),
         "response_format": {"type": "json_object"},
     }
     try:

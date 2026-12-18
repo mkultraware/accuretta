@@ -335,7 +335,6 @@ class NotchHost:
         self._char_events = 0       # WM_CHAR seen at the window
         self._last_win_key = 0
         self._logged_keys = False
-        self._revealed_once = False
         self._hide_at = 0.0          # pending collapse-then-hide deadline
         self._hide_reason = ""
         self._leaving = False      # slide-out in flight (window still shown)
@@ -403,7 +402,6 @@ class NotchHost:
         # Starts tucked away: the island only appears on Ctrl+Alt+N or when
         # something pops up (an approval gate, model ready, an error).
         self.visible = False
-        self.gate_visible_until = time.monotonic() + self.FIRST_SHOW_S
         user32.ShowWindow(hwnd, SW_HIDE)
         self._install_wndproc()
 
@@ -483,7 +481,6 @@ class NotchHost:
     # (works while another app has focus); approvals, model-ready and errors
     # reveal it on their own, and it fades back once nothing is pending.
     SHOW_GRACE_S = 6.0            # how long a notification keeps it up
-    FIRST_SHOW_S = 6.0            # one confirmation when the overlay starts
     COLLAPSE_HIDE_S = 0.62        # widget spring is 0.5s: let it land first
     COLLAPSE_FORCE_S = 0.6        # then hide even if a running command keeps it busy
     LEAVE_SLIDE_S = 0.34        # slide-up into the bezel before we hide
@@ -541,12 +538,6 @@ class NotchHost:
     def _request_rect_refresh(self) -> None:
         """A hidden page stops sending rAF frames, so ask it to re-report."""
         self._to_page({"type": "refresh-rect"})
-
-    def _reveal_once(self) -> None:
-        if self._revealed_once:
-            return
-        self._revealed_once = True
-        self.show_island("first run")
 
     def _toggle_island(self, reason: str = "") -> None:
         if self.visible:
@@ -1073,9 +1064,6 @@ class NotchHost:
             new_state = str(msg.get("state") or "idle")
             if self.island is None:
                 log(f"first island rect: {msg.get('w')}x{msg.get('h')} ({new_state})")
-                # The page is alive: show once so a freshly enabled overlay is
-                # visibly working, then the idle timer tucks it away again.
-                self._reveal_once()
             elif new_state != self.island_state:
                 log(f"island state: {self.island_state} -> {new_state} "
                     f"({msg.get('w')}x{msg.get('h')})")

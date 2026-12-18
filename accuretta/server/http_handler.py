@@ -48,6 +48,8 @@ from accuretta.agent.mcp_servers import _mcp_import
 from accuretta.agent.mcp_servers import _mcp_list_servers
 from accuretta.agent.mcp_servers import _mcp_restart_server
 from accuretta.agent.mcp_servers import _mcp_save_server
+from accuretta.agent.mcp_servers import _mcp_set_keys
+from accuretta.agent.mcp_install import _mcp_cards
 from accuretta.agent.native_tools import _native_tools_broken
 from accuretta.agent.native_tools import _text_tools_prompt
 from accuretta.agent.native_tools import _warmup_tool_grammar
@@ -210,6 +212,7 @@ from accuretta.runtime.model_sampling import _SWITCH_RESTORE_KEYS
 from accuretta.runtime.model_sampling import _apply_model_sampling
 from accuretta.runtime.model_sampling import _auto_tune_for_load
 from accuretta.runtime.model_sampling import _preserve_manual_model_spec
+from accuretta.runtime.model_sampling import _retune_if_projector_moved
 from accuretta.runtime.model_sampling import draft_match_payload
 from accuretta.runtime.model_sampling import llama_too_old_message
 from accuretta.runtime.notch_process import notch_sync
@@ -402,6 +405,7 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-reveal-pacing.js",
     "web/ui/ui-paint-pipeline.js",
     "web/ui/ui-osint-card.js",
+    "web/ui/ui-mcp-connect.js",
     "web/ui/ui-recon-exploit.js",
     "web/ui/ui-exposure-rail.js",
     "web/ui/ui-assessment-progress.js",
@@ -1505,6 +1509,16 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._send_json(400, {"error": str(exc)})
             return self._send_json(200, {**out, "can_edit": True})
+        if p == "/api/mcp/servers/key":
+            # The chat card's key field: fills in a value the saved entry already
+            # lists (never its command or a loader variable), so a paired phone
+            # can finish a setup the agent started. Values are never sent back.
+            try:
+                out = _mcp_set_keys(str(body.get("name") or ""), body.get("values"))
+            except ValueError as exc:
+                return self._send_json(400, {"error": str(exc)})
+            out["can_edit"] = self._peer_is_loopback()
+            return self._send_json(200, out)
         if p in {"/api/mcp/servers", "/api/mcp/servers/delete", "/api/mcp/servers/restart", "/api/mcp/import"}:
             # A server entry is a command this machine will run, so only the
             # desktop window (loopback) may change them; a paired Tailscale
@@ -2060,7 +2074,10 @@ class Handler(BaseHTTPRequestHandler):
                         s["mmproj_auto"] = False
                         s["mmproj_path"] = ""
                         save_json(SETTINGS_FILE, s)
-                
+                        # The load-time re-fit above priced the projector just
+                        # turned off; fit the context to the one that loads.
+                        _retune_if_projector_moved(target)
+
             # Big models load slowly from a cold disk (a 24 GB GGUF on an HDD takes 5-8
             # min before llama-server answers), so scale the wait with file size: floor
             # 120s, cap 15 min.
@@ -2735,6 +2752,22 @@ class Handler(BaseHTTPRequestHandler):
                 if side_configured else
                 " No separate vision server is configured."
             )
+            # Pictures switched off while the model's projector sits on disk
+            # (a model switch turns a manual projector off): name the switch,
+            # not a download the user doesn't need.
+            found_proj = ""
+            if loaded != "(none)" and _normalized_mmproj_mode(get_settings()) == "off":
+                try:
+                    found_proj = find_mmproj_for(loaded)
+                except Exception:
+                    found_proj = ""
+            if found_proj:
+                return self._send_json(400, {"error":
+                    f"Pictures are turned off for '{loaded_name}', so this one wasn't sent. "
+                    f"Its vision file is on disk ({os.path.basename(found_proj)}). "
+                    f"Set Settings → 'Vision projector · mmproj' to automatic, reload "
+                    f"the model, then send the picture again."
+                })
             return self._send_json(400, {"error":
                 f"This model can't see images. The loaded model "
                 f"'{loaded_name}' has no active vision projector (mmproj)."
@@ -3184,6 +3217,10 @@ class Handler(BaseHTTPRequestHandler):
                 _shown = _shown_images(appended)
                 if _shown:
                     msg["_images"] = _shown
+                # MCP servers the agent added this turn: their card stays with the reply.
+                _added = _mcp_cards(appended)
+                if _added:
+                    msg["_mcp"] = _added
                 if final.get("_stopped"):
                     msg["_stopped"] = True
                 if final.get("_failed"):

@@ -49,6 +49,13 @@ _BUNDLE_INTENT_RES = {
         r"\b(?:commit (?:this|that|it|these|the|my|all)|pull request|rebase|cherry[- ]pick|"
         r"git (?:add|commit|push|pull|fetch|reset|restore|clone|init|remote|show|checkout))\b",
         re.IGNORECASE),
+    # An MCP server named or pasted: "save Stripe's MCP", an npx/uvx line, a
+    # mcpServers block, a `claude mcp add` line, an install link, a /mcp URL.
+    "mcp-setup": re.compile(
+        r"\bmcps?\b|model context protocol|mcpServers|mcp[-_]?servers?|mcp-remote|"
+        r"\b(?:claude|codex|gemini)\s+mcp\s+add|cursor://\S*mcp|vscode:mcp|"
+        r"https?://\S+/(?:mcp|sse)\b|\b(?:npx|uvx|bunx|pnpm\s+dlx)\s+(?:-y\s+)?\S*mcp",
+        re.IGNORECASE),
 }
 
 

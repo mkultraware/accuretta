@@ -124,7 +124,7 @@ window.Acc.sections["mcp-servers"] = ({
     const isNew = mcpUi.selected === "__new";
     if (!s && !isNew) {
       box.innerHTML = `<div class="mcp-empty"><i class="ph ph-plugs" aria-hidden="true"></i><strong>No MCP servers yet</strong>`
-        + `<p>MCP servers give the agent extra tools: a browser, a database, Blender, an OSINT API and so on. Add one by its command, or paste the JSON snippet from its README.</p>`
+        + `<p>MCP servers give the agent extra tools: a browser, a database, Blender, an OSINT API and so on. Add one by its command, paste its setup from its README, or just ask the agent in a chat, like “add the Stripe MCP”.</p>`
         + (data.can_edit === false ? "" : `<button type="button" class="btn accent sm" data-mcp="new"><i class="ph ph-plus"></i>Add server</button>`) + `</div>`;
       return;
     }
@@ -133,12 +133,12 @@ window.Acc.sections["mcp-servers"] = ({
     const tools = s?.tools?.length
       ? `<details class="mcp-tools"><summary>${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}</summary><ul>${s.tools.map(t => `<li><code>${esc(t.name)}</code><span>${esc(t.description)}</span></li>`).join("")}</ul></details>` : "";
     box.innerHTML = `<form class="mcp-form" id="mcp-form" autocomplete="off">`
-      + (isNew ? `<div class="mcp-seg" role="tablist"><button type="button" role="tab" data-mcp="mode-form" aria-selected="${!mcpUi.paste}">Fill in</button><button type="button" role="tab" data-mcp="mode-paste" aria-selected="${mcpUi.paste}">Paste JSON</button></div>` : "")
+      + (isNew ? `<div class="mcp-seg" role="tablist"><button type="button" role="tab" data-mcp="mode-form" aria-selected="${!mcpUi.paste}">Fill in</button><button type="button" role="tab" data-mcp="mode-paste" aria-selected="${mcpUi.paste}">Paste setup</button></div>` : "")
       + (data.error ? `<p class="mcp-status-error">${esc(data.error)}</p>` : "")
       + (canEdit ? "" : `<p class="mcp-note"><i class="ph ph-lock-simple"></i>Servers can only be changed on the machine running Accuretta.</p>`)
       + `<div class="mcp-status-slot">${wbMcpStatusHtml(s)}</div>`
       + (isNew && mcpUi.paste
-        ? `<label class="mcp-field"><span>Snippet from the server's README</span><textarea class="mcp-input mcp-paste" name="paste" rows="10" spellcheck="false" placeholder='{\n  "mcpServers": {\n    "playwright": {\n      "command": "npx",\n      "args": ["@playwright/mcp@latest"]\n    }\n  }\n}'></textarea><small>Several servers at once are fine. A name that already exists is replaced.</small></label>`
+        ? `<label class="mcp-field"><span>Setup from the server's README</span><textarea class="mcp-input mcp-paste" name="paste" rows="10" spellcheck="false" placeholder='{\n  "mcpServers": {\n    "playwright": {\n      "command": "npx",\n      "args": ["@playwright/mcp@latest"]\n    }\n  }\n}'></textarea><small>A JSON block, a command like npx -y @vendor/server, a claude mcp add line or the server's URL. Several servers at once are fine; a name that already exists is replaced, keeping its saved keys.</small></label>`
         : `<label class="mcp-field"><span>Name</span><input class="mcp-input" name="name" value="${esc(s?.name || "")}" placeholder="playwright" spellcheck="false" maxlength="40" required${ro}><small>Tools show up as mcp_&lt;name&gt;_&lt;tool&gt;. Letters, numbers, - and _.</small></label>`
         + `<label class="mcp-field"><span>Command</span><input class="mcp-input mono" name="command" value="${esc(s?.command || "")}" placeholder="npx" spellcheck="false" required${ro}><small>The program that starts the server, like npx, uvx, python or a full path.</small></label>`
         + `<label class="mcp-field"><span>Arguments</span><textarea class="mcp-input mono" name="args" rows="3" spellcheck="false" placeholder="-y&#10;@playwright/mcp@latest"${ro}>${esc((s?.args || []).join("\n"))}</textarea><small>One per line.</small></label>`

@@ -243,6 +243,9 @@ window.Acc.sections["send-stream"] = ({
       ].join("\n");
       text = text ? `${text}\n\n${fileBlock}` : fileBlock;
     }
+    // Kept so a message the bridge refuses (before anything is saved) can go
+    // back into the composer as typed.
+    const typedText = fromComposer ? ta.value : "";
     if (fromComposer) {
       ta.value = "";
       autoResize(ta);
@@ -275,8 +278,10 @@ window.Acc.sections["send-stream"] = ({
       $("#chat-inner").innerHTML = "";
     }
 
+    let userRow = null;
     if (!opts.invisible) {
-      $("#chat-inner").appendChild(renderBubble(userMsg));
+      userRow = renderBubble(userMsg);
+      $("#chat-inner").appendChild(userRow);
     }
     scrollToBottom(true);
     renderCtxGauge();
@@ -319,9 +324,27 @@ window.Acc.sections["send-stream"] = ({
     try {
       await streamChat(opts.preparedPrompt ? text : withMentionRefs(text), agentRow, state.abortCtl.signal, images, opts);
     } catch (e) {
-      if (e.beforeStream && images.length && fromComposer) {
-        state.pendingImages = [...images, ...state.pendingImages];
-        renderImageTray();
+      if (e.beforeStream) {
+        // The bridge refused the message before saving anything (a picture
+        // for a model that can't see, say): it was never sent, so it leaves
+        // the chat and goes back into the composer, picture and words both.
+        agentRow._refused = true;
+        if (userRow) userRow.remove();
+        const at = state.messages.indexOf(userMsg);
+        if (at >= 0) state.messages.splice(at, 1);
+        if (fromComposer) {
+          if (images.length) {
+            state.pendingImages = [...images, ...state.pendingImages];
+            renderImageTray();
+          }
+          if (typedText && !ta.value.trim()) {
+            ta.value = typedText;
+            autoResize(ta);
+          }
+        }
+        agentRow.querySelector(".think-container")?.remove();
+        agentRow.querySelector(".bubble-meta")?.remove();
+        window.AccurettaOrb?.setState(agentRow, "idle");
       }
       const b = agentRow.querySelector("#stream-bubble") || agentRow.querySelector(".bubble");
       if (b) {
@@ -330,6 +353,8 @@ window.Acc.sections["send-stream"] = ({
         } else {
           agentRow._notificationFailed = true;
           agentRow._notificationError = e.message;
+          // The live bubble stays hidden until text arrives; an error is text.
+          b.classList.remove("hidden");
           b.innerHTML = `<span style="color: var(--danger)">error: ${esc(e.message)}</span>`;
         }
       }
@@ -340,7 +365,7 @@ window.Acc.sections["send-stream"] = ({
       window.AccurettaResearch?.finish(agentRow);
       state.streaming = false;
       state.abortCtl = null;
-      renderTaskHandoff(agentRow, finishedChatId);
+      if (!agentRow._refused) renderTaskHandoff(agentRow, finishedChatId);
       state.liveTurn = null;   // turn committed; partial no longer needs restoring
       setStreamingUI(false, agentRow._notificationCancelled ? "stopped" : agentRow._notificationFailed ? "failed" : "completed");
       await loadChats();
@@ -427,35 +452,43 @@ window.Acc.sections["send-stream"] = ({
       span.textContent = `${phase} · ${total}s`;
     }, 250);
 
-     const resp = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: state.chatId,
-        message: text,
-        mode: opts?.mode || state.mode,
-        images: (images || []).map(x => x.dataUrl),
-        regenerate,
-        invisible: !!(opts && opts.invisible),
-        mission: (opts && opts.mission) || undefined,
-        research_brief: opts?.researchBrief || undefined,
-        research_id: opts?.researchId || undefined,
-        reasoning_effort: opts?.reasoningEffort || state.reasoningEffort || "auto",
-        client_context: opts?.clientContext || currentClientHint(),
-      }),
-       signal,
-     });
-    if (!resp.ok) {
-      let detail = "";
-      try {
-        const payload = await resp.json();
-        detail = payload && payload.error ? String(payload.error) : "";
-      } catch (e) {}
-      const error = new Error(detail || `request failed (${resp.status})`);
-      error.beforeStream = true;
-      throw error;
+    // Until the read loop below owns it, any way out must stop the heartbeat,
+    // or a refused request keeps ticking "Still thinking" forever.
+    let resp;
+    try {
+      resp = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: state.chatId,
+          message: text,
+          mode: opts?.mode || state.mode,
+          images: (images || []).map(x => x.dataUrl),
+          regenerate,
+          invisible: !!(opts && opts.invisible),
+          mission: (opts && opts.mission) || undefined,
+          research_brief: opts?.researchBrief || undefined,
+          research_id: opts?.researchId || undefined,
+          reasoning_effort: opts?.reasoningEffort || state.reasoningEffort || "auto",
+          client_context: opts?.clientContext || currentClientHint(),
+        }),
+        signal,
+      });
+      if (!resp.ok) {
+        let detail = "";
+        try {
+          const payload = await resp.json();
+          detail = payload && payload.error ? String(payload.error) : "";
+        } catch (e) {}
+        const error = new Error(detail || `request failed (${resp.status})`);
+        error.beforeStream = true;
+        throw error;
+      }
+      if (!resp.body) throw new Error("no response body");
+    } catch (e) {
+      clearInterval(heartbeat);
+      throw e;
     }
-    if (!resp.body) throw new Error("no response body");
 
     const reader = resp.body.getReader();
     const dec = new TextDecoder();

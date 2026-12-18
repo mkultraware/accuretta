@@ -16,6 +16,8 @@ from accuretta.security.child_env import _child_env
 # rope-scaling). Probe --help once per binary and gate every optional flag on
 # the answer.
 _LLAMA_CAPS_CACHE: dict = {}
+# First llama.cpp build whose draft contexts share the target's compute buffers.
+_DRAFT_SHARES_COMPUTE_FROM = 13338
 
 
 def llama_caps(bin_path: str = "") -> dict:
@@ -34,7 +36,10 @@ def llama_caps(bin_path: str = "") -> dict:
             # Newer flags: fail-closed until seen in --help (an unknown flag
             # hard-exits the server at boot).
             "moe_cache": False, "fit_target": False, "no_mmproj_offload": False,
-            "lazy_mode": False}
+            "lazy_mode": False,
+            # Behaviour without a flag, from the build number: off until known,
+            # so an unknown build is priced the old (larger) way.
+            "draft_shares_compute": False}
     if not bin_path:
         return caps
     try:
@@ -84,6 +89,13 @@ def llama_caps(bin_path: str = "") -> dict:
             # Reading a per-layer table from disk on demand instead of keeping
             # it in RAM (Qwen4's n-gram table; see auto_tune's ple_mode).
             caps["lazy_mode"] = "--lazy-mode" in help_txt
+            # From b13338 (llama.cpp #34202) a draft context (MTP, DFlash, a
+            # draft model) builds its graphs in its target's compute buffers
+            # instead of its own. No flag says so; the build number does.
+            # Measured with Qwen4 IQ3_S + MTP at 361,472 ctx on a 4090: the
+            # draft took 1,774 MiB on b13171 and 1,402 on b13417.
+            from accuretta.runtime.llama_update import llama_build_number
+            caps["draft_shares_compute"] = llama_build_number(bin_path) >= _DRAFT_SHARES_COMPUTE_FROM
     except Exception:
         pass
     _LLAMA_CAPS_CACHE[key] = caps

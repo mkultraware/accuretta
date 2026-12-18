@@ -115,7 +115,6 @@ def log(msg: str) -> None:
 # ---------------------------------------------------------------------------
 class IslandLogic:
     SHOW_GRACE_S = 6.0            # how long a notification keeps it up
-    FIRST_SHOW_S = 6.0            # one confirmation when the overlay starts
     COLLAPSE_HIDE_S = 0.62        # the page's spring settles before it hides
     COLLAPSE_FORCE_S = 0.6        # then hide even if a running command keeps it busy
     LEAVE_SLIDE_S = 0.34          # slide up into the bezel, then hide
@@ -142,7 +141,6 @@ class IslandLogic:
         self.island = None            # (x, y, w, h) in page points
         self.island_state = "idle"
         self.pointer_inside = False
-        self.revealed_once = False
         self.wake_since = None        # pointer resting on the wake strip since
         self.lmb_was_down = False
 
@@ -208,15 +206,9 @@ class IslandLogic:
         kind = msg.get("type")
         if kind == "island-rect":
             state = str(msg.get("state") or "idle")
-            first = self.island is None
             self.island = (float(msg.get("x", 0)), float(msg.get("y", 0)),
                            float(msg.get("w", 0)), float(msg.get("h", 0)))
             self.island_state = state
-            if first and not self.revealed_once:
-                # The page is alive: show once so a freshly enabled overlay is
-                # visibly working; the idle timer tucks it away again.
-                self.revealed_once = True
-                self.show("first run")
         elif kind == "notify":
             what = str(msg.get("kind") or "notify")
             if self.quiet:
