@@ -65,6 +65,7 @@ MODEL_FAMILIES = {
     "sakana": ("Sakana", "sakana"), "pharia": ("Pharia", "alephalpha"), "yandexgpt": ("YandexGPT", "yandex"),
     "jan": ("Jan", "menlo"), "pangu": ("Pangu", "huawei"), "cerebras": ("Cerebras", "cerebras"),
     "phind": ("Phind", "phind"), "inkling": ("Inkling", "thinkingmachines"),
+    "muse": ("Muse", "meta"),
 }
 
 
@@ -113,6 +114,7 @@ _FAMILY_BY_ARCH = (
     ("lfm", "lfm"), ("arctic", "arctic"), ("dbrx", "dbrx"), ("stablelm", "stablelm"),
     ("openelm", "openelm"), ("rwkv", "rwkv"), ("jina", "jina"), ("bailing", "ling"),
     ("mimo", "mimo"), ("pangu", "pangu"), ("longcat", "longcat"), ("inkling", "inkling"),
+    ("muse-glimmer", "muse"),
 )
 
 
@@ -134,6 +136,7 @@ _FAMILY_BY_NAME = tuple((re.compile(pattern), family) for pattern, family in (
     (r"codegeex", "codegeex"), (r"llava", "llava"), (r"longcat", "longcat"), (r"\bkat-", "kat"),
     (r"\bling-|\bring-", "ling"), (r"\brnj-", "essential"), (r"pharia", "pharia"),
     (r"yandexgpt", "yandexgpt"), (r"pangu", "pangu"), (r"cerebras", "cerebras"), (r"inkling", "inkling"),
+    (r"muse-?glimmer", "muse"),
     (r"llama", "llama"),
     (r"hermes", "hermes"), (r"dolphin", "dolphin"), (r"cogito", "cogito"), (r"openchat", "openchat"),
     (r"r1-1776", "perplexity"), (r"phind", "phind"), (r"\bjan-", "jan"),

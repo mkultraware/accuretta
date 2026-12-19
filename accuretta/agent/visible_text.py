@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from accuretta.agent.reasoning_probe import template_shows_earlier_reasoning
 from accuretta.core.chats import _get_current_chat
 from accuretta.core.chats import get_chats
 from accuretta.core.settings import get_settings
@@ -289,8 +290,14 @@ def _thinking_wire_view(msgs: list[dict], settings: dict | None = None,
         return msgs
     # Keep reasoning from the user's latest real message on (see
     # _SYNTHETIC_USER_PREFIXES); strip it from earlier tasks, and from before a
-    # reasoning cleanup's cut point.
-    keep_from = max((i for i, m in enumerate(msgs) if _is_task_boundary(m)), default=-1)
+    # reasoning cleanup's cut point. A template that shows earlier reasoning
+    # (Muse Glimmer's) keeps it across tasks too: stripping it at the next
+    # message rewrote the start of the chat and the server read everything again,
+    # pictures included. The reasoning cleanup still frees it when the context fills.
+    if template_shows_earlier_reasoning():
+        keep_from = -1
+    else:
+        keep_from = max((i for i, m in enumerate(msgs) if _is_task_boundary(m)), default=-1)
     keep_from = max(keep_from, cut)
     if keep_from <= 0:
         return msgs

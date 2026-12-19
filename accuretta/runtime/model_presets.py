@@ -56,6 +56,20 @@ _MODEL_SAMPLING_PRESETS: tuple[tuple[re.Pattern, dict, frozenset, dict], ...] = 
       "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0},
      frozenset({"vendor_agentic_sampling", "native_prior_thinking"}),
      {}),
+    # Muse Glimmer 1.5 model card (Meta, 2026-12): temperature 1.0, top_p 0.95,
+    # top_k 64, with no separate agentic set, so tool turns keep it too (the
+    # GGUF's general.sampling keys say the same). No "native_prior_thinking":
+    # its template reads earlier reasoning only from reasoning_content (and
+    # renders it as to=self), never from <think> inside content. Sent inline,
+    # the model saw "<think>" text in its own past answers and began writing
+    # literal <think> blocks into its replies (2026-12-19). The default path
+    # sends the current task's reasoning in reasoning_content instead.
+    # "1.5" only: Glimmer 1.0's card may differ.
+    (re.compile(r"muse[-_ ]?glimmer[-_ ]?1[._]5(?!\d)", re.I),
+     {"temperature": 1.0, "top_p": 0.95, "top_k": 64, "min_p": 0.0,
+      "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0},
+     frozenset({"vendor_agentic_sampling"}),
+     {}),
 )
 
 

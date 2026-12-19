@@ -37,6 +37,7 @@ from accuretta.core.chats import _current_tool_call_id
 from accuretta.core.chats import _get_current_chat
 from accuretta.core.events import broadcast_event
 from accuretta.core.state import STATE
+from accuretta.runtime.logos import mcp_server_logo
 from accuretta.security.approvals import request_approval
 from accuretta.security.user_words import _said
 from accuretta.tools.mcp_client import missing_env_refs
@@ -167,7 +168,10 @@ def _display(entry: dict) -> dict:
     """What the card shows about a server: no key values, ever."""
     return {"command": describe_entry(entry)[:300],
             "remote": str(entry.get("remote_url") or ""),
-            "keys": sorted((entry.get("env") or {}).keys())}
+            "keys": sorted((entry.get("env") or {}).keys()),
+            "logo": mcp_server_logo(str(entry.get("name") or ""), str(entry.get("command") or ""),
+                                    entry.get("args") or [],
+                                    str(entry.get("remote_url") or entry.get("url") or ""))}
 
 
 def _wait_for(name: str, gen: int, chat_id: str, call_id: str) -> dict:

@@ -20,6 +20,7 @@ from accuretta.agent.workbench_status import _WORKBENCH_CACHE
 from accuretta.core.mcp_paths import _MCP_CONFIG_FILE
 from accuretta.core.paths import USER_DIR
 from accuretta.core.tool_registry import TOOLS
+from accuretta.runtime.logos import mcp_server_logo
 from accuretta.tools.mcp_calls import _mcp_make_tool_callable
 from accuretta.tools.mcp_client import MCPClient
 from accuretta.tools.mcp_client import missing_env_refs
@@ -347,6 +348,9 @@ def _mcp_list_servers() -> dict:
                 "env": [{"key": str(k), "set": bool(str(v))} for k, v in (sc.get("env") or {}).items()],
                 "disabled": disabled,
                 "remote": bool(sc.get("url")),
+                # "<set>/<file>" under assets/vendor: the service's own logo, or the MCP mark
+                "logo": mcp_server_logo(name, str(sc.get("command") or ""), sc.get("args") or [],
+                                        str(sc.get("url") or "")),
                 "unsandboxed": _mcp_unsandboxed(sc),
                 "state": state,
                 "phase": _mcp_phase(st) if state == "starting" else "",

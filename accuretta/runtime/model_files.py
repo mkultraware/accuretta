@@ -220,6 +220,26 @@ def _spec_fingerprint(path: str | Path) -> dict:
     return out
 
 
+def spec_draft_block_len(draft_path: str) -> int:
+    """How many tokens a DFlash/DSpark draft proposes per step: its trained block
+    size minus the anchor token (`dflash.block_size` 16 -> 15, the n-max the
+    model vendors and llama.cpp's DFlash docs use). 0 when the file does not say.
+
+    llama-server's --spec-draft-n-max defaults to 3, which caps a 16-token
+    block draft at 3. Muse Glimmer 1.5 on a 4090, long code with its own
+    sampling: 3 -> 132 tok/s, 8 -> 203, 11 -> 210, 15 -> 235 (no draft: 52)."""
+    try:
+        meta = read_gguf_metadata(str(draft_path))
+        keys = meta.get("keys") if isinstance(meta.get("keys"), dict) else {}
+        arch = str(meta.get("architecture") or "").lower()
+        block = keys.get(f"{arch}.block_size") if arch else None
+        if isinstance(block, (int, float)) and not isinstance(block, bool) and block >= 2:
+            return min(int(block) - 1, 64)
+    except Exception:
+        pass
+    return 0
+
+
 def _identity_match(target_ids: set[str], draft_ids: set[str]) -> tuple[int, list[str]]:
     """Normalized base-model identities: exact intersection is decisive;
     containment catches publishers that suffix the identity differently."""

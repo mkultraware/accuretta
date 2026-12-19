@@ -136,7 +136,9 @@ window.Acc.sections["mcp-quick-look"] = ({
         + `<button type="button" class="mcp-pop-btn" data-pop="edit"><i class="ph ph-pencil-simple" aria-hidden="true"></i>${canEdit ? "Edit" : "Details"}</button></div></div>`;
       return `<div class="mcp-pop-row${open ? " open" : ""}" data-name="${esc(s.name)}" data-tone="${tone}" role="listitem">`
         + `<div class="mcp-pop-line" data-pop="toggle" role="button" tabindex="0" aria-expanded="${open}">`
-        + `<span class="mcp-pop-ico" aria-hidden="true">${esc((s.name[0] || "?").toUpperCase())}</span>`
+        + `<span class="mcp-pop-ico" aria-hidden="true">${/^(?:simple-icons|lobe-icons)\/[\w-]+$/.test(s.logo || "")
+          ? `<span class="mcp-logo" style="--mcp-logo:url('/assets/vendor/${s.logo}.svg')"></span>`
+          : esc((s.name[0] || "?").toUpperCase())}</span>`
         + `<span class="mcp-pop-name"><strong>${esc(s.name)}</strong><small><i class="ph ${icon}" aria-hidden="true"></i>${text}<span>· ${s.remote ? "Remote" : "Local"}</span></small></span>`
         + right + `<i class="ph ph-caret-down mcp-pop-caret" aria-hidden="true"></i></div>${more}</div>`;
     }).join("");

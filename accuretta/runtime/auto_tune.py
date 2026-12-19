@@ -39,6 +39,7 @@ from accuretta.runtime.maya import _maya_kv_bytes_per_token
 from accuretta.runtime.maya import _process_children
 from accuretta.runtime.maya_find import _maya_engine_for
 from accuretta.runtime.maya_find import _maya_gguf_meta
+from accuretta.runtime.maya_find import _maya_nemochonk_model
 from accuretta.runtime.maya_sizing import _GIB
 from accuretta.runtime.maya_sizing import _MAYA_DRAFT_CTX
 from accuretta.runtime.maya_sizing import _MAYA_DRAFT_EXTRA_GIB
@@ -2095,6 +2096,8 @@ def _maya_auto_tune(model_path: str, vram_gb: float, min_ctx: int = 0) -> dict:
     pick for this model wins over both: the helper chosen in Settings
     (Speculative decoding: dspark) gets the context that fits beside it, "off"
     or an unloaded decoder gets the whole room."""
+    if _maya_nemochonk_model(model_path):
+        return _nemochonk_auto_tune(model_path, vram_gb, min_ctx=min_ctx)
     s = get_settings()
     out = {
         "num_gpu": 99, "n_cpu_moe": 0, "kv_cache_type": "q8_0", "kv_cache_type_v": "",
@@ -2182,6 +2185,40 @@ def _maya_auto_tune(model_path: str, vram_gb: float, min_ctx: int = 0) -> dict:
         out["num_ctx"] = keep_unless_bigger
         out["spec_strategy"] = str(saved.get("spec_strategy") or out["spec_strategy"])
         notes.append("this model is running: its setup stays (it only grows when more VRAM is free).")
+    out["notes"] = "\n".join(notes)
+    return out
+
+
+def _nemochonk_auto_tune(model_path: str, vram_gb: float, min_ctx: int = 0) -> dict:
+    """auto_tune for Mistral 5 Nano on maya-nemochonk. Nothing to fit: the
+    engine keeps the most-used experts in VRAM, the next in RAM and the rest
+    on the SSD, and sets its own cache type and VRAM reserve (see
+    nemochonk_launch). Only the context is picked here. Its cache is small
+    (8-bit: 1.33 GiB at 256K) but comes out of the experts' VRAM, so the
+    default is 256K on a card of 20 GB or more (RTX 4090: ~45 tok/s writing,
+    ~1,000 reading) and 128K below; a user's own larger context wins, up to
+    the trained 1M (~10% slower writing than 512K there)."""
+    out = {
+        "num_gpu": 99, "n_cpu_moe": 0, "kv_cache_type": "q8_0", "kv_cache_type_v": "",
+        "num_ctx": 131072, "num_batch": 512, "n_ubatch": 0, "num_thread": 0, "flash_attn": True,
+        "spec_strategy": "off", "no_warmup": False, "enable_metrics": False, "quant_downshift": "",
+        "engine": "maya",
+    }
+    trained = int(_maya_gguf_meta(model_path).get("context_length") or 0) or 1_048_576
+    try:
+        total = float(detect_vram_gb().get("total_gb") or 0)
+    except Exception:
+        total = 0.0
+    if total <= 0:
+        total = max(float(vram_gb or 0), 0.0)
+    pick = 262144 if total >= 20 else 131072
+    notes = [f"maya-nemochonk: the most-used experts stay in VRAM, the next in RAM, the rest on the SSD; "
+             f"context {pick:,} by default on a {total:.0f} GB card."]
+    want = int(min_ctx or 0)
+    if want > pick:
+        pick = min(want, trained)
+        notes.append(f"your saved context {pick:,} is kept (the cache takes it from the experts' VRAM).")
+    out["num_ctx"] = min(pick, trained)
     out["notes"] = "\n".join(notes)
     return out
 

@@ -45,6 +45,9 @@ from accuretta.runtime.llama_http import _llama_tokenize
 from accuretta.runtime.llama_http import wait_for_llama
 from accuretta.runtime.maya import _maya_cuda_dirs
 from accuretta.runtime.maya import _maya_drafter_for
+from accuretta.runtime.maya import _NEMOCHONK_SAMPLING
+from accuretta.runtime.maya import nemochonk_backend
+from accuretta.runtime.maya import nemochonk_launch
 from accuretta.runtime.maya_find import _maya_engine_for
 from accuretta.runtime.maya_find import _maya_gguf_meta
 from accuretta.runtime.maya_find import _maya_only_model
@@ -63,6 +66,7 @@ from accuretta.runtime.model_config import _save_model_config
 from accuretta.runtime.model_files import _resolve_mmproj_for_tune
 from accuretta.runtime.model_files import _spec_fingerprint
 from accuretta.runtime.model_files import find_spec_draft_for
+from accuretta.runtime.model_files import spec_draft_block_len
 from accuretta.runtime.model_files import spec_draft_match
 from accuretta.runtime.model_inspect import inspect_model
 from accuretta.runtime.process_tree import _terminate_process_tree
@@ -300,6 +304,40 @@ def _watchdog_self_heal(attempt: int, model_path: str = "") -> None:
 _child_job = _KillOnCloseJob()
 
 
+def _reply_reserve(ctx_limit: int) -> int:
+    """Context kept free for one reply (answer + thinking): a quarter of the
+    window, at most 16K (a quarter of 262K would waste ~65K on room no answer
+    needs). The trimmer stops at ctx - this and the fold fires just under it, so
+    both use this one number. Mistral 5 Nano on maya gets up to 33K when the
+    window allows: maya's server keeps only a quarter of max_tokens for its
+    answer, so a full 8K answer needs 32K sent (see nemochonk_max_tokens)."""
+    ctx_limit = int(ctx_limit or 0)
+    reserve = max(min(int(ctx_limit * 0.25), 16000), 1024)
+    if _llama.maya_launch().get("family") == "nemochonk":
+        reserve = max(reserve, min(int(ctx_limit * 0.25), 32768 + 1024))
+    return reserve
+
+
+def _maya_clean_unload(p, timeout: float = 45.0) -> bool:
+    """Ask maya's server (the Popen `p`, on p._accuretta_port) to end its engine
+    cleanly: /models/unload sends the engine QUIT and answers once it has gone.
+    True when it did; False when the server is gone, busy with a request, or
+    doesn't answer in time (then the caller ends the process tree as before)."""
+    port = int(getattr(p, "_accuretta_port", 0) or 0)
+    if not port or p.poll() is not None:
+        return False
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/models/unload", data=b"{}", method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = json.loads(r.read() or b"{}")
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+    status = body.get("status") if isinstance(body, dict) else None
+    value = status.get("value") if isinstance(status, dict) else status
+    return value in ("unloaded", "not loaded")
+
+
 class LlamaProcess:
     """Single llama-server subprocess; thread-safe start / stop / swap-model.
 
@@ -456,6 +494,16 @@ class LlamaProcess:
         except Exception:
             pass
         if getattr(p, "_accuretta_tree", False):
+            # First a clean unload: the engine gets its QUIT and writes what it
+            # learned on the way out. maya-nemochonk's map of the most-used
+            # experts (.nc_eprof beside the model) is saved only then, and it
+            # decides which experts sit in VRAM at the next load: 39% of expert
+            # picks served from VRAM without one, 64-85% with one (Mistral 5
+            # Nano, RTX 4090, 2026-12-18). Killed, it never learns.
+            try:
+                _maya_clean_unload(p)
+            except Exception:
+                pass
             # maya's server runs the engine and the image encoder as children;
             # ending only the server would leave the engine holding the VRAM
             # until it noticed.
@@ -1062,7 +1110,14 @@ class LlamaProcess:
                 cmd += ["--spec-draft-model", resolved_draft, "--spec-type",
                         {"dflash": "draft-dflash", "dspark": "draft-dspark"}.get(
                             spec_strategy, spec_strategy)]
-                print(f"[llama] speculative decoding: {spec_strategy} ({os.path.basename(resolved_draft)})",
+                # A block draft proposes its whole trained block per step; left
+                # alone, llama-server's --spec-draft-n-max default (3) cuts it to 3.
+                _block_len = spec_draft_block_len(resolved_draft)
+                if _block_len and "--spec-draft-n-max" not in extra_args_raw:
+                    cmd += ["--spec-draft-n-max", str(_block_len)]
+                    _RUNTIME_LAUNCH["spec_draft_n"] = _block_len
+                print(f"[llama] speculative decoding: {spec_strategy} ({os.path.basename(resolved_draft)}"
+                      + (f", {_block_len} tokens a step" if _block_len else "") + ")",
                       file=sys.stderr)
             else:
                 print(f"[llama] {spec_strategy} needs a supported build and matching draft GGUF — spec_strategy→off",
@@ -1176,8 +1231,10 @@ class LlamaProcess:
                 env=env,
                 creationflags=creationflags,
             )
-            # maya's server runs its engine as a child: stop() ends the tree.
+            # maya's server runs its engine as a child: stop() ends the tree
+            # (after asking the server to unload it cleanly, on this port).
             p._accuretta_tree = engine == "maya"
+            p._accuretta_port = int(port or 0)
             _child_job.assign(p)
             self._start_log_reader(p)
         except Exception as e:
@@ -1283,6 +1340,11 @@ class LlamaProcess:
         drafter rides along when the speculative setting allows it and it still
         fits beside that context; otherwise it is left out, never squeezed in
         (a full card on Windows pages to RAM and everything slows down)."""
+        if maya.get("family") == "nemochonk":
+            return self._start_maya_nemochonk(
+                maya, model_path, wait=wait, wait_seconds=wait_seconds, _from_watchdog=_from_watchdog,
+                port_override=port_override, mmproj_override=mmproj_override, ctx_override=ctx_override,
+                ngl_override=ngl_override)
         s = get_settings()
         port = port_override if port_override > 0 else _parse_llama_port()
         trained = int(_maya_gguf_meta(model_path).get("context_length") or 0) or 1_048_576
@@ -1409,6 +1471,118 @@ class LlamaProcess:
             cmd, cwd=maya["root"], env=env, model_path=model_path, mmproj_path=mmproj_path,
             port=port, ctx=ctx, wait=wait, wait_seconds=wait_seconds, _from_watchdog=_from_watchdog,
             port_override=port_override, mmproj_override=mmproj_override,
+            ctx_override=ctx_override, ngl_override=ngl_override,
+            engine="maya", on_ready=_ready, on_fail=_engine_last_words, notes=notes)
+
+    def _start_maya_nemochonk(self, maya: dict, model_path: str, *, wait: bool, wait_seconds: int,
+                              _from_watchdog: bool, port_override: int, mmproj_override, ctx_override: int,
+                              ngl_override: int) -> dict:
+        """Launch maya's server with maya-nemochonk for Mistral 5 Nano. Unlike
+        maya-ik2 it doesn't need every expert in VRAM: it keeps the most-used
+        ones there, the next in RAM and the rest on the SSD, so the context is
+        the settings' (up to the trained 1M) and nothing is sized here. The
+        engine flags are nemochonk_launch's (measured, see there)."""
+        s = get_settings()
+        port = port_override if port_override > 0 else _parse_llama_port()
+        trained = int(_maya_gguf_meta(model_path).get("context_length") or 0) or 1_048_576
+        ctx_raw = ctx_override if ctx_override > 0 else int(s.get("num_ctx") or 262144)
+        ctx = min(max(ctx_raw, 8192), trained)
+        notes: list[str] = []
+        if mmproj_override is not None:
+            mmproj_path = mmproj_override if safe_exists(mmproj_override) else ""
+        else:
+            mmproj_path = _resolve_mmproj_for_tune(model_path, s)
+        vision_gpu = bool(mmproj_path) and _maya_vision_on_gpu(s)
+        _RUNTIME_LAUNCH["spec_draft_n"] = 0
+        try:
+            tok_dir = _maya_tokenizer_dir(maya, model_path, log=notes.append)
+        except Exception as e:
+            return {"ok": False, "error": f"maya: {e}"}
+
+        with self._lock:
+            running = self._proc is not None and self._proc.poll() is None
+        if running:
+            before = self._free_vram_gb()
+            self.stop()
+            self._wait_vram_released(before)
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.8):
+                return {"ok": False, "error": f"Port {port} is already in use. The existing process was left running; no model was started."}
+        except OSError:
+            pass
+
+        path_env = os.pathsep.join(_maya_cuda_dirs(maya) + [os.environ.get("PATH", "")])
+        backend = nemochonk_backend(maya["engine"], env=_child_env({"PATH": path_env}))
+        try:
+            gpus = detect_vram_gb().get("gpus") or []
+        except Exception:
+            gpus = []
+        # Nano drafts with nothing to load (lookup, and its own MTP on big
+        # cards): on unless the user switched drafting off. spec_strategy is
+        # about llama.cpp's draft models and stays "off" for this model.
+        drafting_allowed = str(s.get("spec_draft_mode") or "auto").strip().lower() != "off"
+        launch = nemochonk_launch(model_path, ctx, backend, gpus, mmproj=mmproj_path, vision_gpu=vision_gpu,
+                                  drafting_allowed=drafting_allowed)
+        if backend == "cpu":
+            notes.append("[maya] this maya-nemochonk build has no GPU backend: running on the CPU (slow)")
+
+        mdir = DATA / "maya"
+        mdir.mkdir(parents=True, exist_ok=True)
+        engine_log = mdir / f"engine-{port}.log"
+        try:
+            engine_log.write_text("", encoding="utf-8")
+        except OSError:
+            pass
+        cfg = {
+            "exe": maya["engine"],
+            "backend": backend,
+            "args": launch["args"],
+            "env": launch["env"],
+            "tokenizer": tok_dir,
+            "chat_template": str(Path(tok_dir) / "chat_template.jinja"),
+            "model_name": Path(model_path).stem,
+            "sampling": dict(_NEMOCHONK_SAMPLING),
+            "reasoning_effort": "high",
+            "installer": {"family": "nemochonk", "mtp": "builtin", "drafting": launch["drafting"]},
+            "log": str(engine_log),
+        }
+        cfg_path = mdir / f"launch-{port}.json"
+        cfg_path.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+        notes.append(f"[maya] {Path(model_path).name}: maya-nemochonk on {backend}, context {ctx:,} "
+                     f"({'8-bit' if ctx >= 131072 else '16-bit'} cache), drafting {launch['drafting']}, images "
+                     f"{'on the GPU' if vision_gpu else 'on the CPU' if mmproj_path else 'off'}")
+        print(notes[-1], file=sys.stderr)
+        cmd = _maya_python_cmd(maya, maya["server"], "--engine", "maya", "--config", str(cfg_path),
+                               "--host", "127.0.0.1", "--port", str(port))
+        env = _child_env({"PATH": path_env, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+                          "PYTHONUNBUFFERED": "1", "PYTHONPATH": maya.get("pythonpath") or None},
+                         keep=("gpu",))
+
+        def _engine_last_words() -> None:
+            try:
+                lines = [ln.strip() for ln in engine_log.read_text(encoding="utf-8", errors="replace")
+                         .splitlines() if ln.strip()]
+            except OSError:
+                lines = []
+            if lines:
+                self._append_log(f"[maya engine] {lines[-1]}")
+
+        with self._lock:
+            self._maya_launch = {"ctx": ctx, "drafter": "", "vision_gpu": vision_gpu, "family": "nemochonk"}
+
+        def _ready(base_url: str, live_ctx: int) -> None:
+            with self._lock:
+                pid = self._proc.pid if self._proc is not None else 0
+            gb = _trim_maya_engine_memory(pid)
+            if gb >= 0.1:
+                self._append_log(f"[accuretta] maya ready at {live_ctx:,} context; "
+                                 f"gave {gb:.1f} GB of the model file's RAM back to Windows")
+
+        # A big MoE loads for a minute or more (46 GB read from disk the first time).
+        return self._spawn_and_track(
+            cmd, cwd=maya["root"], env=env, model_path=model_path, mmproj_path=mmproj_path,
+            port=port, ctx=ctx, wait=wait, wait_seconds=max(int(wait_seconds or 0), 600),
+            _from_watchdog=_from_watchdog, port_override=port_override, mmproj_override=mmproj_override,
             ctx_override=ctx_override, ngl_override=ngl_override,
             engine="maya", on_ready=_ready, on_fail=_engine_last_words, notes=notes)
 

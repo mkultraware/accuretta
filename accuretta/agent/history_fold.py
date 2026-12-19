@@ -36,6 +36,7 @@ from accuretta.core.settings import get_settings
 from accuretta.runtime.llama_http import _conversation_token_scale
 from accuretta.runtime.llama_process import _last_prompt_tokens_by_chat
 from accuretta.runtime.llama_process import _llama_props_ctx
+from accuretta.runtime.llama_process import _reply_reserve
 
 
 def _payload_msg_cost(m: dict, idx: int, stub_cutoff: int,
@@ -80,7 +81,7 @@ def _summary_trigger_limit(ctx_limit: int) -> int:
     unreachable whenever reserve + tool overhead exceeded 15% of ctx and every
     overflow became a mid-turn fold. Fire just under the trimmer's ceiling
     (tools estimated high, so slightly early, never late), capped at 0.85."""
-    reserve = max(min(int(ctx_limit * 0.25), 16000), 1024)
+    reserve = _reply_reserve(ctx_limit)
     ceiling = ctx_limit - reserve - 8192 - 768
     return min(int(ctx_limit * _SUMMARY_TRIGGER_FRAC),
                max(int(ctx_limit * 0.50), ceiling))

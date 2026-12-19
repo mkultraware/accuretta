@@ -472,5 +472,85 @@
     "file": "lobe-icons/thinkingmachines.svg",
     "source": "drawn for Accuretta after https://thinkingmachines.ai/images/favicon-32x32.png (lobe-icons has no Thinking Machines icon)",
     "sha256": "c9c5b21ac9f2d4b1276f291868e1ebd2adebc0382b25c22ab04909a3e576f452"
+  },
+  {
+    "file": "simple-icons/LICENSE.md",
+    "source": "https://registry.npmjs.org/simple-icons/-/simple-icons-16.41.0.tgz",
+    "sha256": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5"
+  },
+  {
+    "file": "simple-icons/DISCLAIMER.md",
+    "source": "https://registry.npmjs.org/simple-icons/-/simple-icons-16.41.0.tgz",
+    "sha256": "f921095158b73e61e675ff99b327930fa95ad6f4cf667d414ffe8ae585205724"
+  },
+  {
+    "file": "lobe-icons/aws.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c"
+  },
+  {
+    "file": "lobe-icons/azure.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "a48fa106b32093acac4cb858df39c4ee6bf1049d2ecec92ad556190f7c4d9a0e"
+  },
+  {
+    "file": "lobe-icons/exa.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "b1ae01ccce6798d7b9a129807e0fb9b0629cc035f4ead27d6300ab2adde792bb"
+  },
+  {
+    "file": "lobe-icons/firecrawl.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "7264c67a690a63dda3cc0084f2d58ce9bf97f808fcd24d6bd622194f80fc0013"
+  },
+  {
+    "file": "lobe-icons/tavily.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "a701298ee19fd81a87fc07abe9adc944de8caf8083f194d58d9b8ee21811f7d4"
+  },
+  {
+    "file": "lobe-icons/mcp.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "8670df38c9558de3cdd98d8b39ee6cbaf1c929377cffc5952e9b02f9bf9429b3"
+  },
+  {
+    "file": "lobe-icons/githubcopilot.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "bbc7fddc13448236e5edea8c399d2072dc40aa5da5bca07f7a2f412405c500a3"
+  },
+  {
+    "file": "lobe-icons/bing.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "8617fc476d203eabfdf1814ff7f6ea524a35968f7ba03401cab0a08612732f98"
+  },
+  {
+    "file": "lobe-icons/anthropic.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "e833fdfa7e7187a86a05b870925067556a506dcd4239089aed73e1e58c9366a3"
+  },
+  {
+    "file": "lobe-icons/ollama.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "3a268218fb2e6e81fa31df70f70b51331625047794db81db21d35359428fae7a"
+  },
+  {
+    "file": "lobe-icons/langchain.svg",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz",
+    "sha256": "5a257a95838dec4ccba1f967a7935db75d4b3838fa51b3122848ada68cb198da"
+  },
+  {
+    "file": "simple-icons/NOTICE.md",
+    "source": "written for Accuretta (credits for the logos in this folder)",
+    "sha256": "944ee32f20285e70e1280271315cdc350c08a9aaab57e76fdd3876279370252d"
+  },
+  {
+    "file": "simple-icons/SHA256SUMS",
+    "source": "sha256 of every simple-icons/*.svg, all extracted unmodified from https://registry.npmjs.org/simple-icons/-/simple-icons-16.41.0.tgz",
+    "sha256": "50caf48e21ea2f7e035c32e4d926d3a36e92e0f96078a54dd0a53c490ef8b74d"
+  },
+  {
+    "file": "simple-icons/index.json",
+    "source": "brand names -> icon, generated from data/simple-icons.json in https://registry.npmjs.org/simple-icons/-/simple-icons-16.41.0.tgz",
+    "sha256": "6aaa653ed382aad9aa7adceae6c136c29af1fa8ccdbbc0c63c978540d2b79ac3"
   }
 ]

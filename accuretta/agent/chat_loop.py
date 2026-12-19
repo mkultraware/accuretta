@@ -178,6 +178,8 @@ from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_process import _CTX_EST_CACHE
 from accuretta.runtime.llama_process import _last_prompt_tokens_by_chat
 from accuretta.runtime.llama_process import _llama
+from accuretta.runtime.llama_process import _reply_reserve
+from accuretta.runtime.maya import nemochonk_max_tokens
 from accuretta.runtime.llama_process import _llama_props_ctx
 from accuretta.runtime.llama_process import _rt_trailing_system_ok
 from accuretta.runtime.llama_process import _tools_spec_overhead_tokens
@@ -547,7 +549,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 requested_reasoning_effort, reasoning_capability, settings, ctx_limit)
             # Reserve headroom for the response + thinking, capped at 16K: 25% of a 262K
             # window would waste ~65K on headroom no answer needs.
-            reserve = max(min(int(ctx_limit * 0.25), 16000), 1024)
+            reserve = _reply_reserve(ctx_limit)
             # Tool spec overhead: llama-server's Jinja template inlines the full tools
             # array into the system message (6-10K tokens), invisible to us until the
             # server rejects with "exceeds context size". /tokenize gives an exact count
@@ -912,9 +914,18 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                     _tb_plus = int(_reasoning_cfg.get("response_headroom") or 0)
                 except (ValueError, TypeError):
                     _tb_plus = 0
+                _answer_room = _mo
                 if use_tools and _tb_plus > 0:
                     _mo = _mo + _tb_plus
                 payload["max_tokens"] = max(256, min(_mo, max(reserve - 1024, 256)))
+                if _llama.maya_launch().get("family") == "nemochonk":
+                    # maya's server splits max_tokens itself for Mistral 5 Nano: the answer
+                    # gets a quarter (512..8192), the thinking the rest. 8,192 + 7,000 sent
+                    # left a big file 3,750 tokens: cut, then written again two or three
+                    # times (a 43-minute task, 2026-12-18). Send enough for the answer's own
+                    # room to be that quarter.
+                    payload["max_tokens"] = nemochonk_max_tokens(
+                        _answer_room, payload["max_tokens"], max(reserve - 1024, 256))
             # Agentic turns need a tighter, deterministic sampling profile. Global sliders
             # tuned for design work (high temp, presence penalty) make a capable model
             # second-guess correct tool work and loop, because the penalties push it away

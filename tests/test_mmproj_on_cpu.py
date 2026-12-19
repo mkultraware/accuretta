@@ -8,6 +8,7 @@ The tuner must only reserve projector VRAM when it actually lands on the GPU.
 import contextlib
 import io
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -52,9 +53,12 @@ class CapsProbeTests(unittest.TestCase):
 class TunerReserveTests(unittest.TestCase):
     def setUp(self):
         tmp = Path(tempfile.mkdtemp())
+        # Removed after each test: on Windows (NTFS) a truncated file is not
+        # sparse, so every run left 0.9 GB per test in %TEMP% (86 GB by 2026-12-18).
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         self.mmproj = tmp / "mmproj-F16.gguf"
         with open(self.mmproj, "wb") as fh:
-            fh.truncate(900 * 1024 * 1024)       # sparse ~0.9 GB, like the real F16 file
+            fh.truncate(900 * 1024 * 1024)       # ~0.9 GB, like the real F16 file
 
     def _tune(self, cpu: bool, **kw):
         prof = {"size_gb": 15.4, "is_moe": False, "block_count": 64, "quant": "Q4_K_M",
@@ -101,6 +105,7 @@ class VisionGpuMbTests(unittest.TestCase):
 
     def setUp(self):
         tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)   # (not sparse on NTFS: see above)
         self.mmproj = tmp / "mmproj-F16.gguf"
         with open(self.mmproj, "wb") as fh:
             fh.truncate(858 * 1024 * 1024)

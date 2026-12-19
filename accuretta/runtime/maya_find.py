@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Finding a built maya-ik2 engine, and whether a model is one only Maya runs right.
+"""Finding a built maya engine (maya-ik2, maya-nemochonk), and which models it runs.
 
 Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 """
@@ -28,6 +28,40 @@ _MAYA_DIR_NAMES = ("maya-inkling-mini", "project-maya", "maya")
 
 
 _MAYA_ARCHES = ("inkling2",)
+
+
+# Project Maya builds one engine per model family, in one checkout. Accuretta
+# runs two: maya-ik2 (Unsloth's looped Inkling 2, above) and maya-nemochonk,
+# Mistral 5 Nano's (architecture "nemochonk": 95B, 7B active). That engine keeps
+# the most-used experts in VRAM, the next ones in RAM and the rest on the SSD,
+# so the 46 GB Maya-M file runs on a 24 GB card with 32 GB of RAM: ~45 tok/s
+# writing, ~750-1,050 reading, 512K-1M context (RTX 4090, 2026-12-18). Any
+# nemochonk GGUF goes to it when it is built; llama.cpp otherwise.
+_MAYA_FAMILY_EXE = {"ik2": "maya-ik2", "nemochonk": "maya-nemochonk"}
+
+
+_NEMOCHONK_ARCHES = ("nemochonk",)
+
+
+def _drive_roots() -> list[Path]:
+    """The root of every fixed drive (C:\\, D:\\, ...) on Windows: a checkout is
+    often cloned straight onto a big data drive. [] elsewhere or when it can't
+    be told; removable and network drives are left out (no slow lookups)."""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        mask = k32.GetLogicalDrives()
+        out = []
+        for i in range(26):
+            if mask & (1 << i):
+                root = f"{chr(65 + i)}:\\"
+                if k32.GetDriveTypeW(ctypes.c_wchar_p(root)) == 3:   # DRIVE_FIXED
+                    out.append(Path(root))
+        return out
+    except Exception:
+        return []
 
 
 _MAYA_META_CACHE: dict = {}
@@ -125,17 +159,23 @@ def _maya_python_cmd(engine: dict, script: str, *args: str) -> list[str]:
     return [engine["python"], script, *args]
 
 
-def find_maya_engine() -> dict:
-    """A built maya-ik2: {root, server, engine, python, vision, tokenizer_tool,
-    chat_template, kind, ...}, or {} when there is none. A checkout someone built
-    (with its own .venv) comes first; then the package "Install Maya" set up."""
+def find_maya_engine(family: str = "ik2") -> dict:
+    """A built maya engine of one family ("ik2" or "nemochonk", see
+    _MAYA_FAMILY_EXE): {root, server, engine, python, vision, tokenizer_tool,
+    chat_template, kind, family, ...}, or {} when there is none. A checkout
+    someone built (with its own .venv) comes first: in ACCURETTA_MAYA_DIR, the
+    home folder, data/engines, then the root of each fixed drive; then (ik2
+    only) the package "Install Maya" set up."""
+    base_name = _MAYA_FAMILY_EXE.get(family)
+    if not base_name:
+        return {}
     roots: list[Path] = []
     env_dir = (os.environ.get("ACCURETTA_MAYA_DIR") or "").strip()
     if env_dir:
         roots.append(Path(env_dir))
-    for base in (Path.home(), DATA / "engines"):
+    for base in [Path.home(), DATA / "engines"] + _drive_roots():
         roots += [base / name for name in _MAYA_DIR_NAMES]
-    exe = "maya-ik2.exe" if os.name == "nt" else "maya-ik2"
+    exe = base_name + (".exe" if os.name == "nt" else "")
     py = (".venv", "Scripts", "python.exe") if os.name == "nt" else (".venv", "bin", "python")
     vision_exe = "maya-vision.exe" if os.name == "nt" else "maya-vision"
     for root in roots:
@@ -143,14 +183,22 @@ def find_maya_engine() -> dict:
             server, engine, python = root / "serve" / "server.py", root / "build" / exe, root.joinpath(*py)
             if not (server.is_file() and engine.is_file() and python.is_file()):
                 continue
+            if family == "nemochonk":
+                # Its tokenizer and chat template come out of the model file
+                # itself; pictures go through the engine (--mmproj), not maya-vision.
+                return {"root": str(root), "server": str(server), "engine": str(engine), "python": str(python),
+                        "vision": "", "tokenizer_tool": str(root / "tools" / "nemochonk_extract_tokenizer.py"),
+                        "chat_template": "", "kind": "checkout", "family": "nemochonk"}
             vision = root / "build-vision" / "bin" / vision_exe
             return {"root": str(root), "server": str(server), "engine": str(engine), "python": str(python),
                     "vision": str(vision) if vision.is_file() else "",
                     "tokenizer_tool": str(root / "tools" / "strata_tokenizer.py"),
                     "chat_template": str(root / "tools" / "ik2" / "chat_template.jinja"),
-                    "kind": "checkout"}
+                    "kind": "checkout", "family": "ik2"}
         except OSError:
             continue
+    if family != "ik2":
+        return {}
     root = active_maya_package()
     if root is not None:
         manifest = maya_package_manifest(root)
@@ -164,7 +212,7 @@ def find_maya_engine() -> dict:
                         "tokenizer_tool": str(root / "tools" / "strata_tokenizer.py"),
                         "chat_template": str(root / "tools" / "ik2" / "chat_template.jinja"),
                         "pythonpath": os.pathsep.join(_package_python_path(root, manifest)),
-                        "kind": "package", "version": str(manifest.get("version") or "")}
+                        "kind": "package", "version": str(manifest.get("version") or ""), "family": "ik2"}
         except OSError:
             pass
     return {}
@@ -202,11 +250,21 @@ def _maya_only_model(model_path: str) -> bool:
     return not isinstance(loops, bool) and isinstance(loops, (int, float)) and loops > 1
 
 
+def _maya_nemochonk_model(model_path: str) -> bool:
+    """Mistral 5 Nano (architecture nemochonk), any quant."""
+    if not model_path:
+        return False
+    return str(_maya_gguf_meta(model_path).get("architecture") or "") in _NEMOCHONK_ARCHES
+
+
 def _maya_engine_for(model_path: str) -> dict:
-    """The maya engine when it is installed and this model is one only it
-    runs right (see _maya_only_model); {} otherwise."""
+    """The maya engine that runs this model, when it is built: maya-ik2 for a
+    model only it runs right (see _maya_only_model), maya-nemochonk for
+    Mistral 5 Nano. {} otherwise (llama.cpp runs it)."""
     if not model_path:
         return {}
+    if _maya_nemochonk_model(model_path):
+        return find_maya_engine("nemochonk")
     eng = find_maya_engine()
     if not eng or not _maya_only_model(model_path):
         return {}

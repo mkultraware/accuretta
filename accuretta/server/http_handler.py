@@ -217,6 +217,7 @@ from accuretta.runtime.model_sampling import draft_match_payload
 from accuretta.runtime.model_sampling import llama_too_old_message
 from accuretta.runtime.notch_process import notch_sync
 from accuretta.runtime.reasoning_capability import _reasoning_capability
+from accuretta.agent.shutdown_summary import summarize_session
 from accuretta.runtime.sandbox_rootfs import _sbx_set
 from accuretta.runtime.sandbox_setup import sandbox_selftest
 from accuretta.runtime.sandbox_setup import start_sandbox_setup
@@ -980,6 +981,7 @@ class Handler(BaseHTTPRequestHandler):
             missing = "" if _llama.loaded_model() or safe_exists(loaded) else loaded
             if missing:
                 loaded = ""
+            _nemochonk_engine = None    # looked up once, for the first Mistral 5 Nano in the list
             for f in files:
                 f["loaded"] = (f["path"] == loaded)
                 f.update(model_display_info_for(f))
@@ -987,11 +989,18 @@ class Handler(BaseHTTPRequestHandler):
                 # architecture (the menu warns instead of trying a load). A model
                 # maya runs doesn't need llama.cpp at all; one made for maya
                 # can't run without it (needs_maya: the menu says so).
+                if str(f.get("architecture") or "") == "nemochonk":
+                    if _nemochonk_engine is None:
+                        _nemochonk_engine = find_maya_engine("nemochonk")
                 if _maya_only_model(f["path"]):
                     f["engine"] = "maya"
                     f["llama_supported"] = bool(find_maya_engine())
                     if not f["llama_supported"]:
                         f["needs_maya"] = True
+                elif str(f.get("architecture") or "") == "nemochonk" and _nemochonk_engine:
+                    # Mistral 5 Nano with maya-nemochonk built: maya runs it.
+                    f["engine"] = "maya"
+                    f["llama_supported"] = True
                 else:
                     # The build can know the architecture and still not the
                     # tokenizer (b12669 and Qwen4's "qwen4"): both are checked.
@@ -1029,15 +1038,19 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             model_path = (qs.get("model_path") or [""])[0].strip()
             chosen = (qs.get("draft_path") or [""])[0].strip()
-            if model_path and safe_exists(model_path) and _maya_engine_for(model_path):
+            _maya_eng = _maya_engine_for(model_path) if model_path and safe_exists(model_path) else {}
+            if _maya_eng:
                 # maya's helper is Thinking Machines' drafter beside the model
-                # (mtp.safetensors), not a draft GGUF.
-                drafter = _maya_drafter_for(model_path)
+                # (mtp.safetensors), not a draft GGUF. Mistral 5 Nano carries its
+                # own (MTP, inside the model file): nothing to pair.
+                nemochonk = _maya_eng.get("family") == "nemochonk"
+                drafter = "" if nemochonk else _maya_drafter_for(model_path)
                 match = {"path": drafter, "matched": bool(drafter), "score": 100 if drafter else 0,
                          "reasons": ["Thinking Machines' drafter for the maya engine"] if drafter else []}
                 return self._send_json(200, {
                     "model_path": model_path, "engine": "maya",
-                    "model": {"name": Path(model_path).stem, "architecture": "inkling2", "vocab": 0,
+                    "model": {"name": Path(model_path).stem,
+                              "architecture": "nemochonk" if nemochonk else "inkling2", "vocab": 0,
                               "identities": []},
                     "drafts": ([{"path": drafter, "name": os.path.basename(drafter),
                                  "size": os.path.getsize(drafter), "architecture": "", "base": "",
@@ -2314,65 +2327,25 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/shutdown":
             save = bool(body.get("save"))
             if save:
-                messages = body.get("messages") or []
-                text_history = []
-                for m in messages:
-                    role = m.get("role", "")
-                    if role in ("user", "assistant"):
-                        text_history.append(f"{role.upper()}: {m.get('content')}")
-                history_str = "\n\n".join(text_history)[-20000:]
-                
-                prompt = (
-                    "System: You are a summarizer. Summarize this session in 1-3 sentences. "
-                    "Focus on what was worked on, any decisions made, and unresolved threads. Be concise.\n\n"
-                    "Conversation:\n" + history_str + "\n\n"
-                    "Provide your response exactly in this format:\n"
-                    "SUMMARY: <your 1-3 sentence summary>\n"
-                    "TAGS: <tag1>, <tag2>, <tag3>\n"
-                )
-                
-                settings = get_settings()
-                payload = {
-                    "model": settings.get("model", ""),
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.3,
-                    "max_tokens": 1500,
-                    "stream": False,
-                }
-                try:
-                    res = llama_post("/v1/chat/completions", payload, timeout=120)
-                    content = res.get("choices", [{}])[0].get("message", {}).get("content", "")
-                    summary = ""
-                    tags = []
-                    lines = content.strip().split("\n")
-                    for line in lines:
-                        if line.startswith("SUMMARY:"):
-                            summary = line.replace("SUMMARY:", "").strip()
-                        elif line.startswith("TAGS:"):
-                            tags_str = line.replace("TAGS:", "").strip()
-                            tags = [t.strip() for t in tags_str.split(",") if t.strip()]
-                    
-                    if not summary:
-                        summary = content.strip()
-                    if not summary:
-                        raise ValueError("The model returned an empty session summary")
-
-                    if summary:
+                # Thinking off and a 45 s wait; if the model can't answer in time the
+                # summary comes from the chat itself, so Save & Close always closes
+                # (see shutdown_summary).
+                summary, tags, _ = summarize_session(body.get("messages") or [], get_settings(), llama_post)
+                if summary:
+                    try:
                         with _memory_store.lock:
                             memories = _load_memories()
-                            new_mem = {
+                            memories.append({
                                 "id": uuid.uuid4().hex[:12],
                                 "text": summary,
                                 "kind": "fact",
                                 "tags": tags,
                                 "created": int(time.time()),
                                 "use_count": 0
-                            }
-                            memories.append(new_mem)
+                            })
                             _save_memories(memories)
-                except Exception as e:
-                    print("Shutdown summary error:", e)
-                    return self._send_json(500, {"ok": False, "error": "Could not save the session summary. Retry or choose Close Without Saving."})
+                    except Exception as e:
+                        print("Shutdown summary: could not write it to memory:", e)
             
             def hard_exit():
                 time.sleep(1)

@@ -12,6 +12,12 @@ window.Acc.sections["mcp-servers"] = ({
   // and stops them live. Saved env values never come back here, so a saved field
   // shows "saved" and an empty input means "keep it".
 
+  // The server's own logo, picked by the bridge ("<set>/<file>" under assets/vendor)
+  // and drawn in the text colour like the model menu's. The name is checked before
+  // it reaches a style attribute.
+  const mcpLogoHtml = (logo) => /^(?:simple-icons|lobe-icons)\/[\w-]+$/.test(logo || "")
+    ? `<span class="mcp-logo" style="--mcp-logo:url('/assets/vendor/${logo}.svg')" aria-hidden="true"></span>` : "";
+
   function wbMcpOpen(select) {
     mcpUi.selected = select || mcpUi.selected || "";
     mcpUi.dirty = false;
@@ -71,6 +77,7 @@ window.Acc.sections["mcp-servers"] = ({
       const st = wbMcpState(s);
       return `<button type="button" class="mcp-row${s.name === mcpUi.selected ? " active" : ""}" data-name="${esc(s.name)}">`
         + `<span class="mcp-dot" data-state="${esc(s.state)}" aria-hidden="true"></span>`
+        + mcpLogoHtml(s.logo)
         + `<span class="mcp-row-name">${esc(s.name)}</span>`
         + (s.unsandboxed ? `<i class="ph ph-warning mcp-row-warn" title="Runs its browser without the sandbox" aria-label="Not sandboxed"></i>` : "")
         + `<span class="mcp-row-meta">${esc(st.label)}</span></button>`;

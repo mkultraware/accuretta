@@ -1114,6 +1114,12 @@ body.wb-composer #toolbar-overflow-menu :is(#btn-attach-image, #btn-attach-file)
 .mcp-row.active { background: var(--bg-raised); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border); }
 .mcp-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mcp-row-meta { flex: 0 0 auto; color: var(--fg-faint); font: 500 11px/1 var(--font-mono); }
+/* A server's own logo (or the MCP mark), drawn in the text colour like the model menu's. */
+.mcp-logo {
+  flex: 0 0 auto; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: var(--mcp-logo) center / contain no-repeat; mask: var(--mcp-logo) center / contain no-repeat;
+}
+.mcp-pop-ico .mcp-logo { width: 15px; height: 15px; }
 .mcp-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--fg-faint); }
 .mcp-dot[data-state="running"] { background: var(--success); }
 .mcp-dot[data-state="starting"] { background: var(--warning); animation: mcp-blink 1s ease-in-out infinite; }

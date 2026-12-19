@@ -87,6 +87,7 @@ class _Base(unittest.TestCase):
         Path(self.drafter).write_bytes(b"x")
         for patcher in (patch.object(bridge.Path, "home", lambda: self.home),
                         bridge_patch("DATA", self.data),
+                        bridge_patch("_drive_roots", lambda: []),     # not this PC's real drives
                         patch.dict(os.environ, {"ACCURETTA_MAYA_DIR": str(self.engine_root)})):
             patcher.start()
             self.addCleanup(patcher.stop)

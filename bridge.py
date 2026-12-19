@@ -3412,6 +3412,7 @@ from accuretta.runtime.model_files import (  # noqa: F401  re-export: moved 2026
     _is_draft_name,
     _spec_fingerprint,
     _identity_match,
+    spec_draft_block_len,
     spec_draft_match,
     _draft_candidates,
     find_spec_draft_for,

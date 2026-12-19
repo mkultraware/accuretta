@@ -300,7 +300,9 @@ def _main_owned(httpd):
     # fetched in the background, swapped in at the next llama-server start.
     try:
         from accuretta.runtime import llama_fix
-        from accuretta.runtime.llama_bin import find_llama_bin
+        # (find_llama_bin is the module's own import: importing it again in this
+        # function made the name local to all of it, and a first start with no
+        # model crashed above with UnboundLocalError - v2.0.3 and v2.0.4.)
         llama_fix.stage_in_background(find_llama_bin() or "")
     except Exception:
         pass

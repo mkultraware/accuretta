@@ -161,6 +161,22 @@ window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLo
       .replace(/\b(?:sk|rk|pk)_(?:live|test)_\w+|\bsk-[\w-]{12,}|\bgh[pousr]_\w{12,}|\bgithub_pat_\w+|\bxox[abpr]-[\w-]+|\bglpat-[\w-]+/g, "••••");
   }
 
+  // The service's own logo before its name (the bridge picks it: "<set>/<file>"
+  // under assets/vendor, the MCP mark when the service has none). The theme's
+  // emblem beside the card stays as it is. Checked before it reaches a style.
+  function setLogo(card) {
+    const logo = card.dataset.logo || "";
+    let el = card.querySelector(".mcpx-head .mcp-logo");
+    if (!/^(?:simple-icons|lobe-icons)\/[\w-]+$/.test(logo)) { el?.remove(); return; }
+    if (!el) {
+      el = document.createElement("span");
+      el.className = "mcp-logo";
+      el.setAttribute("aria-hidden", "true");
+      card.querySelector(".mcpx-name").before(el);
+    }
+    el.style.setProperty("--mcp-logo", `url('/assets/vendor/${logo}.svg')`);
+  }
+
   function setPhase(card, phase, data = {}) {
     if (!card) return;
     const prev = card.dataset.phase || "";
@@ -173,6 +189,8 @@ window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLo
     }
     if (data.server) card.dataset.named = "1";
     card.querySelector(".mcpx-name").textContent = card.dataset.server || "New server";
+    if (data.logo !== undefined) card.dataset.logo = data.logo || "";
+    setLogo(card);
     const open = card.querySelector(".mcpx-open");
     open.hidden = !card.dataset.named || phase === "reading" || phase === "cancelled";
     open.setAttribute("aria-label", `Open ${card.dataset.server || "this server"} in Settings`);
@@ -340,6 +358,7 @@ window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLo
 
   function applyServer(card, s) {
     if (!s) { setPhase(card, "removed", {}); return true; }
+    if (s.logo) card.dataset.logo = s.logo;
     if (s.state === "running") {
       setPhase(card, "ready", { tools: (s.tools || []).map(t => t.name), tool_count: (s.tools || []).length,
         optional_missing: (s.env || []).filter(e => !e.set).map(e => e.key) });
@@ -419,7 +438,7 @@ window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLo
       card.dataset.named = "1";
       setPhase(card, cardPhaseFor(r) === "waiting" ? "launching" : cardPhaseFor(r),
         { server: r.server, tools: r.tools, tool_count: r.tool_count, missing: r.missing,
-          optional_missing: r.optional, error: r.error });
+          optional_missing: r.optional, error: r.error, logo: r.logo || "" });
       holder.appendChild(card);
     }
     return holder.children.length ? holder.outerHTML : "";
@@ -451,6 +470,7 @@ window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLo
       missing: c._missing || [],
       optional: c._optional || [],
       error: c.querySelector(".mcpx-error:not([hidden])")?.textContent || "",
+      logo: c.dataset.logo || "",
     }));
   }
 

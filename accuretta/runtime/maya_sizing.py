@@ -102,13 +102,20 @@ def _maya_tokenizer_dir(engine: dict, model_path: str, log=None) -> str:
                        .encode("utf-8")).hexdigest()[:12]
     out_dir = DATA / "maya" / "tokenizers" / f"{Path(model_path).stem}-{tag}"
     tok = out_dir / "tokenizer"
-    if (tok / "tokenizer.json").is_file():
+    nemochonk = engine.get("family") == "nemochonk"
+    # maya-nemochonk reads the Tekken tokenizer and Mistral's chat template the
+    # checkout's own tool takes out of the GGUF (<gguf> <out dir>, no options).
+    done = ("tokenizer.json", "chat_template.jinja") if nemochonk else ("tokenizer.json",)
+    if all((tok / name).is_file() for name in done):
         return str(tok)
     out_dir.mkdir(parents=True, exist_ok=True)
-    tok_args = ["--gguf", model_path, "--out", str(out_dir)]
-    if Path(engine.get("chat_template") or "").is_file():
-        tok_args += ["--chat-template", engine["chat_template"]]
-    tok_args += ["--check"]
+    if nemochonk:
+        tok_args = [model_path, str(tok)]
+    else:
+        tok_args = ["--gguf", model_path, "--out", str(out_dir)]
+        if Path(engine.get("chat_template") or "").is_file():
+            tok_args += ["--chat-template", engine["chat_template"]]
+        tok_args += ["--check"]
     cmd = _maya_python_cmd(engine, engine["tokenizer_tool"], *tok_args)
     r = subprocess.run(cmd, cwd=engine["root"], capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=600,
@@ -118,7 +125,7 @@ def _maya_tokenizer_dir(engine: dict, model_path: str, log=None) -> str:
     if log:
         for line in ((r.stdout or "") + (r.stderr or "")).splitlines()[-8:]:
             log(f"[maya] {line}")
-    if r.returncode != 0 or not (tok / "tokenizer.json").is_file():
+    if r.returncode != 0 or not all((tok / name).is_file() for name in done):
         raise RuntimeError(f"maya couldn't read the model's tokenizer (exit code {r.returncode})")
     return str(tok)
 
@@ -128,8 +135,12 @@ def _trim_maya_engine_memory(server_pid: int) -> float:
     expert is in VRAM. The engine reads the GGUF through a file mapping, and
     those pages stayed in its working set: 17.2 GB on a 32 GB test PC, 2.4 GB
     of 31 left free. Trimming moved them to the standby list (19.2 GB free) and
-    left speed unchanged (133 tok/s writing, 3,800 reading). Only maya-ik2: the
-    image encoder uses its memory. Returns GB released; 0 off Windows."""
+    left speed unchanged (133 tok/s writing, 3,800 reading). Only maya-ik2:
+    not the image encoder, which uses its memory, and not maya-nemochonk,
+    whose own memory holds the experts kept in RAM: emptied with the rest, other
+    programs took those pages and a prompt read them back from the page file a
+    few KB at a time (Mistral 5 Nano stuck for minutes on a 6K-token prompt,
+    2026-12-18). Returns GB released; 0 off Windows."""
     if os.name != "nt" or not server_pid:
         return 0.0
     released = 0.0

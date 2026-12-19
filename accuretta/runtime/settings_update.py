@@ -128,7 +128,9 @@ def _update_settings_locked(updates: dict) -> dict:
             and any(k in allowed for k in ("spec_strategy", "spec_draft_model"))):
         draft_model = str(cur.get("spec_draft_model") or "").strip()
         _model = str(cur.get("model_path") or "").strip()
-        _maya_model = bool(_model) and bool(_maya_engine_for(_model))
+        # (maya-ik2's drafter: Mistral 5 Nano on maya-nemochonk has its own MTP.)
+        _maya_eng = _maya_engine_for(_model) if _model else {}
+        _maya_model = bool(_maya_eng) and (_maya_eng.get("family") or "ik2") == "ik2"
         _maya_draft = _maya_drafter_for(_model) if _maya_model else ""
         if _maya_model and (not draft_model
                             or os.path.normcase(draft_model) == os.path.normcase(_maya_draft)):
