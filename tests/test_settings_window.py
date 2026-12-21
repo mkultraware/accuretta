@@ -3,6 +3,7 @@ never outside the data folder), the profile name, and the source contracts
 that put the old pages and windows inside settings."""
 import os
 import tempfile
+import re
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -112,7 +113,8 @@ class SettingsWindowContractTests(unittest.TestCase):
                      "performance", "generation", "developer", "approvals", "security", "red-team",
                      "skills", "github", "remote"):
             with self.subTest(page=page):
-                self.assertIn(f'{{ id: "{page}", label:', APP)
+                # desk-only pages (hidden on phones) carry `desk: true` first
+                self.assertRegex(APP, r'\{ id: "' + re.escape(page) + r'", (desk: true, )?label:')
         # MCP's "Manage" row gives way to the servers on the same page
         self.assertIn('const SETTINGS_ABSORBED = ["mcp-servers"];', APP)
         # unsaved MCP edits still ask before the window closes

@@ -208,26 +208,40 @@
     return pose;
   }
 
+  let _checkStrokePts = null;
+  let _checkStrokeLen = 0;
   function checkStroke() {
+    if (_checkStrokePts) return _checkStrokePts;
     const pts = [];
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const p = checkPoint(i / (PARTICLE_COUNT - 1));
       pts.push({ x: 20 + p.x * 15, y: 20 + p.y * 15 });
     }
+    let length = 0;
+    for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    _checkStrokePts = pts;
+    _checkStrokeLen = length;
     return pts;
   }
 
+  // Pre-allocated scratch pool so paint() does not allocate 60+ objects per frame.
+  const _projScratch = Array.from({ length: PARTICLE_COUNT }, () => ({ x: 0, y: 0, z: 0, alpha: 0, size: 0, links: 0 }));
+
   function paint(canvas, info, time) {
-    const context = canvas.getContext("2d");
+    const context = info.ctx || (info.ctx = canvas.getContext("2d"));
     if (!context) return;
     const size = 40;
-    const css = canvas.clientWidth || size;
+    // Cache clientWidth and computed color outside the 30 FPS draw loop; theme
+    // observer / resize clears info.color and info.cssSize.
+    if (!info.cssSize) info.cssSize = canvas.clientWidth || size;
+    const css = info.cssSize;
     const ratio = Math.min(devicePixelRatio || 1, 2) * (css / size);
     const px = Math.max(1, Math.round(size * ratio));
     if (canvas.width !== px) canvas.width = canvas.height = px;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, size, size);
-    context.fillStyle = getComputedStyle(canvas).color;
+    if (!info.color) info.color = getComputedStyle(canvas).color;
+    context.fillStyle = info.color;
     if (info.phase === "done" && !info.from) {
       context.strokeStyle = context.fillStyle;
       context.globalAlpha = 1;
@@ -249,28 +263,48 @@
       const k = clamp((time - info.transitionStarted) / (info.morphMs || MORPH_DURATION), 0, 1);
       drawAmount = ease(clamp((k - 0.22) / 0.78, 0, 1));
     }
-    const points = visiblePose(info, time).map(point => ({ ...point, x: 20 + point.x * 15, y: 20 + point.y * 15 }))
-      .sort((a, b) => a.z - b.z);
+    const rawPose = visiblePose(info, time);
+    const nPts = Math.min(rawPose.length, _projScratch.length);
+    for (let i = 0; i < nPts; i++) {
+      const src = rawPose[i], dst = _projScratch[i];
+      dst.x = 20 + src.x * 15;
+      dst.y = 20 + src.y * 15;
+      dst.z = src.z;
+      dst.alpha = src.alpha;
+      dst.size = src.size;
+      dst.links = src.links;
+    }
+    const points = nPts === _projScratch.length ? _projScratch : _projScratch.slice(0, nPts);
+    points.sort((a, b) => a.z - b.z);
 
     context.strokeStyle = context.fillStyle;
     context.lineWidth = 0.45;
+    // Batch all link segments into one path pass instead of per-edge stroke calls.
+    let linkAlphaSum = 0, linkCount = 0;
+    context.beginPath();
     for (let i = 0; i < points.length; i += 4) {
       const source = points[i];
       if (source.links < 0.02 || source.z < -0.15) continue;
       for (let j = i + 4; j < points.length; j += 4) {
         const target = points[j];
-        if (target.z < -0.15 || Math.hypot(source.x - target.x, source.y - target.y) > 8.5) continue;
-        context.globalAlpha = 0.2 * Math.min(source.links, target.links);
-        context.beginPath();
+        if (target.z < -0.15) continue;
+        const dx = source.x - target.x, dy = source.y - target.y;
+        if (dx * dx + dy * dy > 72.25) continue; // 8.5^2
+        linkAlphaSum += 0.2 * Math.min(source.links, target.links);
+        linkCount++;
         context.moveTo(source.x, source.y);
         context.lineTo(target.x, target.y);
-        context.stroke();
       }
     }
-    for (const point of points) {
-      const depth = (point.z + 1) / 2;
-      let alpha = (0.16 + depth * 0.52) * point.alpha;
-      if (morphing) alpha *= 1 - 0.82 * drawAmount;   // dots hand off to the stroke
+    if (linkCount > 0) {
+      context.globalAlpha = linkAlphaSum / linkCount;
+      context.stroke();
+    }
+    const fadeFactor = morphing ? (1 - 0.82 * drawAmount) : 1;
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i];
+      const depth = (point.z + 1) * 0.5;
+      const alpha = (0.16 + depth * 0.52) * point.alpha * fadeFactor;
       context.globalAlpha = clamp(alpha, 0, 1);
       context.beginPath();
       context.arc(point.x, point.y, (0.42 + depth * 0.34) * point.size, 0, Math.PI * 2);
@@ -278,8 +312,7 @@
     }
     if (morphing && drawAmount > 0) {
       const stroke = checkStroke();
-      let length = 0;
-      for (let i = 1; i < stroke.length; i++) length += Math.hypot(stroke[i].x - stroke[i - 1].x, stroke[i].y - stroke[i - 1].y);
+      const length = _checkStrokeLen;
       context.strokeStyle = context.fillStyle;
       context.lineWidth = 1.7;
       context.lineCap = "round";
@@ -298,10 +331,15 @@
   function tick(time) {
     frame = 0;
     if (document.hidden || motion.matches) return;
+    // Skip work cleanly between 30 FPS cadence slices without touching layout.
+    if (lastPaint && time - lastPaint < 32) {
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     let active = false;
     for (const [canvas, info] of orbs) {
       if (!canvas.isConnected) { observer.unobserve(canvas); orbs.delete(canvas); continue; }
-      if (!info.visible || !canvas.getClientRects().length) continue;
+      if (!info.visible) continue;
       // Settled states don't repaint frame-by-frame; the theme observer
       // repaints them on palette changes.
       if ((info.phase === "idle" || info.phase === "done") && !info.from) continue;
@@ -314,9 +352,9 @@
         info.variant = (info.variant || 0) + 1;
         info.variantSince = time;
       }
-      if (time - lastPaint > 32) paint(canvas, info, time);
+      paint(canvas, info, time);
     }
-    if (time - lastPaint > 32) lastPaint = time;
+    lastPaint = time;
     if (active) frame = requestAnimationFrame(tick);
   }
 
@@ -362,6 +400,7 @@
       info.morphMs = MORPH_DURATION;
     }
     info.phase = phase;
+    info.color = "";
     info.variant = 0;
     info.variantSince = time;
     canvas.dataset.state = phase;
@@ -379,9 +418,16 @@
   changes.observe(document.getElementById("chat-inner") || document.body, { childList: true, subtree: true });
   new MutationObserver(() => {
     const time = performance.now();
-    for (const [canvas, info] of orbs) paint(canvas, info, time);
+    for (const [canvas, info] of orbs) {
+      info.color = "";
+      info.cssSize = 0;
+      paint(canvas, info, time);
+    }
     wake();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
+  window.addEventListener("resize", () => {
+    for (const info of orbs.values()) info.cssSize = 0;
+  }, { passive: true });
   document.addEventListener("visibilitychange", wake);
   motion.addEventListener("change", () => {
     const time = performance.now();

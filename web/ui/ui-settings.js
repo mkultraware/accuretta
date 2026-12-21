@@ -509,36 +509,45 @@ window.Acc.sections["settings"] = ({
       { id: "appearance", label: "Appearance", icon: "ph-palette", sections: ["appearance"] },
       { id: "usage", label: "Usage", icon: "ph-chart-bar", sections: [] },
       { id: "memory", label: "Memory & rules", icon: "ph-notebook", sections: ["machine-context", "preferences-and-memory"] },
-      { id: "tools", label: "Tools", icon: "ph-wrench", sections: ["mcp-servers", "analysis-tools", "desktop-automation", "sandbox"] },
-      { id: "storage", label: "Storage", icon: "ph-database", sections: [] },
+      { id: "tools", desk: true, label: "Tools", icon: "ph-wrench", sections: ["mcp-servers", "analysis-tools", "desktop-automation", "sandbox"] },
+      { id: "storage", desk: true, label: "Storage", icon: "ph-database", sections: [] },
     ] },
     { group: "Models", pages: [
-      { id: "model", label: "Model", icon: "ph-cpu", sections: ["model"] },
-      { id: "performance", label: "Performance", icon: "ph-gauge", sections: ["auto-tune", "model-health"] },
-      { id: "generation", label: "Generation", icon: "ph-sliders-horizontal", sections: ["sampling", "reasoning", "sub-agents"] },
-      { id: "developer", label: "Developer", icon: "ph-terminal-window", sections: ["advanced-llama-server"] },
+      { id: "model", desk: true, label: "Model", icon: "ph-cpu", sections: ["model"] },
+      { id: "performance", desk: true, label: "Performance", icon: "ph-gauge", sections: ["auto-tune", "model-health"] },
+      { id: "generation", desk: true, label: "Generation", icon: "ph-sliders-horizontal", sections: ["sampling", "reasoning", "sub-agents"] },
+      { id: "developer", desk: true, label: "Developer", icon: "ph-terminal-window", sections: ["advanced-llama-server"] },
     ] },
     { group: "Security", pages: [
       { id: "approvals", label: "Approvals", icon: "ph-shield-check", sections: ["approvals"] },
-      { id: "security", label: "Security scans", icon: "ph-shield-star", sections: ["scheduled-security-overview"] },
-      { id: "red-team", label: "Red team", icon: "ph-crosshair", sections: ["red-team-tools", "red-team-stealth"] },
+      { id: "security", desk: true, label: "Security scans", icon: "ph-shield-star", sections: ["scheduled-security-overview"] },
+      { id: "red-team", desk: true, label: "Red team", icon: "ph-crosshair", sections: ["red-team-tools", "red-team-stealth"] },
     ] },
     { group: "Connections", pages: [
       { id: "skills", label: "Skills", icon: "ph-book-open-text", sections: [] },
-      { id: "github", label: "GitHub", icon: "ph-github-logo", sections: ["github-integration"] },
-      { id: "email", label: "Email", icon: "ph-envelope-simple", sections: ["email"] },
-      { id: "remote", label: "Remote", icon: "ph-device-mobile", sections: ["tailscale-remote-access", "discord-remote-bridge"] },
+      { id: "github", desk: true, label: "GitHub", icon: "ph-github-logo", sections: ["github-integration"] },
+      { id: "email", desk: true, label: "Email", icon: "ph-envelope-simple", sections: ["email"] },
+      { id: "remote", desk: true, label: "Remote", icon: "ph-device-mobile", sections: ["tailscale-remote-access", "discord-remote-bridge"] },
     ] },
   ];
   const SETTINGS_PAGE_KEY = "accuretta:settings-page";
   const settingsPageList = () => SETTINGS_PAGES.flatMap(group => group.pages);
+  // Phones show only what's used away from the desk: offline mode and sound,
+  // profile, look, usage, memory, approvals and skills. `desk: true` pages and
+  // these sections are set-up done at the PC (models, tuning, tools, keys and
+  // accounts, pairing, shortcuts); phone.css hides everything marked data-desk
+  // or .desk-only, and a phone never opens on such a page.
+  const SETTINGS_DESK_SECTIONS = ["keyboard-shortcuts", "preview", "machine-context"];
+  const settingsOnPhone = () => window.matchMedia("(max-width: 600px)").matches;
 
   function showSettingsPage(pageId) {
     const body = $("#settings-body");
     const drawer = $("#settings-drawer");
     if (!body || !drawer) return;
     const pages = settingsPageList();
-    const page = pages.find(p => p.id === pageId) || pages[0];
+    let page = pages.find(p => p.id === pageId) || pages[0];
+    const fallback = page.desk && settingsOnPhone();
+    if (fallback) page = pages.find(p => !p.desk);
     body.querySelectorAll(":scope > [data-settings-page]").forEach(el => {
       el.classList.toggle("off-page", el.dataset.settingsPage !== page.id);
     });
@@ -552,7 +561,8 @@ window.Acc.sections["settings"] = ({
     if (title) title.textContent = page.label;
     drawer.dataset.settingsPage = page.id;
     body.scrollTop = 0;
-    try { localStorage.setItem(SETTINGS_PAGE_KEY, page.id); } catch (_) {}
+    // a phone's stand-in page doesn't replace the page the desktop remembers
+    if (!fallback) try { localStorage.setItem(SETTINGS_PAGE_KEY, page.id); } catch (_) {}
     if (drawer.classList.contains("open")) SETTINGS_PAGE_SHOWN[page.id]?.();
   }
 
@@ -576,6 +586,7 @@ window.Acc.sections["settings"] = ({
       }
       const page = pages.find(p => p.sections.includes(section.dataset.settingsSection));
       section.dataset.settingsPage = page.id;
+      if (page.desk || SETTINGS_DESK_SECTIONS.includes(section.dataset.settingsSection)) section.dataset.desk = "1";
       // A page with one section already says its name in the header.
       section.toggleAttribute("data-solo", page.sections.length === 1);
     });
@@ -596,8 +607,8 @@ window.Acc.sections["settings"] = ({
         <button type="button" class="settings-search-clear" title="Clear search" aria-label="Clear search"><i class="ph ph-x"></i></button>
       </label>
       <nav class="settings-pages" aria-label="Settings pages">${SETTINGS_PAGES.map(group =>
-        `<div class="settings-pages-group">${esc(group.group)}</div>`
-        + group.pages.map(page => `<button type="button" data-settings-page="${esc(page.id)}">`
+        `<div class="settings-pages-group"${group.pages.every(page => page.desk) ? ' data-desk="1"' : ""}>${esc(group.group)}</div>`
+        + group.pages.map(page => `<button type="button" data-settings-page="${esc(page.id)}"${page.desk ? ' data-desk="1"' : ""}>`
           + `<i class="ph ${page.icon}" aria-hidden="true"></i><span>${esc(page.label)}</span></button>`).join("")).join("")}</nav>
       <p class="settings-search-note" id="settings-search-note" aria-live="polite"></p>`;
     const input = tools.querySelector("#settings-search-input");
@@ -638,18 +649,22 @@ window.Acc.sections["settings"] = ({
       drawer.classList.toggle("is-searching", searching);
       let hitRows = 0;
       let hitSections = 0;
+      const phone = settingsOnPhone();
       sections().forEach(section => {
         const titleHit = searching && (section.querySelector(".settings-section-title")?.textContent || "").toLowerCase().includes(q);
         const content = section.querySelector(".settings-section-content");
         let sectionHits = 0;
+        // on a phone the desk's settings are never results
+        const away = phone && section.dataset.desk === "1";
         [...(content?.children || [])].forEach(row => {
           // A section-title match shows the whole section, so searching a
           // section's name ("key" -> Keyboard shortcuts) shows its controls.
-          const match = !searching || titleHit || rowHaystack(row).includes(q);
+          const match = !searching || ((titleHit || rowHaystack(row).includes(q))
+            && !away && !(phone && row.classList.contains("desk-only")));
           row.hidden = searching && !match;
           if (searching && match) sectionHits++;
         });
-        const isMatch = sectionHits > 0 || !!titleHit;
+        const isMatch = sectionHits > 0 || (!!titleHit && !away);
         if (searching && isMatch) hitSections++;
         hitRows += sectionHits;
         section.hidden = searching && !isMatch;

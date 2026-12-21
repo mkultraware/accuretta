@@ -116,19 +116,36 @@ class LaunchFlagsTests(unittest.TestCase):
     def test_one_24_gb_card(self):
         got = maya_mod.nemochonk_launch("m.gguf", 524288, "cuda", [{"total_gb": 24.0}], windows=True)
         self.assertEqual(got["args"], ["--backend", "cuda", "--model", "m.gguf", "--max-context", "524288",
-                                       "--kv", "q8", "--drafting", "lookup", "--reserve-gb", "2.0"])
-        self.assertEqual(got["env"], {"MAYA_NC_BATCH_MAX": "4096"})
+                                       "--kv", "q8", "--drafting", "auto", "--reserve-gb", "1.75"])
+        self.assertEqual(got["env"], {
+            "MAYA_NC_BATCH_MAX": "4096",
+            "MAYA_NC_SLOT_KEEP": "1",
+            "MAYA_NC_SLOT_CAP": "4",
+            "MAYA_NC_SLOT_MIB": "1536",
+            "MAYA_NC_SLOT_FILE_MIB": "4096",
+            "MAYA_Q4_SNAPSHOTS": "16",
+            "MAYA_Q4_SNAPSHOT_MIB": "1024",
+            "MAYA_NC_MTP_VRAM": "64",
+            "MAYA_NC_MTP_RAM": "192",
+        })
 
     def test_drafting_off_only_when_the_user_says_so(self):
         got = maya_mod.nemochonk_launch("m", 262144, "cuda", [{"total_gb": 24.0}], drafting_allowed=False)
         self.assertEqual(got["drafting"], "off")
+        self.assertNotIn("MAYA_NC_MTP_VRAM", got["env"])
 
     def test_big_cards_draft(self):
         two = [{"total_gb": 32.0}, {"total_gb": 32.0}]
-        self.assertEqual(maya_mod.nemochonk_launch("m", 262144, "cuda", two, windows=True)["drafting"], "auto")
-        self.assertEqual(maya_mod.nemochonk_launch("m", 262144, "cuda", [{"total_gb": 96.0}])["drafting"], "auto")
+        got_two = maya_mod.nemochonk_launch("m", 262144, "cuda", two, windows=True)
+        self.assertEqual(got_two["drafting"], "auto")
+        self.assertNotIn("MAYA_NC_MTP_VRAM", got_two["env"])
+        got_big = maya_mod.nemochonk_launch("m", 262144, "cuda", [{"total_gb": 96.0}])
+        self.assertEqual(got_big["drafting"], "auto")
+        self.assertNotIn("MAYA_NC_MTP_VRAM", got_big["env"])
         self.assertEqual(maya_mod.nemochonk_launch("m", 262144, "cuda", two, drafting_allowed=False)["drafting"],
                          "off")
+        # CPU backend falls back to lookup (no GPU MTP).
+        self.assertEqual(maya_mod.nemochonk_launch("m", 32768, "cpu", [], windows=True)["drafting"], "lookup")
 
     def test_cache_type_follows_the_context(self):
         args = maya_mod.nemochonk_launch("m", 65536, "cuda", [{"total_gb": 24.0}])["args"]
@@ -228,9 +245,20 @@ class LaunchTests(_Base):
         self.assertEqual(Path(captured["cwd"]), root)
         self.assertTrue(cfg["exe"].endswith(("maya-nemochonk.exe", "maya-nemochonk")))
         self.assertEqual(cfg["args"], ["--backend", "cuda", "--model", self.model, "--max-context", "524288",
-                                       "--kv", "q8", "--drafting", "lookup"]
-                         + (["--reserve-gb", "2.0"] if os.name == "nt" else []))
-        self.assertEqual(cfg["env"], {"MAYA_NC_BATCH_MAX": "4096"})
+                                       "--kv", "q8", "--drafting", "auto"]
+                         + (["--reserve-gb", "1.75"] if os.name == "nt" else []))
+        self.assertEqual(cfg["env"], {
+            "MAYA_NC_BATCH_MAX": "4096",
+            "MAYA_NC_SLOT_KEEP": "1",
+            "MAYA_NC_SLOT_CAP": "4",
+            "MAYA_NC_SLOT_MIB": "1536",
+            "MAYA_NC_SLOT_FILE_MIB": "4096",
+            "MAYA_Q4_SNAPSHOTS": "16",
+            "MAYA_Q4_SNAPSHOT_MIB": "1024",
+            "MAYA_NC_MTP_VRAM": "64",
+            "MAYA_NC_MTP_RAM": "192",
+            "MAYA_NC_SLOT_FILE": str(self.data / "maya" / "nemochonk.ncslots"),
+        })
         self.assertEqual(Path(cfg["chat_template"]), tok / "chat_template.jinja")
         self.assertEqual(cfg["installer"]["family"], "nemochonk")
         self.assertGreaterEqual(captured["wait_seconds"], 600)      # a 46 GB model loads for minutes
@@ -290,6 +318,33 @@ class CleanUnloadTests(unittest.TestCase):
                 bridge_patch("_terminate_process_tree", lambda pp, why: order.append("tree") or True):
             proc.stop()
         self.assertEqual(order, ["unload", "tree"])
+
+    def test_prewarm_skips_maya_so_live_cache_is_not_evicted(self):
+        import email.message
+        import io
+        from accuretta.server import http_handler
+
+        sent = []
+        called_post = []
+        fake_llama = type("L", (), {"engine": lambda self: "maya"})()
+        raw = json.dumps({"model": "NemoChonk-Nano"}).encode("utf-8")
+        hdrs = email.message.Message()
+        hdrs["Host"] = "127.0.0.1:8787"
+        hdrs["Content-Length"] = str(len(raw))
+        hdrs["Content-Type"] = "application/json"
+        inst = object.__new__(http_handler.Handler)
+        inst.command = "POST"
+        inst.path = "/api/prewarm"
+        inst.client_address = ("127.0.0.1", 0)
+        inst.headers = hdrs
+        inst.rfile = io.BytesIO(raw)
+        inst._request_ok = lambda: True
+        inst._send_json = lambda code, payload: sent.append((code, payload))
+        with patch.object(http_handler, "_llama", fake_llama), \
+                patch.object(http_handler, "llama_post", lambda *a, **kw: called_post.append(a)):
+            inst.do_POST()
+        self.assertEqual(called_post, [])
+        self.assertEqual(sent, [(200, {"ok": True, "model": "NemoChonk-Nano", "skipped": "maya"})])
 
 
 if __name__ == "__main__":

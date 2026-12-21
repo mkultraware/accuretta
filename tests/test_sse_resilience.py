@@ -171,6 +171,53 @@ class SSEReemitTests(unittest.TestCase):
         self.assertIn("summary_folding", payload)
         self.assertIn("reemit-test-chat", payload)
 
+    def test_query_last_event_id_replays_missed_events(self):
+        """A manual EventSource reconnect passes ?last_event_id=<n> instead of a header."""
+        class FakeWFile:
+            def __init__(self):
+                self.buf = bytearray()
+
+            def write(self, data):
+                self.buf.extend(data)
+
+            def flush(self):
+                text = self.buf.decode("utf-8", "ignore")
+                if "query-replay-marker" in text:
+                    raise RuntimeError("stop after replay")
+
+        class DummyHandler:
+            headers = {}
+
+            def send_response(self, *args, **kwargs):
+                pass
+
+            def send_header(self, *args, **kwargs):
+                pass
+
+            def _set_cors(self):
+                pass
+
+            def end_headers(self):
+                pass
+
+        q_tmp, before_id = bridge.subscribe()
+        bridge.unsubscribe(q_tmp)
+        bridge.broadcast_event({"type": "chat:rename", "chat_id": "c-replay", "title": "query-replay-marker"})
+
+        handler = DummyHandler()
+        handler.path = f"/api/events?last_event_id={before_id}"
+        handler.wfile = FakeWFile()
+        handler._sse_send = lambda obj, evt_id=None: bridge.Handler._sse_send(handler, obj, evt_id)
+
+        worker = threading.Thread(
+            target=bridge.Handler._serve_sse, args=(handler,), daemon=True)
+        worker.start()
+        worker.join(timeout=2.0)
+
+        payload = bytes(handler.wfile.buf).decode("utf-8")
+        self.assertIn("query-replay-marker", payload)
+        self.assertIn(f'"replayed_from": {before_id}', payload)
+
 
 if __name__ == "__main__":
     unittest.main()

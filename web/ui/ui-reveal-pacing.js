@@ -69,7 +69,9 @@ window.Acc.sections["reveal-pacing"] = ({
       p.carry -= step;
       p.shown = Math.min(total, p.shown + step);
       const ctx = p.ctx;
-      scheduleStreamPaint(row, () => paintStreamDelta(ctx));
+      // Avoid scheduling redundant rAF paint callbacks while paintStreamDelta's
+      // cadence cooldown timer is already armed (big CPU win on remote laptops).
+      if (!row._paintRetry) scheduleStreamPaint(row, () => paintStreamDelta(ctx));
     }
     if (p.shown < total) p.raf = requestAnimationFrame(() => streamPaceTick(row));
   }

@@ -370,6 +370,8 @@ window.Acc.sections["command-palette"] = ({
     wbRenderTabs();
     wbSyncCollapseAll();
     sbRenderFilesView();
+    // The phone's Now screen shows running work and approvals: keep it current.
+    if (isPhone() && document.getElementById("welcome-below")) enterWelcome();
   }
 
   // One line per session: the title, and a single status slot on the right
@@ -407,6 +409,7 @@ window.Acc.sections["command-palette"] = ({
       <span class="t">${esc(c.title || "new session")}</span>
       ${!grouped && projectName ? `<span class="wb-row-project">${esc(projectName)}</span>` : ""}
       ${meta}
+      ${chatPreview(c) ? `<span class="wb-row-preview">${esc(chatPreview(c))}</span>` : ""}
       <button class="del" title="Delete"><i class="ph ph-trash"></i></button>`;
     row.addEventListener("click", (e) => {
       if (e.target.closest(".del")) return;
@@ -441,6 +444,7 @@ window.Acc.sections["command-palette"] = ({
       window.AccDots?.field.show();
       const chatScroll = $("#chat-scroll");
       if (chatScroll) chatScroll.scrollTop = 0;
+      window.Acc?.syncComposerInbox?.();
       return;
     }
     leaveWelcome();
@@ -503,6 +507,8 @@ window.Acc.sections["command-palette"] = ({
     if (state.compactingChats.has(state.chatId)) ensureCompactionRow(state.chatId);
     renderRegenerateChip();
     scrollToBottom(true);
+    // which approval (if any) belongs to the prompt box depends on the chat
+    window.Acc?.syncComposerInbox?.();
   }
 
   // Empty-session layout: the composer lifts to the middle of the pane
@@ -526,10 +532,180 @@ window.Acc.sections["command-palette"] = ({
         return { id, title: c.title, icon, project, when: relTime(c.updated) };
       });
   }
+  // Phones: the empty session is the Now screen (phone.css): what's running,
+  // what waits for you, then recent sessions and quick starts. Built from what
+  // the page already has (each chat's task_state and plan, the pending
+  // approvals); renderChatList redraws it when those change.
+  function isPhone() { return window.matchMedia("(max-width: 600px)").matches; }
+  // The start of a chat's last answer as one plain line. The chat list's
+  // summaries carry it (chat_index.py _chat_preview); a chat opened here holds
+  // its messages instead, so it's read from them the same way.
+  function chatPreview(c) {
+    if (c?.preview) return String(c.preview);
+    const messages = Array.isArray(c?.messages) ? c.messages : [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m?.role !== "assistant" || m.tool_calls || m._internal || typeof m.content !== "string") continue;
+      const text = m.content
+        .replace(/<think>[\s\S]*?(<\/think>|$)/gi, " ")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/^[ \t]*(?:#{1,6}|[-*+>]|\d+\.)[ \t]+/gm, "")
+        .replace(/[*`~]+/g, "")
+        .replace(/\s+/g, " ").trim();
+      if (text) return text.length <= 140 ? text : text.slice(0, 139).trimEnd() + "…";
+    }
+    return "";
+  }
+  // turning a tablet or resizing the window across the line redraws it (the
+  // list is kept: one nobody holds can be collected, and its listener with it)
+  const phoneQuery = window.matchMedia("(max-width: 600px)");
+  phoneQuery.addEventListener?.("change", () => {
+    if (document.getElementById("welcome-below")) enterWelcome();
+  });
+  // Phones: ← in a chat goes back to the Now screen, which is an empty
+  // session; one that's already empty is reused, so going back and forth
+  // doesn't pile up "new session"s. The search button opens the palette.
+  const isEmptyChat = (c) => Array.isArray(c?.messages) ? c.messages.length === 0 : c?.message_count === 0;
+  async function phoneGoHome() {
+    if (!state.messages?.length) return;
+    const chats = state.chats?.chats || {};
+    const empty = [...(state.chats?.order || [])].find(id => id !== state.chatId && chats[id]
+      && isEmptyChat(chats[id]) && !chats[id].project_workspace && !chats[id].github_worktree);
+    if (empty) await selectChat(empty); else await newChat();
+  }
+  document.getElementById("m-back")?.addEventListener("click", phoneGoHome);
+  document.getElementById("m-search")?.addEventListener("click", () => openPalette());
+  function welcomeNow() {
+    const chats = state.chats?.chats || {};
+    const order = [...new Set(state.chats?.order || [])].filter(id => chats[id] && id !== state.chatId)
+      .sort((a, b) => (chats[b].updated || 0) - (chats[a].updated || 0));
+    const projectOf = (c) => String(c.github_worktree?.repo || c.project_workspace?.name || "").trim();
+    const running = order
+      .filter(id => (state.liveTurn?.chatId === id && state.streaming) || chats[id].task_state === "working")
+      .slice(0, 3)
+      .map(id => {
+        const c = chats[id];
+        const plan = Array.isArray(c.plan) ? c.plan.filter(Boolean) : [];
+        const done = plan.filter(step => step.status === "done").length;
+        const active = plan.find(step => step.status === "active") || plan.find(step => step.status !== "done");
+        const line = plan.length
+          ? `Step ${Math.min(done + 1, plan.length)} of ${plan.length}${active?.title ? ` · ${active.title}` : ""}`
+          : "working";
+        return { id, title: c.title || "new session", project: projectOf(c), line,
+          progress: plan.length ? done / plan.length : null, goal: !!c.goal_active || !!c.goal };
+      });
+    const waiting = [...state.approvals.values()]
+      .filter(a => !a.status || a.status === "pending")
+      .slice(0, 3)
+      .map(a => ({ chat: a.chat_id || "", title: a.title || "Review requested action",
+        detail: [a.command, chats[a.chat_id]?.title].filter(Boolean).join(" · ") }));
+    return { running, waiting };
+  }
+  function welcomeNowHtml() {
+    const { running, waiting } = welcomeNow();
+    let html = "";
+    if (running.length) {
+      html += `<section class="wv-col wv-now"><div class="wv-label">Running</div>` + running.map(r =>
+        `<button type="button" class="wv-card wv-run" data-chat="${esc(r.id)}">` +
+        `<span class="wv-card-t">${esc(r.title)}</span>` +
+        (r.progress != null ? `<span class="wv-bar" aria-hidden="true"><span style="width:${Math.round(r.progress * 100)}%"></span></span>` : "") +
+        `<span class="wv-card-sub"><span>${esc(r.line)}</span>${r.project ? `<span>${esc(r.project)}</span>` : ""}</span>` +
+        `</button>`).join("") + `</section>`;
+    }
+    if (waiting.length) {
+      html += `<section class="wv-col wv-now"><div class="wv-label">Waiting for you</div>` + waiting.map(w =>
+        `<button type="button" class="wv-card wv-wait" data-chat="${esc(w.chat)}">` +
+        `<i class="ph ph-shield-warning" aria-hidden="true"></i>` +
+        `<span class="wv-card-main"><span class="wv-card-t">${esc(w.title)}</span>` +
+        `${w.detail ? `<span class="wv-card-cmd">${esc(w.detail)}</span>` : ""}</span>` +
+        `<i class="ph ph-caret-right" aria-hidden="true"></i></button>`).join("") + `</section>`;
+    }
+    return html;
+  }
+  // Mobile Home keeps folders and loose chats collapsed by default so the screen
+  // stays calm and unmistakably a fresh-chat composer; opened group keys persist.
+  const PHONE_NOW_OPEN_KEY = "accuretta:phoneNowOpen";
+  function phoneNowOpenSet() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PHONE_NOW_OPEN_KEY) || "[]");
+      return new Set(Array.isArray(raw) ? raw.map(String) : []);
+    } catch {
+      return new Set();
+    }
+  }
+  function savePhoneNowOpenSet(open) {
+    try { localStorage.setItem(PHONE_NOW_OPEN_KEY, JSON.stringify([...open])); } catch {}
+  }
+  // Phones: every session that has something in it, collapsed under its project
+  // (the folder it works in) or under Chats, newest first, each with when (or a
+  // spinner while it runs, "needs you" while an approval waits) and a one-line
+  // preview of its last answer.
+  function welcomeListHtml() {
+    const chats = state.chats?.chats || {};
+    const ids = [...new Set(state.chats?.order || [])]
+      .filter(id => chats[id] && id !== state.chatId && !isEmptyChat(chats[id]))
+      .sort((a, b) => (chats[b].updated || 0) - (chats[a].updated || 0))
+      .slice(0, 40);
+    const projectOf = (c) => String(c.github_worktree?.repo || c.project_workspace?.name || "").trim();
+    const groups = new Map();
+    const loose = [];
+    ids.forEach(id => {
+      const project = projectOf(chats[id]);
+      if (!project) { loose.push(id); return; }
+      if (!groups.has(project)) groups.set(project, []);
+      groups.get(project).push(id);
+    });
+    const item = (id) => {
+      const c = chats[id];
+      const live = (state.liveTurn?.chatId === id && state.streaming) || c.task_state === "working";
+      const needs = c.task_state === "needs-you"
+        || [...state.approvals.values()].some(a => a.chat_id === id && a.status === "pending");
+      const when = live ? `<i class="ph ph-circle-notch wb-spin" aria-label="working"></i>`
+        : needs ? "needs you" : esc(relTime(c.updated));
+      const preview = chatPreview(c);
+      return `<button type="button" class="wv-row wv-recent${needs ? " is-needs" : ""}" data-chat="${esc(id)}">` +
+        `<span class="wv-recent-top"><span class="wv-row-t">${esc(c.title || "new session")}</span><span class="wv-row-m">${when}</span></span>` +
+        (preview ? `<span class="wv-recent-p">${esc(preview)}</span>` : "") + `</button>`;
+    };
+    const openGroups = phoneNowOpenSet();
+    const groupHtml = (key, icon, name, list, extraClass = "") => {
+      const isOpen = openGroups.has(key);
+      return `<div class="wv-project${extraClass ? ` ${extraClass}` : ""}${isOpen ? "" : " is-collapsed"}" data-group-key="${esc(key)}">` +
+        `<button type="button" class="wv-project-head" data-toggle-group="${esc(key)}" aria-expanded="${isOpen ? "true" : "false"}">` +
+        `<i class="ph ${icon}" aria-hidden="true"></i>` +
+        `<span class="wv-project-name">${esc(name)}</span>` +
+        `<span class="wv-group-count">${list.length}</span>` +
+        `<i class="ph ph-caret-right wv-caret" aria-hidden="true"></i>` +
+        `</button>` +
+        list.map(item).join("") +
+        `</div>`;
+    };
+    let html = "";
+    if (groups.size || loose.length) {
+      let body = "";
+      if (groups.size) {
+        const projectsOpen = openGroups.has("cat:projects");
+        const folderList = [...groups].map(([name, list]) => groupHtml(`project:${name}`, "ph-folder-simple", name, list)).join("");
+        body += `<div class="wv-category${projectsOpen ? "" : " is-collapsed"}" data-group-key="cat:projects">` +
+          `<button type="button" class="wv-project-head wv-category-head" data-toggle-group="cat:projects" aria-expanded="${projectsOpen ? "true" : "false"}">` +
+          `<i class="ph ph-folders" aria-hidden="true"></i>` +
+          `<span class="wv-project-name">Projects</span>` +
+          `<span class="wv-group-count">${groups.size}</span>` +
+          `<i class="ph ph-caret-right wv-caret" aria-hidden="true"></i>` +
+          `</button>` +
+          `<div class="wv-category-body">${folderList}</div>` +
+          `</div>`;
+      }
+      if (loose.length) body += groupHtml("chats", "ph-chat-circle", "Chats", loose, "wv-loose");
+      html += `<section class="wv-col wv-projects"><div class="wv-label">Earlier</div>${body}</section>`;
+    }
+    return html;
+  }
   function enterWelcome() {
     const chat = document.querySelector(".center .chat");
     if (!chat) return;
     chat.classList.add("is-welcome");
+    document.body.classList.toggle("m-now", isPhone());
     let below = document.getElementById("welcome-below");
     if (!below) {
       below = document.createElement("div");
@@ -538,10 +714,17 @@ window.Acc.sections["command-palette"] = ({
       chat.appendChild(below);
     }
     syncWelcomeBelowWidth();
-    const recents = welcomeRecents();
+    const phone = isPhone();
+    if (!state.streaming) {
+      const inp = document.getElementById("composer-input");
+      if (inp) inp.placeholder = phone ? "Start a new chat…" : "ask, build, or instruct…";
+    }
+    const recents = welcomeRecents(3);
     const row = (attrs, icon, title, meta) =>
       `<button type="button" class="wv-row" ${attrs}><i class="ph ${icon}" aria-hidden="true"></i>` +
       `<span class="wv-row-t">${esc(title)}</span>${meta ? `<span class="wv-row-m">${esc(meta)}</span>` : ""}</button>`;
+    // Phones: what's running and waiting, then every session by project.
+    if (phone) { below.innerHTML = welcomeNowHtml() + welcomeListHtml(); return; }
     below.innerHTML =
       (recents.length
         ? `<section class="wv-col"><div class="wv-label">Recent</div>` +
@@ -570,6 +753,11 @@ window.Acc.sections["command-palette"] = ({
   }
   // Drops the welcome layout; the composer settles back to the bottom.
   function leaveWelcome() {
+    document.body.classList.remove("m-now");
+    if (!state.streaming) {
+      const inp = document.getElementById("composer-input");
+      if (inp) inp.placeholder = "ask, build, or instruct…";
+    }
     window.AccDots?.field.hide();
     document.querySelector(".center .chat")?.classList.remove("is-welcome");
     document.getElementById("welcome-below")?.remove();
@@ -577,9 +765,23 @@ window.Acc.sections["command-palette"] = ({
 
   function initWelcomeScreen() {
     const below = document.getElementById("welcome-below");
-    if (!below) return;
+    if (!below || below.dataset.bound) return;
+    below.dataset.bound = "1";
     below.addEventListener("click", (ev) => {
-      const item = ev.target.closest(".wv-row");
+      const toggle = ev.target.closest("[data-toggle-group]");
+      if (toggle) {
+        const key = toggle.dataset.toggleGroup;
+        const box = toggle.closest(".wv-category, .wv-project");
+        if (!key || !box) return;
+        const open = phoneNowOpenSet();
+        const willOpen = box.classList.contains("is-collapsed");
+        if (willOpen) open.add(key); else open.delete(key);
+        savePhoneNowOpenSet(open);
+        box.classList.toggle("is-collapsed", !willOpen);
+        toggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        return;
+      }
+      const item = ev.target.closest(".wv-row, .wv-card");
       if (!item) return;
       if (item.dataset.chat) { selectChat(item.dataset.chat); return; }
       const start = WELCOME_STARTS[Number(item.dataset.start)];
@@ -626,6 +828,7 @@ window.Acc.sections["command-palette"] = ({
     }
     const row = document.createElement("div");
     row.className = "bubble-row " + (m.role === "user" ? "user" : "");
+    if (m.t) row.dataset.t = String(m.t);
     const avatar = m.role === "user"
       ? `<div class="avatar user">me</div>`
       : AGENT_AVATAR_HTML;
@@ -713,7 +916,9 @@ window.Acc.sections["command-palette"] = ({
     if (!isLastAssistant) {
       const actions = document.createElement("div");
       actions.className = "bubble-actions";
-      actions.innerHTML = `<button type="button" class="bubble-action" data-act="copy" title="Copy"><i class="ph ph-copy"></i></button>`;
+      actions.innerHTML = `<button type="button" class="bubble-action" data-act="copy" title="Copy"><i class="ph ph-copy"></i></button>`
+        // the time beside the icons: phones only (phone.css), the desk has the meta line
+        + (m.t ? `<span class="bubble-when">${esc(wbClock(m.t))}</span>` : "");
       const copyBtn = actions.querySelector('[data-act="copy"]');
       copyBtn.addEventListener("click", async () => {
         try {
@@ -879,17 +1084,19 @@ window.Acc.sections["command-palette"] = ({
         toast("regenerate failed: " + e.message, "err");
       }
     } finally {
-      streamPaceFinish(agentRow);
-      noteOwnTurnEnded(state.liveTurn?.chatId || state.chatId);
-      state.streaming = false;
-      state.abortCtl = null;
-      renderTaskHandoff(agentRow, state.liveTurn?.chatId || state.chatId);
-      state.liveTurn = null;
-      setStreamingUI(false, agentRow._notificationCancelled ? "stopped" : agentRow._notificationFailed ? "failed" : "completed");
-      renderRegenerateChip();
-      attachCompareChip(agentRow);
-      if (agentRow._notificationFailed) notifyFailure(agentRow._notificationError, agentRow._workStart ? Date.now() - agentRow._workStart : 0);
-      scheduleMessageQueueDrain(state.chatId);
+      if (!agentRow._handedOffToSSE) {
+        streamPaceFinish(agentRow);
+        noteOwnTurnEnded(state.liveTurn?.chatId || state.chatId);
+        state.streaming = false;
+        state.abortCtl = null;
+        if (!agentRow._recoveredCompleted) renderTaskHandoff(agentRow, state.liveTurn?.chatId || state.chatId);
+        state.liveTurn = null;
+        setStreamingUI(false, agentRow._notificationCancelled ? "stopped" : agentRow._notificationFailed ? "failed" : "completed");
+        renderRegenerateChip();
+        if (!agentRow._recoveredCompleted) attachCompareChip(agentRow);
+        if (agentRow._notificationFailed) notifyFailure(agentRow._notificationError, agentRow._workStart ? Date.now() - agentRow._workStart : 0);
+        scheduleMessageQueueDrain(state.chatId);
+      }
     }
   }
 
@@ -1018,27 +1225,29 @@ window.Acc.sections["command-palette"] = ({
         toast("edit resend failed: " + e.message, "err");
       }
     } finally {
-      const finishedChatId = state.liveTurn?.chatId || state.chatId;
-      streamPaceFinish(agentRow);
-      noteOwnTurnEnded(finishedChatId);
-      window.AccurettaResearch?.finish(agentRow);
-      state.streaming = false;
-      state.abortCtl = null;
-      renderTaskHandoff(agentRow, finishedChatId);
-      state.liveTurn = null;
-      setStreamingUI(false, agentRow._notificationCancelled ? "stopped" : agentRow._notificationFailed ? "failed" : "completed");
-      await loadChats();
-      const finishedChat = state.chats.chats[finishedChatId];
-      if (finishedChat) {
-        delete finishedChat.messages;
-        finishedChat._summary = true;
+      if (!agentRow._handedOffToSSE) {
+        const finishedChatId = state.liveTurn?.chatId || state.chatId;
+        streamPaceFinish(agentRow);
+        noteOwnTurnEnded(finishedChatId);
+        window.AccurettaResearch?.finish(agentRow);
+        state.streaming = false;
+        state.abortCtl = null;
+        if (!agentRow._recoveredCompleted) renderTaskHandoff(agentRow, finishedChatId);
+        state.liveTurn = null;
+        setStreamingUI(false, agentRow._notificationCancelled ? "stopped" : agentRow._notificationFailed ? "failed" : "completed");
+        await loadChats();
+        const finishedChat = state.chats.chats[finishedChatId];
+        if (finishedChat) {
+          delete finishedChat.messages;
+          finishedChat._summary = true;
+        }
+        renderChatList();
+        renderRegenerateChip();
+        if (!agentRow._recoveredCompleted) attachCompareChip(agentRow);
+        if (agentRow._notificationFailed) notifyFailure(agentRow._notificationError, agentRow._workStart ? Date.now() - agentRow._workStart : 0);
+        else if (!agentRow._notificationCancelled) notifyCompletion(agentRow._workStart ? Date.now() - agentRow._workStart : 0);
+        scheduleMessageQueueDrain(finishedChatId);
       }
-      renderChatList();
-      renderRegenerateChip();
-      attachCompareChip(agentRow);
-      if (agentRow._notificationFailed) notifyFailure(agentRow._notificationError, agentRow._workStart ? Date.now() - agentRow._workStart : 0);
-      else if (!agentRow._notificationCancelled) notifyCompletion(agentRow._workStart ? Date.now() - agentRow._workStart : 0);
-      scheduleMessageQueueDrain(finishedChatId);
     }
     return true;
   }
@@ -1122,6 +1331,7 @@ window.Acc.sections["command-palette"] = ({
     actions.innerHTML = `
       <button type="button" class="bubble-action" data-act="regen" title="Regenerate"><i class="ph ph-arrow-counter-clockwise"></i></button>
       <button type="button" class="bubble-action" data-act="copy" title="Copy"><i class="ph ph-copy"></i></button>
+      <span class="bubble-when">${esc(wbClock(Number(lastAssistant.dataset.t) || Math.floor(Date.now() / 1000)))}</span>
     `;
     const regenBtn = actions.querySelector('[data-act="regen"]');
     regenBtn.addEventListener("click", regenerateLast);

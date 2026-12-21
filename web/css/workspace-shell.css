@@ -403,6 +403,16 @@
   .acc-tooltip { transition: none; transform: none; }
 }
 
+/* Opaque desktop chrome surfaces: drop redundant backdrop-filter blurs on
+   non-glass themes so scrolling and streaming animations do not force full-pane
+   GPU Gaussian blur passes (huge thermal win on Intel macOS Retina displays). */
+:root:not([data-theme="showcase"]):not([data-theme="cartograph"]):not([data-theme="opal"]) #app > .sidebar,
+:root:not([data-theme="showcase"]):not([data-theme="cartograph"]):not([data-theme="opal"]) #app .topbar,
+:root:not([data-theme="showcase"]):not([data-theme="cartograph"]):not([data-theme="opal"]) #app .preview-head {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 /* Aperture themes strip the sidebar stat cards to borderless flush rows
    (padding 12px 0, gap 0). With flat card chrome restored above they need
    their inner padding and stack gap back, or content touches the card edge. */

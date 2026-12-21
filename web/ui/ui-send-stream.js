@@ -4,14 +4,14 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["send-stream"] = ({
-  $, AGENT_AVATAR_HTML, THINK_CLOSE_RE, appendAgentLog, attackRailFinalize, autoResize,
-  captureIframePng, collapseWorkBlock, currentClientHint, enqueueMessage, esc, finalizeToolGroup,
-  handleEvent, hideMentionMenu, hideToast, leaveWelcome, loadChats, noteOwnTurnEnded,
-  notifyCompletion, notifyFailure, openSettings, osintCardFinalize, renderBubble, renderChatList,
-  renderCtxGauge, renderImageTray, renderMarkdown, renderPlanPanel, renderStatus, renderTaskHandoff,
-  scheduleMessageQueueDrain, scrollToBottom, secretRailFinalize, sendEditTurn, setAttachProgress,
-  setComposerMode, state, streamPaceFinish, toast, uploadClientFiles, wbDecorateLiveRow,
-  wbSyncAction, withMentionRefs,
+  $, AGENT_AVATAR_HTML, THINK_CLOSE_RE, adoptOwnTurn, api, appendAgentLog, attackRailFinalize,
+  autoResize, captureIframePng, collapseWorkBlock, currentClientHint, enqueueMessage, esc,
+  finalizeToolGroup, handleEvent, hideMentionMenu, hideToast, leaveWelcome, loadChats,
+  noteOwnTurnEnded, notifyCompletion, notifyFailure, openSettings, osintCardFinalize,
+  rebuildActiveChat, reconnectSSE, renderBubble, renderChatList, renderCtxGauge, renderImageTray,
+  renderMarkdown, renderPlanPanel, renderStatus, renderTaskHandoff, scheduleMessageQueueDrain,
+  scrollToBottom, secretRailFinalize, sendEditTurn, setAttachProgress, setComposerMode, state,
+  streamPaceFinish, toast, uploadClientFiles, wbDecorateLiveRow, wbSyncAction, withMentionRefs,
 }) => {
   function stoppedTurnMarkup() {
     return `<div class="turn-stopped" role="status">` +
@@ -272,8 +272,15 @@ window.Acc.sections["send-stream"] = ({
     const welcome = document.querySelector("#chat-inner .welcome-screen");
     if (welcome) {
       // First message of the session: ripple the dot field out from the
-      // composer (a quick-start chip already started its own ripple).
-      window.AccDots?.field.pulse(document.querySelector(".composer-wrap > .composer"));
+      // composer and breathe a brief accent rim along its rounded edge.
+      const comp = document.querySelector(".composer-wrap > .composer");
+      window.AccDots?.field.pulse(comp);
+      if (comp) {
+        comp.classList.remove("is-launching");
+        void comp.offsetWidth;
+        comp.classList.add("is-launching");
+        setTimeout(() => comp.classList.remove("is-launching"), 900);
+      }
       leaveWelcome();
       $("#chat-inner").innerHTML = "";
     }
@@ -359,25 +366,27 @@ window.Acc.sections["send-stream"] = ({
         }
       }
     } finally {
-      const finishedChatId = state.liveTurn?.chatId || state.chatId;
-      streamPaceFinish(agentRow);
-      noteOwnTurnEnded(finishedChatId);
-      window.AccurettaResearch?.finish(agentRow);
-      state.streaming = false;
-      state.abortCtl = null;
-      if (!agentRow._refused) renderTaskHandoff(agentRow, finishedChatId);
-      state.liveTurn = null;   // turn committed; partial no longer needs restoring
-      setStreamingUI(false, agentRow._notificationCancelled ? "stopped" : agentRow._notificationFailed ? "failed" : "completed");
-      await loadChats();
-      const finishedChat = state.chats.chats[finishedChatId];
-      if (finishedChat) {
-        delete finishedChat.messages;
-        finishedChat._summary = true;
+      if (!agentRow._handedOffToSSE) {
+        const finishedChatId = state.liveTurn?.chatId || state.chatId;
+        streamPaceFinish(agentRow);
+        noteOwnTurnEnded(finishedChatId);
+        window.AccurettaResearch?.finish(agentRow);
+        state.streaming = false;
+        state.abortCtl = null;
+        if (!agentRow._refused && !agentRow._recoveredCompleted) renderTaskHandoff(agentRow, finishedChatId);
+        state.liveTurn = null;   // turn committed; partial no longer needs restoring
+        setStreamingUI(false, agentRow._notificationCancelled ? "stopped" : agentRow._notificationFailed ? "failed" : "completed");
+        await loadChats();
+        const finishedChat = state.chats.chats[finishedChatId];
+        if (finishedChat) {
+          delete finishedChat.messages;
+          finishedChat._summary = true;
+        }
+        renderChatList();
+        if (agentRow._notificationFailed) notifyFailure(agentRow._notificationError, agentRow._workStart ? Date.now() - agentRow._workStart : 0);
+        else if (!agentRow._notificationCancelled) notifyCompletion(agentRow._workStart ? Date.now() - agentRow._workStart : 0);
+        scheduleMessageQueueDrain(state.chatId);
       }
-      renderChatList();
-      if (agentRow._notificationFailed) notifyFailure(agentRow._notificationError, agentRow._workStart ? Date.now() - agentRow._workStart : 0);
-      else if (!agentRow._notificationCancelled) notifyCompletion(agentRow._workStart ? Date.now() - agentRow._workStart : 0);
-      scheduleMessageQueueDrain(state.chatId);
     }
     return true;
   }
@@ -394,7 +403,9 @@ window.Acc.sections["send-stream"] = ({
     if (sendIcon) sendIcon.className = "ph-bold ph-arrow-up";
     $("#btn-stop").classList.toggle("hidden", !on);
     $("#composer-input").disabled = false; // always allow typing next message
-    $("#composer-input").placeholder = on ? "Add a correction or more context…" : "ask, build, or instruct…";
+    $("#composer-input").placeholder = on
+      ? "Add a correction or more context…"
+      : (document.body.classList.contains("m-now") ? "Start a new chat…" : "ask, build, or instruct…");
     const comp = document.querySelector(".composer");
     if (comp) comp.classList.toggle("status-thinking", on);
     renderStatus(0, on ? "streaming" : "idle");
@@ -422,8 +433,98 @@ window.Acc.sections["send-stream"] = ({
     }
   }
 
+  function waitForVisible(signal) {
+    if (document.visibilityState === "visible") return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        document.removeEventListener("visibilitychange", onVis);
+        signal?.removeEventListener?.("abort", done);
+        resolve();
+      };
+      const onVis = () => { if (document.visibilityState === "visible") done(); };
+      document.addEventListener("visibilitychange", onVis);
+      signal?.addEventListener?.("abort", done, { once: true });
+    });
+  }
+
+  function sleepAbortable(ms, signal) {
+    if (ms <= 0 || signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        signal?.removeEventListener?.("abort", onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      signal?.addEventListener?.("abort", onAbort, { once: true });
+    });
+  }
+
+  // When iOS Safari backgrounds a tab or Tailscale briefly drops, the POST
+  // /api/chat fetch rejects with "Load failed" (or ends early) even though the
+  // PC keeps running the turn. Wait for visibility, probe /api/chats/<id>, and
+  // either attach the live SSE mirror or hydrate the finished answer.
+  async function recoverDisconnectedTurn(cid, agentRow, ctx, opts, prevAssistantCount, turnSentAt, sawChatStart, signal) {
+    if (!cid || agentRow?._stopRequested || signal?.aborted) return null;
+    updateThinkLine(agentRow, true, "Reconnecting…");
+    await waitForVisible(signal);
+    if (agentRow?._stopRequested || signal?.aborted) return null;
+    reconnectSSE();
+
+    const delays = [0, 600, 1200, 2000, 3000];
+    let persistGraceLeft = sawChatStart ? 1 : 0;
+    for (const delay of delays) {
+      if (delay) await sleepAbortable(delay, signal);
+      if (agentRow?._stopRequested || signal?.aborted) return null;
+      let chat;
+      try {
+        chat = await api(`/api/chats/${encodeURIComponent(cid)}`);
+      } catch {
+        continue;
+      }
+      if (!chat) continue;
+      const taskState = String(chat.task_state || "");
+      if (taskState === "working" || taskState === "needs-you") {
+        if (adoptOwnTurn(cid, agentRow, ctx, state.liveTurn?.userMsg || null)) {
+          agentRow._handedOffToSSE = true;
+          return "adopted";
+        }
+      }
+      const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+      const visibleMsgs = msgs.filter(m => m && !m._internal && !m.tool_calls && (m.role === "user" || m.role === "assistant"));
+      const lastVisible = visibleMsgs[visibleMsgs.length - 1];
+      const assistantCount = visibleMsgs.filter(m => m.role === "assistant").length;
+      const newReplySaved = lastVisible?.role === "assistant" && (
+        assistantCount > prevAssistantCount
+        || Number(lastVisible.t || 0) >= turnSentAt - 5
+        || (sawChatStart && !!opts?.regenerate)
+      );
+      if (newReplySaved) {
+        agentRow._recoveredCompleted = true;
+        if (lastVisible._stopped) agentRow._notificationCancelled = true;
+        if (lastVisible._failed) agentRow._notificationFailed = true;
+        await rebuildActiveChat(cid);
+        return "completed";
+      }
+      // Small grace retry in case run_chat_turn just released _chat_emitters
+      // and http_handler is milliseconds away from saving chats.json.
+      if (persistGraceLeft > 0) {
+        persistGraceLeft -= 1;
+        continue;
+      }
+      return null;
+    }
+    return null;
+  }
+
   async function streamChat(text, agentRow, signal, images, opts) {
     const regenerate = !!(opts && opts.regenerate);
+    const cid = state.chatId;
+    const prevAssistantCount = (state.messages || []).filter(m => m && m.role === "assistant" && !m._internal).length;
+    const turnSentAt = Math.floor(Date.now() / 1000);
+    let sawChatStart = false;
     agentRow._workStart = Date.now();   // spans the whole turn for "Worked for Xs"
     wbDecorateLiveRow(agentRow);
     const bubble = agentRow.querySelector("#stream-bubble");
@@ -433,6 +534,7 @@ window.Acc.sections["send-stream"] = ({
     state.attentionRetry = false;
     let buf = "";
     const toolCards = new Map();
+    const ctx = { bubble, toolStack, toolCards, row: agentRow, getBuf: () => buf, setBuf: v => buf = v };
 
     // A quiet heartbeat proves the stream is alive without inventing claims
     // about what the model is doing internally.
@@ -460,7 +562,7 @@ window.Acc.sections["send-stream"] = ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          chat_id: state.chatId,
+          chat_id: cid,
           message: text,
           mode: opts?.mode || state.mode,
           images: (images || []).map(x => x.dataUrl),
@@ -487,6 +589,12 @@ window.Acc.sections["send-stream"] = ({
       if (!resp.body) throw new Error("no response body");
     } catch (e) {
       clearInterval(heartbeat);
+      if (!e.beforeStream && e.name !== "AbortError" && !agentRow?._stopRequested && !signal?.aborted) {
+        const recovered = await recoverDisconnectedTurn(
+          cid, agentRow, ctx, opts, prevAssistantCount, turnSentAt, false, signal
+        );
+        if (recovered) return;
+      }
       throw e;
     }
 
@@ -494,103 +602,121 @@ window.Acc.sections["send-stream"] = ({
     const dec = new TextDecoder();
     let carry = "";
     let ended = false;
+    let streamErr = null;
 
     try {
-      while (!ended) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        carry += dec.decode(value, { stream: true });
-        const chunks = carry.split(/\n\n/);
-        carry = chunks.pop();
-        for (const chunk of chunks) {
-          const line = chunk.split("\n").find(l => l.startsWith("data: "));
-          if (!line) continue;
-          let evt;
-          try { evt = JSON.parse(line.slice(6)); } catch { continue; }
-          try {
-            handleEvent(evt, { bubble, toolStack, toolCards, row: agentRow, getBuf: () => buf, setBuf: v => buf = v });
-          } catch (err) {
-            // One bad event must not tear down the read loop; later events carry stats
-            // and the final message.
-            console.error("handleEvent failed on", evt && evt.type, err);
+      try {
+        while (!ended) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          carry += dec.decode(value, { stream: true });
+          const chunks = carry.split(/\n\n/);
+          carry = chunks.pop();
+          for (const chunk of chunks) {
+            const line = chunk.split("\n").find(l => l.startsWith("data: "));
+            if (!line) continue;
+            let evt;
+            try { evt = JSON.parse(line.slice(6)); } catch { continue; }
+            if (evt.type === "chat_start") sawChatStart = true;
+            try {
+              handleEvent(evt, ctx);
+            } catch (err) {
+              // One bad event must not tear down the read loop; later events carry stats
+              // and the final message.
+              console.error("handleEvent failed on", evt && evt.type, err);
+            }
+            markActivity();
+            if (evt.type === "chat_end") { ended = true; break; }
           }
-          markActivity();
-          if (evt.type === "chat_end") { ended = true; break; }
         }
+      } catch (err) {
+        streamErr = err;
       }
+
+      if ((streamErr || !ended) && streamErr?.name !== "AbortError" && !agentRow?._stopRequested && !signal?.aborted) {
+        clearInterval(heartbeat);
+        try { await reader.cancel(); } catch {}
+        const recovered = await recoverDisconnectedTurn(
+          cid, agentRow, ctx, opts, prevAssistantCount, turnSentAt, sawChatStart, signal
+        );
+        if (recovered) return;
+      }
+      if (streamErr) throw streamErr;
     } finally {
       try { await reader.cancel(); } catch {}
       clearInterval(heartbeat);
-      if (agentRow) {
-        updateThinkLine(agentRow, false);
-        const meta = agentRow.querySelector(".bubble-meta");
-        if (meta) {
-          meta.classList.remove("streaming");
-          meta.querySelectorAll(".typing").forEach(d => d.remove());
-        }
-        // Move tool strip below the bubble + apply faded "done-pill" styling
-        // so it looks like a footnote, not part of the answer.
-        finalizeToolGroup(agentRow);
-        // Fold the whole work unit (thinking + tools) under one "Worked for Xs".
-        collapseWorkBlock(agentRow);
-        // Settle the OSINT recon card (stop the live pulse, show the summary).
-        osintCardFinalize(agentRow);
-        secretRailFinalize(agentRow);
-        attackRailFinalize(agentRow);
-        const revealerDeck = document.querySelector("#revealer-deck");
-        if (revealerDeck) delete revealerDeck.dataset.rtEngagement;
-      }
-      // Safety net: the model ran tools or thought for a while but ended without a
-      // visible answer. Show what we have, promoting the thinking tail if it is
-      // substantive.
-      if (!agentRow?._stopRequested && !signal?.aborted && bubble && bubble.classList.contains("hidden")) {
-        const { thinking, content } = splitThinking(buf);
-        const cascadeRes = splitCascade(content);
-        const hasCascade = cascadeRes.cascade && cascadeRes.cascade.length > 0;
-        const hadTools = toolStack && toolStack.children.length > 0;
-        
-        if (!hasCascade) {
-          bubble.classList.remove("hidden");
-          bubble.classList.add("quiet");
-          // Reply came back empty/incomplete — flag so the retry button pulses.
-          state.attentionRetry = true;
-          // All empty-state branches render as an info icon + italic text (.bubble.quiet
-          // in CSS). Two shapes need different handling:
-          //   A) The buffer ends inside a closed think block: the model put its whole
-          //      reply in the tags and closed them as its last tokens. The "thinking"
-          //      is the answer, so promote all of it.
-          //   B) No closing tag: a genuine runaway (budget cut or reasoning loop).
-          //      Keep the "spent its budget" wall with the reasoning tail.
-          if (!hadTools && thinking && thinking.length > 40) {
-            if (THINK_CLOSE_RE.test((buf || "").replace(/\s+$/, "").slice(-200))) {
-              bubble.classList.add("quiet");
-              state.attentionRetry = false;   // there IS a readable reply — nothing to retry
-              bubble.innerHTML =
-                `<i class="quiet-icon ph ph-info"></i>` +
-                `<div class="quiet-text">` +
-                  renderMarkdown("> The model closed its reply inside its **thinking block** — the full text is below (the collapsed block above holds the same).\n\n" + thinking) +
-                `</div>`;
-            } else {
-              const tail = thinking.length > 900 ? "…" + thinking.slice(-900) : thinking;
-              bubble.innerHTML =
-                `<i class="quiet-icon ph ph-info"></i>` +
-                `<div class="quiet-text">` +
-                  `<div style="margin-bottom:6px;opacity:0.85;font-size:12px;">model spent its whole budget thinking — here's the tail</div>` +
-                  `<pre style="white-space:pre-wrap;font-family:inherit;margin:0;font-style:normal;">${esc(tail)}</pre>` +
-                `</div>`;
-            }
-        } else {
-          let msg = "No response — the model may have crashed or hit a context limit. Check the backend console for errors.";
-          if (hadTools) {
-            msg = "model ended turn without a reply — ask it what it found, or try again";
-          } else if (state.settings.num_predict > 0 && state.settings.num_predict < 50) {
-            msg = `No response — Max reply tokens is set very low (${state.settings.num_predict}). Try raising it in Settings.`;
-          } else if (state.settings.num_predict === 0) {
-            msg = "No response — Max reply tokens is set to 0. Try raising it in Settings.";
+      if (!agentRow?._handedOffToSSE && !agentRow?._recoveredCompleted) {
+        if (agentRow) {
+          updateThinkLine(agentRow, false);
+          const meta = agentRow.querySelector(".bubble-meta");
+          if (meta) {
+            meta.classList.remove("streaming");
+            meta.querySelectorAll(".typing").forEach(d => d.remove());
           }
-          bubble.innerHTML =
-            `<i class="quiet-icon ph ph-info"></i>` +
-            `<span class="quiet-text">${esc(msg)}</span>`;
+          // Move tool strip below the bubble + apply faded "done-pill" styling
+          // so it looks like a footnote, not part of the answer.
+          finalizeToolGroup(agentRow);
+          // Fold the whole work unit (thinking + tools) under one "Worked for Xs".
+          collapseWorkBlock(agentRow);
+          // Settle the OSINT recon card (stop the live pulse, show the summary).
+          osintCardFinalize(agentRow);
+          secretRailFinalize(agentRow);
+          attackRailFinalize(agentRow);
+          const revealerDeck = document.querySelector("#revealer-deck");
+          if (revealerDeck) delete revealerDeck.dataset.rtEngagement;
+        }
+        // Safety net: the model ran tools or thought for a while but ended without a
+        // visible answer. Show what we have, promoting the thinking tail if it is
+        // substantive.
+        if (!agentRow?._stopRequested && !signal?.aborted && bubble && bubble.classList.contains("hidden")) {
+          const { thinking, content } = splitThinking(buf);
+          const cascadeRes = splitCascade(content);
+          const hasCascade = cascadeRes.cascade && cascadeRes.cascade.length > 0;
+          const hadTools = toolStack && toolStack.children.length > 0;
+          
+          if (!hasCascade) {
+            bubble.classList.remove("hidden");
+            bubble.classList.add("quiet");
+            // Reply came back empty/incomplete — flag so the retry button pulses.
+            state.attentionRetry = true;
+            // All empty-state branches render as an info icon + italic text (.bubble.quiet
+            // in CSS). Two shapes need different handling:
+            //   A) The buffer ends inside a closed think block: the model put its whole
+            //      reply in the tags and closed them as its last tokens. The "thinking"
+            //      is the answer, so promote all of it.
+            //   B) No closing tag: a genuine runaway (budget cut or reasoning loop).
+            //      Keep the "spent its budget" wall with the reasoning tail.
+            if (!hadTools && thinking && thinking.length > 40) {
+              if (THINK_CLOSE_RE.test((buf || "").replace(/\s+$/, "").slice(-200))) {
+                bubble.classList.add("quiet");
+                state.attentionRetry = false;   // there IS a readable reply — nothing to retry
+                bubble.innerHTML =
+                  `<i class="quiet-icon ph ph-info"></i>` +
+                  `<div class="quiet-text">` +
+                    renderMarkdown("> The model closed its reply inside its **thinking block** — the full text is below (the collapsed block above holds the same).\n\n" + thinking) +
+                  `</div>`;
+              } else {
+                const tail = thinking.length > 900 ? "…" + thinking.slice(-900) : thinking;
+                bubble.innerHTML =
+                  `<i class="quiet-icon ph ph-info"></i>` +
+                  `<div class="quiet-text">` +
+                    `<div style="margin-bottom:6px;opacity:0.85;font-size:12px;">model spent its whole budget thinking — here's the tail</div>` +
+                    `<pre style="white-space:pre-wrap;font-family:inherit;margin:0;font-style:normal;">${esc(tail)}</pre>` +
+                  `</div>`;
+              }
+            } else {
+              let msg = "No response — the model may have crashed or hit a context limit. Check the backend console for errors.";
+              if (hadTools) {
+                msg = "model ended turn without a reply — ask it what it found, or try again";
+              } else if (state.settings.num_predict > 0 && state.settings.num_predict < 50) {
+                msg = `No response — Max reply tokens is set very low (${state.settings.num_predict}). Try raising it in Settings.`;
+              } else if (state.settings.num_predict === 0) {
+                msg = "No response — Max reply tokens is set to 0. Try raising it in Settings.";
+              }
+              bubble.innerHTML =
+                `<i class="quiet-icon ph ph-info"></i>` +
+                `<span class="quiet-text">${esc(msg)}</span>`;
+            }
           }
         }
       }

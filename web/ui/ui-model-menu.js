@@ -101,9 +101,11 @@ window.Acc.sections["model-menu"] = ({
         + ` aria-label="${esc(f.label)}" title="${esc(f.label)} · ${f.count}">${wbFamilyGlyph(f.logo, f.label)}</button>`;
     }).join("");
     const list = shell.querySelector(".wb-mp-list");
+    // Phones list every model in one sheet (phone.css hides the maker rail).
+    const phone = window.matchMedia("(max-width: 600px)").matches;
     const shown = q
       ? groups.filter(g => g.name.toLowerCase().includes(q) || g.files.some(m => String(m.name).toLowerCase().includes(q)))
-      : groups.filter(g => g.family === mp.family);
+      : phone ? groups : groups.filter(g => g.family === mp.family);
     list.innerHTML = shown.map(g => wbModelGroupHtml(g, g === loaded)).join("")
       || `<div class="wb-mp-empty">${q ? "No models match that search" : "No models in this family"}</div>`;
   }

@@ -271,7 +271,7 @@ window.Acc.sections["sidebar"] = ({
       + `<button type="button" class="sb-theme-name" data-step="1"><span class="sb-theme-swatch" aria-hidden="true"></span><span id="sb-theme-label">Theme</span></button>`
       + `<button type="button" class="sb-theme-step" data-step="1" title="Next theme" aria-label="Next theme"><i class="ph ph-caret-right" aria-hidden="true"></i></button></div>`
       + `<button type="button" class="sb-link" id="sb-support" title="Support"><i class="ph ph-headset" aria-hidden="true"></i><span>Support</span></button>`
-      + `<div class="sb-link-row"><button type="button" class="sb-link" id="sb-settings" title="Settings"><i class="ph ph-gear-six" aria-hidden="true"></i><span>Settings</span></button></div>`
+      + `<div class="sb-link-row"><button type="button" class="sb-link" id="sb-settings" title="Settings"><i class="ph ph-gear-six" aria-hidden="true"></i><span>Settings</span><small class="sb-link-sub">Look, approvals, memory</small></button></div>`
       + `<button type="button" class="sb-usage" id="sb-usage" title="Usage stats">`
       + `<span class="sb-usage-icon" aria-hidden="true"><i class="ph ph-chart-bar"></i></span>`
       + `<span class="sb-usage-text"><b>Today</b><small id="sb-usage-line">0 tokens</small></span>`
@@ -317,6 +317,17 @@ window.Acc.sections["sidebar"] = ({
     filesView.className = "sb-files-view";
     $("#chatlist")?.after(filesView);
     if (sbView() === "files") sbSetView("files"); else sbSyncView();
+
+    // Phones: the menu is a Sessions sheet with its own header (phone.css):
+    // × back to the chat, + a new session.
+    const phoneHead = document.createElement("div");
+    phoneHead.className = "m-sb-head";
+    phoneHead.innerHTML = `<button type="button" class="iconbtn" id="m-sb-close" aria-label="Back to the chat"><i class="ph ph-x" aria-hidden="true"></i></button>`
+      + `<span class="m-sb-title">Sessions</span>`
+      + `<button type="button" class="iconbtn" id="m-sb-new" aria-label="New session"><i class="ph ph-plus" aria-hidden="true"></i></button>`;
+    sidebar.prepend(phoneHead);
+    $("#m-sb-close").addEventListener("click", () => $("#btn-toggle-sidebar")?.click());
+    $("#m-sb-new").addEventListener("click", () => $("#btn-new-chat")?.click());
 
     // The list may have drawn before this layout existed; redraw it in sections.
     if (state.chats) renderChatList();

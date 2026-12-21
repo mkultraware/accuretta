@@ -191,11 +191,14 @@ window.Acc.sections["chat"] = ({
       parts.push(...folders.map(row));
     }
     parts.push(`<button type="button" class="mm-row" data-drill-path="${PROJECT_BROWSE_ROOTS}" role="menuitem" title="Pick any folder on this computer"><i class="ph ph-hard-drives" aria-hidden="true"></i><span class="mm-row-name">Browse this computer</span><i class="ph ph-caret-right project-row-caret" aria-hidden="true"></i></button>`);
-    parts.push('<div class="overflow-section-label">Session</div>');
+    // Open folder… is the PC's own folder window: away from the PC it would
+    // open out of sight there, so other devices get Browse this computer only.
+    const atThePc = !document.body.classList.contains("remote-client");
+    if (current || atThePc) parts.push('<div class="overflow-section-label">Session</div>');
     if (current) {
       parts.push('<button type="button" class="mm-row" id="project-clear" role="menuitem"><i class="ph ph-x" aria-hidden="true"></i><span class="mm-row-name">No project</span></button>');
     }
-    parts.push('<button type="button" class="mm-row" id="project-open-folder" role="menuitem" title="Add a folder from this computer to the workspace"><i class="ph ph-folder-open" aria-hidden="true"></i><span class="mm-row-name">Open folder…</span></button>');
+    if (atThePc) parts.push('<button type="button" class="mm-row" id="project-open-folder" role="menuitem" title="Add a folder from this computer to the workspace"><i class="ph ph-folder-open" aria-hidden="true"></i><span class="mm-row-name">Open folder…</span></button>');
     menu.innerHTML = parts.join("");
     menu._reposition?.();
   }

@@ -287,8 +287,20 @@ def _check_package(root: Path) -> dict:
         said = (out.stdout or "") + (out.stderr or "")
     except (OSError, subprocess.SubprocessError) as exc:
         said = str(exc)
-    if "usage" not in said:
+    if "usage" not in said.lower():
         raise RuntimeError(f"the Maya engine didn't start on this PC ({said.strip()[:160] or 'no output'})")
+    nc_rel = str(manifest.get("nemochonk_engine") or "").strip()
+    if nc_rel:
+        nc_engine = root / nc_rel
+        try:
+            nc_out = subprocess.run([str(nc_engine), "--help"], capture_output=True, text=True, timeout=60,
+                                    cwd=str(nc_engine.parent), env=_child_env(keep=("gpu",)),
+                                    creationflags=0x08000000 if os.name == "nt" else 0)
+            nc_said = (nc_out.stdout or "") + (nc_out.stderr or "")
+        except (OSError, subprocess.SubprocessError) as exc:
+            nc_said = str(exc)
+        if "usage" not in nc_said.lower():
+            raise RuntimeError(f"the Maya Nano engine didn't start on this PC ({nc_said.strip()[:160] or 'no output'})")
     libs = os.pathsep.join(_package_python_path(root, manifest))
     # Prepend PYTHONPATH explicitly to sys.path: Windows embeddable Python
     # (shipped by the Accuretta installer) uses a ._pth file that ignores

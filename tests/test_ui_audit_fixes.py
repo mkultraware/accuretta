@@ -193,8 +193,9 @@ class SteerKeepsPartialTests(unittest.TestCase):
 
 
 class PhoneComposerTests(unittest.TestCase):
-    """Phones (2026-11-20, owner's pick "A"): no strip above the box, the folder
-    chip in the box's bottom row after Access, context from the status line."""
+    """Phones (2026-11-20, owner's pick "A"): no strip above the box, context
+    from the status line. The folder chip moved from the box's bottom row to
+    the header on 2026-12-20 (phone.css, tests/test_phone_layout.py)."""
 
     def test_strip_is_hidden_on_phones_and_the_chip_styled_in_the_row(self):
         block = APP_CSS[APP_CSS.index("/* Phones: no strip above the box."):]
@@ -203,10 +204,12 @@ class PhoneComposerTests(unittest.TestCase):
         self.assertIn("#app .composer-wrap > .composer-projects {\n    display: none !important;", block)
         self.assertIn(":root[data-theme] #app .composer-tools > .project-chip {", block)
 
-    def test_chip_moves_after_access_on_phones_and_back_on_wider_screens(self):
+    def test_chip_moves_to_the_header_on_phones_and_back_on_wider_screens(self):
+        # Since the phone version (2026-12-20) the chip sits in the header's
+        # status line under the chat title, not in the box's bottom row.
         start = APP_JS.index("function applyMobileToolbarLayout(")
         body = APP_JS[start:APP_JS.index("\n  }\n", start)]
-        self.assertIn("if (mobile && projectChip.parentNode !== tools) permsControl.after(projectChip);", body)
+        self.assertIn("if (mobile && projectChip.parentNode !== phoneStatus) phoneStatus.prepend(projectChip);", body)
         self.assertIn("projectStrip.prepend(projectChip)", body)
 
     def test_status_line_context_opens_the_context_card(self):

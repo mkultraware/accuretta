@@ -26,31 +26,30 @@ body {
   position: relative;
 }
 
-/* Ambient backlight glow layers (themes that set --ambient-orb-*, optimized for 35fps GPU workloads) */
+/* Ambient backlight glow layers: stay dormant unless a theme defines
+   --ambient-orb-1 / --ambient-orb-2 (avoids waking the GPU compositor at 60 FPS
+   on two invisible 800x800 Retina layers). */
 body::before,
 body::after {
-  content: "";
+  content: none;
   position: absolute;
   width: 800px;
   height: 800px;
   border-radius: 50%;
   pointer-events: none;
   z-index: -1;
-  will-change: transform;
 }
 
 body::before {
   background: var(--ambient-orb-1, none);
   top: -300px;
   left: -300px;
-  animation: ambient-float-1 45s linear infinite;
 }
 
 body::after {
   background: var(--ambient-orb-2, none);
   bottom: -300px;
   right: -300px;
-  animation: ambient-float-2 45s linear infinite;
 }
 
 @keyframes ambient-float-1 {
@@ -2434,6 +2433,7 @@ button {
   opacity: 0; transform: scale(.6);
   transition: opacity .2s ease, transform .3s cubic-bezier(.3, 1.4, .5, 1), color .2s ease;
 }
+#plan-panel .plan-ico > .plan-dots { display: none; }
 #plan-panel .plan-step:not(.is-active):not(.is-done) .ph-circle,
 #plan-panel .plan-step.is-active .ph-arrow-circle-right,
 #plan-panel .plan-step.is-done .ph-check-circle { opacity: 1; transform: none; }
@@ -4214,6 +4214,13 @@ body.remote-client .bubble-row {
 
 body.remote-client .chat-scroll {
   scroll-behavior: auto;
+}
+
+/* The PC's own folder window would open on the PC, out of sight, so a phone or
+   another device doesn't get those buttons ("Browse this computer" and typing a
+   path still work); the bridge refuses the picker from them too. */
+body.remote-client :is(#project-open-folder, #ws-browse-btn, #btn-browse-models-dir) {
+  display: none !important;
 }
 
 .bubble-row.user {
@@ -9134,13 +9141,14 @@ body.is-mobile {
     display: none !important;
   }
 
-  /* Keep the composer in the chat grid and pad controls above the safe area. */
+  /* Keep the composer in the chat grid and pad controls above the safe area.
+     No border on top: the box has its own edge, and a full-width line above
+     it read as a stray rule (owner, 2026-12-20). */
   .composer-wrap {
     position: relative;
     z-index: 10;
     background: var(--bg);
     padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 12px);
-    border-top: 1px solid var(--border);
   }
 
   /* approvals view no longer has a bottom tab bar, so drop the ::before offset */
@@ -10683,6 +10691,9 @@ body,
 .sw {
   width: 38px;
   height: 22px;
+  padding: 0;
+  border: 0;
+  appearance: none;
   border-radius: 999px;
   background: color-mix(in srgb, var(--gray-30) 70%, transparent);
   transition: background var(--dur-base) var(--ease-fluid), box-shadow var(--dur-fast) var(--ease-fluid);

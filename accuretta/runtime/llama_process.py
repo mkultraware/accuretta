@@ -1533,11 +1533,13 @@ class LlamaProcess:
             engine_log.write_text("", encoding="utf-8")
         except OSError:
             pass
+        launch_env = dict(launch["env"])
+        launch_env.setdefault("MAYA_NC_SLOT_FILE", str(mdir / "nemochonk.ncslots"))
         cfg = {
             "exe": maya["engine"],
             "backend": backend,
             "args": launch["args"],
-            "env": launch["env"],
+            "env": launch_env,
             "tokenizer": tok_dir,
             "chat_template": str(Path(tok_dir) / "chat_template.jinja"),
             "model_name": Path(model_path).stem,

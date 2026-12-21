@@ -197,13 +197,22 @@ def find_maya_engine(family: str = "ik2") -> dict:
                     "kind": "checkout", "family": "ik2"}
         except OSError:
             continue
-    if family != "ik2":
+    if family not in ("ik2", "nemochonk"):
         return {}
     root = active_maya_package()
     if root is not None:
         manifest = maya_package_manifest(root)
         try:
             server = root / "serve" / "server.py"
+            if family == "nemochonk":
+                engine = root / str(manifest.get("nemochonk_engine") or f"build/{exe}")
+                tok_tool = root / "tools" / "nemochonk_extract_tokenizer.py"
+                if server.is_file() and engine.is_file() and tok_tool.is_file():
+                    return {"root": str(root), "server": str(server), "engine": str(engine), "python": _own_python(),
+                            "vision": "", "tokenizer_tool": str(tok_tool), "chat_template": "",
+                            "pythonpath": os.pathsep.join(_package_python_path(root, manifest)),
+                            "kind": "package", "version": str(manifest.get("version") or ""), "family": "nemochonk"}
+                return {}
             engine = root / str(manifest.get("engine") or f"build/{exe}")
             vision = root / str(manifest.get("vision") or f"build-vision/bin/{vision_exe}")
             if server.is_file() and engine.is_file():

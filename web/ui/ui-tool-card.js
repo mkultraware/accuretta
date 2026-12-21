@@ -5,8 +5,8 @@ window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["tool-card"] = ({
   $, TOOL_ICON_MAP, TOOL_SVG, WRENCH_SVG, buildCommandsCardHtml, buildMcpCardHtml,
-  buildWritesCardHtml, esc, isCommandTool, previewWorkspaceSource, renderWebSearchChips, shortPath,
-  state, toolResultFailed,
+  buildWritesCardHtml, ensureMcpLogos, esc, isCommandTool, mcpDisplayName, mcpLogoHtml,
+  previewWorkspaceSource, renderWebSearchChips, shortPath, state, toolResultFailed,
 }) => {
   // One card per agent turn, always the full width of the reply column, so
   // changing labels never resize it. Collapsed (the default) it is a single
@@ -47,15 +47,438 @@ window.Acc.sections["tool-card"] = ({
   function tcardIconHtml(name) {
     const key = tcardIconKey(name);
     if (key.startsWith("mcp:")) {
-      // Each MCP server keeps one hue, hashed from its name, so the same
-      // server always reads as the same coin.
       const server = key.slice(4);
+      if (typeof ensureMcpLogos === "function") {
+        ensureMcpLogos(() => {
+          document.querySelectorAll(".tcard").forEach(g => {
+            g.querySelectorAll(".tcard-row").forEach(r => {
+              if (!/^mcp_/.test(r.dataset.name || "")) return;
+              const ico = r.querySelector(":scope > .tcard-line > .tcard-ico");
+              if (ico) ico.outerHTML = tcardIconHtml(r.dataset.name);
+            });
+            const headIcons = g.querySelector(".tcard-icons");
+            if (headIcons) delete headIcons.dataset.sig;
+            const flowIcons = g.querySelector(".tcard-flow-icons");
+            if (flowIcons) delete flowIcons.dataset.sig;
+            tcardSync(g);
+          });
+        });
+      }
+      if (typeof mcpLogoHtml === "function") return mcpLogoHtml(server);
       let h = 0;
       for (const ch of server) h = (h * 31 + ch.charCodeAt(0)) % 360;
       return `<span class="tcard-ico tcard-mono" data-cat="mcp" style="--tc-h:${h}" title="${esc(server)}">${esc((server[0] || "?").toUpperCase())}</span>`;
     }
     const cat = tcardIconCat(name);
     return `<span class="tcard-ico"${cat ? ` data-cat="${cat}"` : ""}>${TOOL_SVG[key] || WRENCH_SVG}</span>`;
+  }
+
+  // Desktop inline Flow breaks file edits and shell/test runs out onto clean
+  // borderless rows while exploration and MCP lookups stay grouped above them.
+  const TFLOW_EDIT_TOOLS = new Set([
+    "edit_file", "write_file", "patch_file", "replace_ast_node", "delete_file", "remote_write_file",
+  ]);
+  const TFLOW_CMD_TOOLS = new Set([
+    "run_powershell", "run_tests", "sandbox_run", "remote_shell",
+  ]);
+  const TFLOW_GLYPH = {
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
+    cmd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 8 4 4-4 4M12 16h6"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    spinner: '<svg class="tflow-spin-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.7"/><path d="M14 8a6 6 0 0 0-6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  };
+  function tflowFormatTimer(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}s`;
+  }
+  function tflowSyncRunningMeta(metaEl, row, kind) {
+    if (!metaEl) return;
+    let wrap = metaEl.querySelector(":scope > .tflow-run-meta");
+    if (!wrap) {
+      metaEl.innerHTML = `<span class="tflow-run-meta"><span class="tflow-timer" hidden></span>${TFLOW_GLYPH.spinner}</span>`;
+      wrap = metaEl.firstElementChild;
+    }
+    const timerEl = wrap?.querySelector(".tflow-timer");
+    if (!timerEl) return;
+    const elapsed = row.dataset.t0 ? (Date.now() - Number(row.dataset.t0)) : 0;
+    const showTimer = row.dataset.waiting !== "true" && elapsed >= 900 && (kind === "cmd" || elapsed >= 1900);
+    if (showTimer) {
+      const txt = tflowFormatTimer(elapsed + 150);
+      if (timerEl.textContent !== txt) timerEl.textContent = txt;
+      timerEl.hidden = false;
+    } else {
+      timerEl.hidden = true;
+    }
+  }
+  function tflowKind(name) {
+    if (TFLOW_EDIT_TOOLS.has(name)) return "edit";
+    if (TFLOW_CMD_TOOLS.has(name)) return "cmd";
+    return "explore";
+  }
+  function tflowEditVerb(name, running) {
+    if (name === "delete_file") return running ? "Deleting" : "Deleted";
+    if (name === "write_file" || name === "remote_write_file") return running ? "Writing" : "Wrote";
+    return running ? "Editing" : "Edited";
+  }
+  function tflowBuildDiffHtml(args, res) {
+    const blocks = [];
+    const pairs = [];
+    if (Array.isArray(args?.edits) && args.edits.length) {
+      args.edits.slice(0, 6).forEach(e => pairs.push([e.old_string ?? e.target ?? "", e.new_string ?? e.replacement ?? ""]));
+    } else if (typeof args?.old_string === "string" || typeof args?.new_string === "string" || typeof args?.target === "string") {
+      pairs.push([args.old_string ?? args.target ?? "", args.new_string ?? args.replacement ?? ""]);
+    }
+    if (pairs.length) {
+      const lines = [];
+      for (const [before, after] of pairs) {
+        String(before).split(/\r?\n/).slice(0, 28).forEach(s => {
+          if (before !== "") lines.push({ t: "del", s });
+        });
+        String(after).split(/\r?\n/).slice(0, 28).forEach(s => {
+          if (after !== "") lines.push({ t: "add", s });
+        });
+      }
+      if (lines.length) {
+        blocks.push(`<div class="tflow-diff">${lines.slice(0, 48).map(l =>
+          `<div class="tflow-dl tflow-dl-${l.t}"><span class="tflow-ds">${l.t === "add" ? "+" : "−"}</span><span class="tflow-dt">${esc(l.s)}</span></div>`
+        ).join("")}</div>`);
+      }
+    } else if (typeof args?.content === "string" && args.content.trim()) {
+      const preview = args.content.split(/\r?\n/).slice(0, 28);
+      blocks.push(`<div class="tflow-diff">${preview.map(s =>
+        `<div class="tflow-dl tflow-dl-add"><span class="tflow-ds">+</span><span class="tflow-dt">${esc(s)}</span></div>`
+      ).join("")}${args.content.split(/\r?\n/).length > 28 ? `<div class="tflow-dl tflow-dl-more">… ${args.content.split(/\r?\n/).length - 28} more lines</div>` : ""}</div>`);
+    }
+    if (res && toolResultFailed(res)) {
+      blocks.push(`<div class="tflow-out is-err">${esc(tcardErrorText(res))}</div>`);
+    } else if (res?.code_check?.status === "issues_found" && res.code_check.details) {
+      blocks.push(`<div class="tflow-out">${esc(res.code_check.details)}</div>`);
+    }
+    return blocks.join("");
+  }
+  function tflowCmdSummary(name, res, isErr) {
+    if (!res) return "";
+    if (name === "run_tests") {
+      const summary = res.result || res.details || {};
+      if (typeof summary.summary === "string" && summary.summary.trim()) return summary.summary.trim().slice(0, 36);
+      return summary.passed ? "passed" : "failed";
+    }
+    const out = String(res.stdout || res.output || "");
+    const passMatch = out.match(/(\d+\s+passed(?:\s*,\s*\d+\s+failed)?)/i);
+    if (passMatch) return passMatch[1];
+    const failMatch = out.match(/(\d+\s+failed)/i);
+    if (failMatch) return failMatch[1];
+    const code = res.exit_code ?? res.exit ?? res.returncode;
+    if (isErr) return code != null && code !== 0 ? `exit ${code}` : "failed";
+    return code === 0 ? "ok" : "done";
+  }
+  function tflowCmdDetailHtml(args, res, isErr) {
+    const raw = isErr
+      ? tcardErrorText(res)
+      : String(res?.stdout || res?.output || res?.result?.stdout || res?.stderr || "").trim();
+    if (!raw) {
+      const cmd = String(args?.command || args?.cmd || "").trim();
+      return cmd ? `<div class="tflow-out">${esc(cmd)}</div>` : "";
+    }
+    const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+    const clipped = lines.slice(0, 24).join("\n") + (lines.length > 24 ? `\n… (${lines.length - 24} more lines)` : "");
+    return `<div class="tflow-out${isErr ? " is-err" : ""}">${esc(clipped.slice(0, 2200))}</div>`;
+  }
+  function tflowTickSummary(el, text, shimmer, isCmd) {
+    if (!el) return;
+    const cur = el.querySelector(":scope > .tflow-sum-line:not(.out)");
+    if (cur && cur.dataset.raw === text) {
+      const txt = cur.firstElementChild;
+      if (txt) {
+        txt.classList.toggle("tflow-shimmer", !!shimmer);
+        txt.classList.toggle("is-cmd", !!isCmd);
+      }
+      return;
+    }
+    const next = document.createElement("span");
+    next.className = "tflow-sum-line";
+    next.dataset.raw = text;
+    const txt = document.createElement("span");
+    txt.className = `tflow-sum-txt${shimmer ? " tflow-shimmer" : ""}${isCmd ? " is-cmd" : ""}`;
+    txt.textContent = text;
+    txt.title = text;
+    next.appendChild(txt);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (cur && !reduced) {
+      cur.classList.add("out");
+      setTimeout(() => cur.remove(), 220);
+      next.classList.add("in");
+    } else {
+      el.textContent = "";
+    }
+    el.appendChild(next);
+  }
+  function tflowActiveRowCopy(row) {
+    const name = row?.dataset?.name || "";
+    if (TFLOW_CMD_TOOLS.has(name)) {
+      const args = row._args || {};
+      const rawCmd = String(args.command || args.cmd || "").trim().replace(/\s+/g, " ");
+      const displayCmd = rawCmd || (name === "run_tests" ? "Running project tests…" : (row.querySelector(".tcard-label")?.textContent || "Running command…"));
+      return { text: displayCmd, isCmd: true };
+    }
+    return { text: row?.querySelector(".tcard-label")?.textContent || "Working…", isCmd: false };
+  }
+  function tflowExploreHeadline(exploreRows, live) {
+    const running = exploreRows.filter(r => r.classList.contains("running"));
+    if (live && running.length) {
+      const copy = tflowActiveRowCopy(running[running.length - 1]);
+      return { text: copy.text, shimmer: true, isCmd: copy.isCmd };
+    }
+    const mcpServers = [];
+    const seenMcp = new Set();
+    let localReads = 0;
+    let cmdCount = 0;
+    let otherCount = 0;
+    exploreRows.forEach(r => {
+      const n = r.dataset.name || "";
+      const cnt = Number(r.dataset.count) || 1;
+      const m = /^mcp_([^_]+)_/.exec(n);
+      if (m) {
+        const s = m[1].toLowerCase();
+        if (!seenMcp.has(s)) {
+          seenMcp.add(s);
+          mcpServers.push(typeof mcpDisplayName === "function" ? mcpDisplayName(m[1]) : m[1]);
+        }
+      } else if (TFLOW_CMD_TOOLS.has(n)) {
+        cmdCount += cnt;
+      } else if (/^(read_|list_directory|grep_files|find_|project_map|git_(status|log|diff|show|remote)|remote_(read|list))/.test(n)) {
+        localReads += cnt;
+      } else {
+        otherCount += cnt;
+      }
+    });
+    const parts = [];
+    if (mcpServers.length) {
+      const shown = mcpServers.slice(0, 3).join(", ");
+      parts.push(`Checked ${shown}${mcpServers.length > 3 ? ` +${mcpServers.length - 3}` : ""}`);
+    }
+    if (localReads > 0) {
+      parts.push(parts.length
+        ? `${localReads} local ${localReads === 1 ? "file" : "files"}`
+        : `Explored ${localReads} local ${localReads === 1 ? "file" : "files"}`);
+    }
+    if (cmdCount > 0) {
+      parts.push(`${parts.length ? "ran" : "Ran"} ${cmdCount} ${cmdCount === 1 ? "command" : "commands"}`);
+    }
+    if (otherCount > 0) {
+      parts.push(parts.length
+        ? `${otherCount} more`
+        : `Used ${otherCount} ${otherCount === 1 ? "tool" : "tools"}`);
+    }
+    if (!parts.length) {
+      const total = exploreRows.reduce((s, r) => s + (Number(r.dataset.count) || 1), 0);
+      return { text: `Checked ${total} step${total === 1 ? "" : "s"}`, shimmer: false, isCmd: false };
+    }
+    const failed = exploreRows.filter(r => r.classList.contains("err")).length;
+    if (failed) parts.push(`${failed} failed`);
+    return { text: parts.join(" · "), shimmer: false, isCmd: false };
+  }
+  function tcardSyncFlow(group, rows, searchOnly, live) {
+    const flowHost = group.querySelector(":scope > .tcard-flow");
+    if (!flowHost) return;
+    if (searchOnly || !rows.length) {
+      group.dataset.flowActive = "0";
+      group.dataset.flowExplore = "1";
+      group._flowActiveRow = null;
+      rows.forEach(r => r.classList.remove("tcard-row-promoted"));
+      flowHost.innerHTML = "";
+      return;
+    }
+    const existingByRow = new Map();
+    [...flowHost.children].forEach(el => {
+      if (el._srcRow) existingByRow.set(el._srcRow, el);
+    });
+    const exploreRows = [];
+    const prominentRows = [];
+    rows.forEach(r => {
+      const kind = tflowKind(r.dataset.name || "");
+      // File edits stay promoted as persistent clickable diff rows; searches,
+      // reads, MCP lookups, and shell commands animate smoothly in place on the
+      // single .tcard-head ticker line so the plan card never jumps in height.
+      const promoted = kind === "edit";
+      r.classList.toggle("tcard-row-promoted", promoted);
+      if (promoted) prominentRows.push({ row: r, kind });
+      else exploreRows.push(r);
+    });
+    group.dataset.flowActive = "1";
+    group.dataset.flowExplore = exploreRows.length > 0 ? "1" : "0";
+
+    // Sync desktop animated ticker head: active tool/command while running,
+    // stacked medallions + grouped summary ("... · ran N commands") when settled.
+    const flowIcons = group.querySelector(".tcard-flow-icons");
+    const flowSummary = group.querySelector(".tcard-flow-summary");
+    const flowRun = group.querySelector(".tcard-flow-run");
+    const runningExplore = exploreRows.filter(r => r.classList.contains("running"));
+    const activeRow = (live && runningExplore.length) ? runningExplore[runningExplore.length - 1] : null;
+    group._flowActiveRow = activeRow;
+
+    if (exploreRows.length > 0) {
+      let sliced;
+      if (activeRow) {
+        // Show the currently executing tool's own icon (search / MCP / >_).
+        sliced = [activeRow.dataset.name || ""];
+      } else {
+        const seen = new Set();
+        const iconNames = [];
+        // Prefer MCP brand logos first, then command icon, then local/other icons.
+        exploreRows.forEach(r => {
+          if (!/^mcp_/.test(r.dataset.name || "")) return;
+          const k = tcardIconKey(r.dataset.name);
+          if (!seen.has(k)) { seen.add(k); iconNames.push(r.dataset.name); }
+        });
+        exploreRows.forEach(r => {
+          if (!TFLOW_CMD_TOOLS.has(r.dataset.name || "")) return;
+          const k = tcardIconKey(r.dataset.name);
+          if (!seen.has(k)) { seen.add(k); iconNames.push(r.dataset.name); }
+        });
+        exploreRows.forEach(r => {
+          const k = tcardIconKey(r.dataset.name);
+          if (!seen.has(k)) { seen.add(k); iconNames.push(r.dataset.name); }
+        });
+        sliced = iconNames.slice(0, TCARD_HEAD_ICONS);
+      }
+      const fSig = sliced.join(",");
+      if (flowIcons && flowIcons.dataset.sig !== fSig) {
+        const changed = !!flowIcons.dataset.sig;
+        flowIcons.dataset.sig = fSig;
+        flowIcons.innerHTML = sliced.length
+          ? sliced.map(tcardIconHtml).join("")
+          : `<span class="tcard-ico" data-cat="read">${TFLOW_GLYPH.search}</span>`;
+        if (changed && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+          flowIcons.classList.remove("is-shifting");
+          void flowIcons.offsetWidth;
+          flowIcons.classList.add("is-shifting");
+        }
+      }
+      if (flowSummary) {
+        const hl = tflowExploreHeadline(exploreRows, live);
+        tflowTickSummary(flowSummary, hl.text, hl.shimmer, hl.isCmd);
+      }
+      if (flowRun) {
+        if (activeRow) {
+          const activeKind = TFLOW_CMD_TOOLS.has(activeRow.dataset.name || "") ? "cmd" : "explore";
+          tflowSyncRunningMeta(flowRun, activeRow, activeKind);
+        } else if (flowRun.childNodes.length) {
+          flowRun.innerHTML = "";
+        }
+      }
+    } else if (flowRun && flowRun.childNodes.length) {
+      flowRun.innerHTML = "";
+    }
+
+    // Reconcile standalone prominent rows by source row so open diffs never flicker
+    // when a completed command folds out into the grouped tools summary above.
+    const kept = new Set();
+    prominentRows.forEach(({ row, kind }, idx) => {
+      const name = row.dataset.name || "";
+      const args = row._args || {};
+      const res = row._result;
+      const st = tcardRowState(row);
+      const isRun = st === "running" || st === "waiting";
+      const isErr = st === "err";
+
+      let item = existingByRow.get(row);
+      if (!item) {
+        item = document.createElement("div");
+        item.className = "tflow-item";
+        item._srcRow = row;
+        item.innerHTML = `
+          <button type="button" class="tflow-line" aria-expanded="false">
+            <span class="tflow-ico" aria-hidden="true"></span>
+            <span class="tflow-verb"></span>
+            <span class="tflow-target"></span>
+            <span class="tflow-meta"></span>
+            <i class="ph ph-caret-right tflow-chev" aria-hidden="true"></i>
+          </button>
+          <div class="tflow-detail" hidden></div>`;
+        item.querySelector(".tflow-line").addEventListener("click", () => {
+          const willOpen = !item.classList.contains("open");
+          item.classList.toggle("open", willOpen);
+          item.querySelector(".tflow-line").setAttribute("aria-expanded", String(willOpen));
+          const det = item.querySelector(".tflow-detail");
+          if (willOpen) {
+            const k = item.dataset.kind;
+            const r = item._srcRow;
+            const html = k === "edit"
+              ? tflowBuildDiffHtml(r._args, r._result)
+              : tflowCmdDetailHtml(r._args, r._result, tcardRowState(r) === "err");
+            det.innerHTML = html || `<div class="tflow-empty">No extra details captured.</div>`;
+          }
+          det.hidden = !willOpen;
+          // Once a finished command is closed by the user, fold it into grouped tools.
+          if (!willOpen && item.dataset.kind === "cmd" && !item._srcRow?.classList.contains("running")) {
+            tcardSync(group);
+          }
+        });
+      }
+      kept.add(item);
+      const curAtIdx = flowHost.children[idx];
+      if (curAtIdx !== item) flowHost.insertBefore(item, curAtIdx || null);
+      item.dataset.kind = kind;
+      item.dataset.state = st;
+
+      const icoEl = item.querySelector(".tflow-ico");
+      const verbEl = item.querySelector(".tflow-verb");
+      const targetEl = item.querySelector(".tflow-target");
+      const metaEl = item.querySelector(".tflow-meta");
+
+      if (kind === "edit") {
+        icoEl.innerHTML = name === "delete_file" ? TFLOW_GLYPH.del : TFLOW_GLYPH.edit;
+        verbEl.textContent = tflowEditVerb(name, isRun);
+        verbEl.hidden = false;
+        const p = res?.path || args.path || row.dataset.path || "";
+        targetEl.textContent = shortPath(p) || "file";
+        targetEl.title = p;
+        targetEl.classList.toggle("tflow-shimmer", isRun);
+        verbEl.classList.toggle("tflow-shimmer", isRun);
+        if (isRun) {
+          tflowSyncRunningMeta(metaEl, row, "edit");
+        } else if (isErr) {
+          metaEl.innerHTML = `<span class="tc-del">failed</span>`;
+        } else if (Number.isFinite(res?.added) || Number.isFinite(res?.deleted)) {
+          metaEl.innerHTML = `<span class="tc-add">+${res.added || 0}</span> <span class="tc-del">−${res.deleted || 0}</span>`;
+        } else {
+          const cnt = Number(row.dataset.count) || 1;
+          metaEl.textContent = cnt > 1 ? `×${cnt}` : "";
+        }
+      } else {
+        icoEl.innerHTML = TFLOW_GLYPH.cmd;
+        verbEl.textContent = "";
+        verbEl.hidden = true;
+        verbEl.classList.remove("tflow-shimmer");
+        const rawCmd = String(args.command || args.cmd || "").trim().replace(/\s+/g, " ");
+        const displayCmd = rawCmd || (name === "run_tests" ? "Run project tests" : (row.querySelector(".tcard-label")?.textContent || "Command"));
+        targetEl.textContent = displayCmd;
+        targetEl.title = rawCmd || displayCmd;
+        targetEl.classList.toggle("tflow-shimmer", isRun);
+        if (isRun) {
+          tflowSyncRunningMeta(metaEl, row, "cmd");
+        } else {
+          const sum = tflowCmdSummary(name, res, isErr);
+          const durMs = Number(row.dataset.totalMs) || 0;
+          const durTxt = durMs >= 2000 ? `<span class="tflow-done-dur">${tflowFormatTimer(durMs)}</span>` : "";
+          metaEl.innerHTML = `${durTxt}${sum ? `<span class="${isErr ? "tc-del" : "tc-add"}">${esc(sum)}</span>` : ""}`;
+        }
+      }
+      if (item.classList.contains("open")) {
+        const det = item.querySelector(".tflow-detail");
+        const html = kind === "edit"
+          ? tflowBuildDiffHtml(args, res)
+          : tflowCmdDetailHtml(args, res, isErr);
+        if (det && html) det.innerHTML = html;
+      }
+    });
+    [...flowHost.children].forEach(el => {
+      if (!kept.has(el)) el.remove();
+    });
   }
   function tcardRowState(row) {
     if (row.classList.contains("running")) return row.dataset.waiting === "true" ? "waiting" : "running";
@@ -130,6 +553,14 @@ window.Acc.sections["tool-card"] = ({
     if (res !== undefined) {
       if (toolResultFailed(res)) parts.push(`<pre class="tcard-note err">${esc(tcardErrorText(res))}</pre>`);
       else if (row.dataset.name === "web_search" && res?.results?.length) parts.push(renderWebSearchChips(res.results));
+      else if (TFLOW_CMD_TOOLS.has(row.dataset.name || "")) {
+        const out = String(res?.stdout || res?.output || res?.result?.stdout || res?.stderr || "").trim();
+        if (out) {
+          const lines = out.replace(/\r\n?/g, "\n").split("\n");
+          const clipped = lines.slice(0, 20).join("\n") + (lines.length > 20 ? `\n… (${lines.length - 20} more lines)` : "");
+          parts.push(`<pre class="tcard-pre">${esc(clipped.slice(0, 1800))}</pre>`);
+        }
+      }
       if (res?.code_check?.status === "issues_found" && res.code_check.details) {
         parts.push(`<pre class="tcard-pre">${esc(res.code_check.details)}</pre>`);
       }
@@ -323,6 +754,7 @@ window.Acc.sections["tool-card"] = ({
     group.classList.toggle("has-err", failed > 0);
     const dropped = Number(group.closest(".bubble-row")?.dataset.dropped || 0);
     head.title = dropped > 0 ? `${dropped} older messages were trimmed from context this turn` : "";
+    tcardSyncFlow(group, rows, searchOnly, live);
   }
 
   // Running rows show how long they have been going, so a long command reads
@@ -350,6 +782,16 @@ window.Acc.sections["tool-card"] = ({
         text += lastOut ? ` · no output for ${tcardClock(quiet)}` : " · no output yet";
       }
       meta.textContent = text;
+    });
+    // Also update live desktop Flow timers in place without resetting the spinner SVG.
+    if (group._flowActiveRow && group._flowActiveRow.classList.contains("running")) {
+      const flowRun = group.querySelector(".tcard-flow-run");
+      const activeKind = TFLOW_CMD_TOOLS.has(group._flowActiveRow.dataset.name || "") ? "cmd" : "explore";
+      if (flowRun) tflowSyncRunningMeta(flowRun, group._flowActiveRow, activeKind);
+    }
+    group.querySelectorAll(":scope > .tcard-flow > .tflow-item").forEach(item => {
+      if (item.dataset.state !== "running" && item.dataset.state !== "waiting") return;
+      if (item._srcRow) tflowSyncRunningMeta(item.querySelector(".tflow-meta"), item._srcRow, item.dataset.kind);
     });
     return live;
   }
@@ -381,7 +823,7 @@ window.Acc.sections["tool-card"] = ({
     const activate = (e) => {
       const sources = e.target.closest(".tcard-sources");
       if (sources) { tcardToggleRow(sources.closest(".tcard-row")); return; }
-      if (e.target.closest("a, button, summary, .tcard-more")) return;
+      if (e.target.closest("a, button, summary, .tcard-more, .tcard-flow")) return;
       const line = e.target.closest(".tcard-line");
       if (line) { tcardToggleRow(line.closest(".tcard-row")); return; }
       if (e.target.closest(".tcard-head")) tcardSetOpen(group, group.classList.contains("collapsed"));
@@ -412,12 +854,17 @@ window.Acc.sections["tool-card"] = ({
     // Clear active cards from revealer deck
     const deck = $("#revealer-deck");
     if (deck) {
+      const colHost = bubble.parentNode;
+      const railHost = (stack && stack.parentNode && !stack.parentNode.classList?.contains("plan-tool-slot"))
+        ? stack.parentNode
+        : (colHost || row);
+      const railBefore = railHost === stack.parentNode ? stack : bubble;
       // Move red-team cards from the deck back to the chat row!
       const rail = deck.querySelector(".attack-rail");
       if (rail) {
         rail.classList.remove("revealer-card");
-        if (stack && stack.parentNode) {
-          stack.parentNode.insertBefore(rail, stack);
+        if (railHost && railBefore && railBefore.parentNode === railHost) {
+          railHost.insertBefore(rail, railBefore);
         } else {
           row.appendChild(rail);
         }
@@ -425,8 +872,8 @@ window.Acc.sections["tool-card"] = ({
       const osint = deck.querySelector(".osint-card");
       if (osint) {
         osint.classList.remove("revealer-card");
-        if (stack && stack.parentNode) {
-          stack.parentNode.insertBefore(osint, stack);
+        if (railHost && railBefore && railBefore.parentNode === railHost) {
+          railHost.insertBefore(osint, railBefore);
         } else {
           row.appendChild(osint);
         }
@@ -434,8 +881,8 @@ window.Acc.sections["tool-card"] = ({
       const secretRail = deck.querySelector(".secret-rail");
       if (secretRail) {
         secretRail.classList.remove("revealer-card");
-        if (stack && stack.parentNode) {
-          stack.parentNode.insertBefore(secretRail, stack);
+        if (railHost && railBefore && railBefore.parentNode === railHost) {
+          railHost.insertBefore(secretRail, railBefore);
         } else {
           row.appendChild(secretRail);
         }
@@ -494,7 +941,10 @@ window.Acc.sections["tool-card"] = ({
 
     tcardSetOpen(group, $("#app")?.dataset.activityDetail === "detailed");
     const col = bubble.parentNode;
-    if (col && bubble.nextSibling !== stack) col.insertBefore(stack, bubble.nextSibling);
+    // Desktop keeps the inline flow activity stream above the reply prose;
+    // phones preserve the post-bubble layout.
+    const isPhoneView = window.matchMedia && window.matchMedia("(max-width: 600px)").matches;
+    if (isPhoneView && col && bubble.nextSibling !== stack) col.insertBefore(stack, bubble.nextSibling);
   }
 
   function ensureToolActivityGroup(stack) {
@@ -507,15 +957,20 @@ window.Acc.sections["tool-card"] = ({
     group.innerHTML = `
       <div class="tcard-head" role="button" tabindex="0" aria-expanded="${open}">
         <span class="tcard-icons" aria-hidden="true"></span>
+        <span class="tcard-flow-icons" aria-hidden="true"></span>
         <span class="tcard-title" aria-live="polite"></span>
+        <span class="tcard-flow-summary" aria-live="polite"></span>
+        <span class="tcard-flow-run" aria-hidden="true"></span>
         <span class="tcard-meta"></span>
         <span class="tcard-state"></span>
         <i class="ph ph-caret-down tcard-caret" aria-hidden="true"></i>
+        <i class="ph ph-caret-right tcard-flow-chev" aria-hidden="true"></i>
       </div>
       <div class="tcard-body"><div class="tcard-inner">
         <div class="tcard-list" role="log"></div>
         <div class="tcard-extra"></div>
-      </div></div>`;
+      </div></div>
+      <div class="tcard-flow" aria-live="polite"></div>`;
     stack.appendChild(group);
     wireToolCard(group);
     return group;

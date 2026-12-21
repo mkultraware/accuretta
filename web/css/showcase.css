@@ -331,7 +331,8 @@
 }
 
 [data-theme="showcase"] #app .sb-usage-icon {
-  display: none;
+  background: transparent;
+  color: var(--fg);
 }
 
 [data-theme="showcase"] #app .sb-usage-btn {

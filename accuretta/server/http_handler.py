@@ -175,6 +175,10 @@ from accuretta.runtime.llama_update import llama_update_status
 from accuretta.runtime.llama_update import start_llama_update
 from accuretta.runtime.maya_install import maya_install_status
 from accuretta.runtime.maya_install import start_maya_install
+from accuretta.runtime.model_catalog import cancel_catalog_download
+from accuretta.runtime.model_catalog import catalog_status
+from accuretta.runtime.model_catalog import open_hf_search
+from accuretta.runtime.model_catalog import start_catalog_download
 from accuretta.runtime.llama_http import llama_ping
 from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_http import recommended_settings
@@ -430,6 +434,7 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-render-helpers.js",
     "web/ui/ui-llama-update.js",
     "web/ui/ui-maya-install.js",
+    "web/ui/ui-get-a-model.js",
     "web/ui/ui-effort-stream.js",
     "web/ui/ui-ctx-breakdown.js",
     "web/ui/ui-live-events.js",
@@ -459,7 +464,7 @@ STATIC_WHITELIST = {
     "web/js/security-scan-field.js", "web/js/rt-visuals.js", "web/js/agent-orb.js",
     "web/css/ui-refresh.css", "web/css/ui-pass.css",
     "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/opal.css",
-    "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js",
+    "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js", "web/css/phone.css",
     # notch overlay: the island UI (served unchanged) + its bridge wiring
     "accuretta-notch.html", "web/js/notch-wire.js", "web/js/notch-markdown.js",
     # brand assets — see index.html <link rel="..."> tags
@@ -563,6 +568,12 @@ class Handler(BaseHTTPRequestHandler):
             return ipaddress.ip_address((self.client_address or ("",))[0]).is_loopback
         except (ValueError, IndexError, TypeError):
             return False
+
+    def _from_this_pc(self) -> bool:
+        """The person is at this PC. Tailscale Serve (how a phone reaches the
+        app) connects from localhost too, but adds its login header; a header
+        sent by anyone else only makes the request look remote, never local."""
+        return self._peer_is_loopback() and not (self.headers.get("Tailscale-User-Login") or "").strip()
 
     def _request_ok(self) -> bool:
         if not (self._peer_ok() and self._host_ok()):
@@ -687,7 +698,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._serve_static("index.html")
             if p == "/notch":
                 return self._serve_notch_page()
-            if _offline_active and p.startswith(("/api/github/", "/api/remote/", "/api/mcp", "/api/link_preview", "/api/sandbox/setup")):
+            if _offline_active and p.startswith(("/api/github/", "/api/remote/", "/api/mcp", "/api/link_preview", "/api/sandbox/setup", "/api/models/catalog")):
                 return self._send_json(409, {"error": "This integration is disabled in offline mode."})
             if p.startswith("/api/"):
                 return self._handle_api_get(p, parsed)
@@ -711,7 +722,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if p == "/api/client-files/upload":
                 return self._handle_client_file_upload()
-            if _offline_active and p.startswith(("/api/github/", "/api/remote/", "/api/mcp", "/api/link_preview", "/api/sandbox/setup")):
+            if _offline_active and p.startswith(("/api/github/", "/api/remote/", "/api/mcp", "/api/link_preview", "/api/sandbox/setup", "/api/models/catalog")):
                 return self._send_json(409, {"error": "This integration is disabled in offline mode."})
             if p.startswith("/api/"):
                 return self._handle_api_post(p, parsed)
@@ -786,7 +797,7 @@ class Handler(BaseHTTPRequestHandler):
             "web/js/glyph-field.js", "web/js/security-scan-field.js", "web/js/rt-visuals.js",
             "web/js/agent-orb.js", "web/css/ui-refresh.css", "web/css/ui-pass.css",
             "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/opal.css",
-            "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js",
+            "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js", "web/css/phone.css",
             "accuretta-notch.html", "web/js/notch-wire.js", "web/js/notch-markdown.js",
             # The request-token wrapper: a stale cached copy can't recover a
             # page from a bridge restart.
@@ -945,6 +956,9 @@ class Handler(BaseHTTPRequestHandler):
             # the newest ready-made package.
             qs = urllib.parse.parse_qs(parsed.query)
             return self._send_json(200, maya_install_status(check=(qs.get("check") or [""])[0] == "1"))
+        if p == "/api/models/catalog":
+            # Curated models for Settings > Model > "Get a model".
+            return self._send_json(200, catalog_status())
         if p == "/api/llama-log":
             # Live tail of the llama.cpp backend's stdout/stderr — powers the
             # Backend terminal tab so model loads/reloads show real progress.
@@ -1610,6 +1624,19 @@ class Handler(BaseHTTPRequestHandler):
             # Install or update the ready-made Maya engine (rolls back on failure).
             code, payload = start_maya_install()
             return self._send_json(code, payload)
+        if p == "/api/models/catalog/download":
+            code, payload = start_catalog_download(body.get("id"))
+            return self._send_json(code, payload)
+        if p == "/api/models/catalog/cancel":
+            code, payload = cancel_catalog_download()
+            return self._send_json(code, payload)
+        if p == "/api/models/catalog/search":
+            # "Search for more": open the Hugging Face search in the default
+            # browser. It opens on this PC, so a paired phone can't start it.
+            if not self._from_this_pc():
+                return self._send_json(403, {"error": "Only on the machine running Accuretta."})
+            code, payload = open_hf_search()
+            return self._send_json(code, payload)
         if p == "/api/sandbox/setup":
             return self._send_json(200, start_sandbox_setup(reinstall=bool(body.get("reinstall"))))
         if p == "/api/sandbox/test":
@@ -1871,7 +1898,10 @@ class Handler(BaseHTTPRequestHandler):
                 "suggested": suggested,
             })
         if p == "/api/browse-folder":
-            # native OS folder picker, only on the machine running the bridge.
+            # native OS folder picker, only on the machine running the bridge:
+            # from a phone it would open on the PC, out of sight.
+            if not self._from_this_pc():
+                return self._send_json(403, {"error": "The folder picker opens on the PC: pick a folder there, or use Browse this computer."})
             title = (body.get("title") or "Pick a folder").strip()
             try:
                 import tkinter as tk
@@ -2110,9 +2140,10 @@ class Handler(BaseHTTPRequestHandler):
                 _start_vision_fallback_if_needed(s)
                 broadcast_event({"type": "models:update", "loaded_model": target})
                 # Compile the tool-call grammar now (background) so the first real turn
-                # emits structured tool_calls (see _warmup_tool_grammar). Skipped for Gemma,
-                # which runs text-tools.
-                if not _is_gemma_model(s.get("model") or target):
+                # emits structured tool_calls (see _warmup_tool_grammar). Skipped for Gemma
+                # (text-tools) and Project Maya (no lazy llama.cpp tool grammar; a dummy
+                # request only evicts the live KV + recurrent state).
+                if _llama.engine() != "maya" and not _is_gemma_model(s.get("model") or target):
                     threading.Thread(target=_warmup_tool_grammar, daemon=True).start()
             else:
                 if not _llama.is_running():
@@ -2401,7 +2432,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/prewarm":
             # llama-server keeps the model resident after startup, so "prewarm"
             # is just a 1-token ping that forces any lazy mmap to fault in.
+            # Project Maya eagerly loads and pins experts at startup and does not
+            # use llama.cpp's lazy tool grammar — sending a dummy "ok" turn there
+            # only wipes the active conversation's KV + recurrent cache.
             model = (body.get("model") or "local").strip() or "local"
+            if _llama.engine() == "maya":
+                return self._send_json(200, {"ok": True, "model": model, "skipped": "maya"})
             try:
                 payload = {
                     "model": model,
@@ -2535,6 +2571,14 @@ class Handler(BaseHTTPRequestHandler):
         # were seen already or rolled off the buffer (a `lost` marker says so).
         last_id = 0
         raw = (self.headers.get("Last-Event-ID") or "").strip()
+        if not raw:
+            # Explicit reconnects (e.g. mobile Safari waking from background)
+            # construct a fresh EventSource, which cannot set custom headers;
+            # accept ?last_event_id=<n> so missed ring-buffer events still replay.
+            req_path = getattr(self, "path", "") or ""
+            if "?" in req_path:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(req_path).query)
+                raw = (qs.get("last_event_id", [""])[0] or "").strip()
         if raw.isdigit():
             try:
                 last_id = int(raw)
@@ -3024,28 +3068,36 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
         final_sent = False
+        client_gone = False
 
         def emit(evt: dict):
-            nonlocal final_sent
+            nonlocal final_sent, client_gone
             if evt.get("type") == "final":
                 final_sent = True
             if research_id and evt.get("type") == "final":
                 evt["message"]["_research"] = _research_store.finish(research_id, chat_id)
             evt = {**evt, "chat_id": chat_id}
-            # The shared bus first. Once the requesting page has gone (Stop aborts
-            # its fetch, a tab closes) the write below raises, and an event put on
-            # the bus only after it never reached the other surfaces. That lost
-            # chat_end while a few late deltas still went out, so a page mirroring
-            # the turn waited for an end that never came and sat in "streaming".
+            # Broadcast to the shared SSE bus first so every connected or
+            # reconnecting surface (including a mobile browser waking after iOS
+            # suspends its POST stream) sees the full turn lifecycle.
             broadcast_event(evt)
             if evt.get("type") == "chat_start":
                 self._turn_bus = {"chat_id": chat_id, "ended": False}
             elif evt.get("type") == "chat_end" and self._turn_bus:
                 self._turn_bus["ended"] = True
-            self.wfile.write(b"data: ")
-            self.wfile.write(json.dumps(evt, ensure_ascii=False).encode("utf-8"))
-            self.wfile.write(b"\n\n")
-            self.wfile.flush()
+            if client_gone:
+                return
+            try:
+                self.wfile.write(b"data: ")
+                self.wfile.write(json.dumps(evt, ensure_ascii=False).encode("utf-8"))
+                self.wfile.write(b"\n\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                # Keep run_chat_turn alive when the requesting HTTP response
+                # socket drops (e.g. iOS Safari backgrounding or Tailscale roam).
+                # Explicit user Stop cancels via POST /api/cancel; a dropped
+                # socket lets the PC finish, persist, and broadcast on /api/events.
+                client_gone = True
 
         emit({"type": "chat_start", "chat_id": chat_id})
         # Reflect the hands-free state on every surface for this turn. The latch

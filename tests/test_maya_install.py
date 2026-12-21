@@ -60,10 +60,13 @@ class PackageDirMixin:
             patcher = patch.object(mod, "MAYA_PACKAGE_DIR", self.pkg)
             patcher.start()
             self.addCleanup(patcher.stop)
-        # no checkout anywhere: an empty home and no env override
+        # no checkout anywhere: an empty home, no fixed-drive checkouts, and no env override
         home = patch.object(mf.Path, "home", lambda: Path(tempfile.mkdtemp()))
         home.start()
         self.addCleanup(home.stop)
+        drives = patch.object(mf, "_drive_roots", lambda: [])
+        drives.start()
+        self.addCleanup(drives.stop)
         env = patch.dict(mf.os.environ, {"ACCURETTA_MAYA_DIR": ""})
         env.start()
         self.addCleanup(env.stop)
@@ -104,6 +107,26 @@ class FindPackageTests(PackageDirMixin, unittest.TestCase):
         for bad in ("../x", "..", "", "a/b"):
             self.activate(bad)
             self.assertIsNone(mf.active_maya_package(), bad)
+
+    def test_dual_package_provides_nemochonk_engine_too(self):
+        # Older ik2-only packages return {} for nemochonk.
+        _package_tree(self.pkg / "2026.11.24.1643", "2026.11.24.1643")
+        self.activate("2026.11.24.1643")
+        self.assertEqual(mf.find_maya_engine("nemochonk"), {})
+
+        # Unified packages carrying maya-nemochonk.exe + its tokenizer tool serve both families.
+        root = _package_tree(self.pkg / "2026.12.21.1440", "2026.12.21.1440")
+        (root / "build" / "maya-nemochonk.exe").write_bytes(b"MZ nc")
+        (root / "tools" / "nemochonk_extract_tokenizer.py").write_bytes(b"# nc tok")
+        manifest = json.loads((root / "accuretta-maya.json").read_text(encoding="utf-8"))
+        manifest["nemochonk_engine"] = "build/maya-nemochonk.exe"
+        (root / "accuretta-maya.json").write_text(json.dumps(manifest), encoding="utf-8")
+        mf._MAYA_MANIFEST_CACHE.clear()
+        self.activate("2026.12.21.1440")
+        nc = mf.find_maya_engine("nemochonk")
+        self.assertEqual((nc["kind"], nc["family"], nc["version"]), ("package", "nemochonk", "2026.12.21.1440"))
+        self.assertTrue(nc["engine"].endswith("maya-nemochonk.exe"))
+        self.assertTrue(nc["tokenizer_tool"].endswith("nemochonk_extract_tokenizer.py"))
 
     def test_package_runner_loads_pylib_when_python_ignores_pythonpath(self):
         # Embeddable Windows Python (shipped by the installer) uses a ._pth file

@@ -751,17 +751,242 @@ window.Acc.sections["file-tree"] = ({
     }
   }
 
+  // Desktop inline approval cards live directly inside the active turn's chat
+  // flow (matching the calm Scandinavian Flow layout), while phones and
+  // background-session approvals stay in #revealer-deck untouched.
+  const _approvalPhoneMq = window.matchMedia ? window.matchMedia("(max-width: 600px)") : null;
+  function _isApprovalPhone() { return !!(_approvalPhoneMq && _approvalPhoneMq.matches); }
+  function _inlineApprovalHost(a) {
+    if (_isApprovalPhone() || !a) return null;
+    if (a.chat_id && state.chatId && String(a.chat_id) !== String(state.chatId)) return null;
+    const liveCol = (state.liveTurn?.row?.isConnected && (!a.chat_id || String(state.liveTurn.chatId) === String(a.chat_id)))
+      ? state.liveTurn.row.querySelector(".bubble-col")
+      : null;
+    if (liveCol) return liveCol;
+    const cols = document.querySelectorAll("#chat-inner > .bubble-row:not(.user) > .bubble-col");
+    return cols.length ? cols[cols.length - 1] : null;
+  }
+  function _bindHoldButtons(scope, approvalId) {
+    scope.querySelectorAll(".perm-btn-hold").forEach(holdBtn => {
+      let holdTimer = null;
+      const fill = holdBtn.querySelector(".hold-fill");
+      const startHold = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (holdTimer) return;
+        const t0 = Date.now();
+        holdBtn.classList.add("holding");
+        holdTimer = setInterval(() => {
+          const pct = Math.min(100, ((Date.now() - t0) / 1500) * 100);
+          if (fill) fill.style.width = pct + "%";
+          if (pct >= 100) {
+            clearInterval(holdTimer);
+            holdTimer = null;
+            decideApproval(approvalId, "approve", false);
+          }
+        }, 30);
+      };
+      const cancelHold = () => {
+        if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+        holdBtn.classList.remove("holding");
+        if (fill) fill.style.width = "0%";
+      };
+      holdBtn.addEventListener("mousedown", startHold);
+      holdBtn.addEventListener("touchstart", startHold, { passive: false });
+      ["mouseup", "mouseleave", "touchend", "touchcancel"].forEach(ev =>
+        holdBtn.addEventListener(ev, cancelHold));
+      holdBtn.addEventListener("click", (e) => e.stopPropagation());
+    });
+  }
+  function _inlineApprovalStageHtml(a, queuedCount = 0) {
+    const checklistHtml = renderPermissionsChecklist(a);
+    const softReasons = Array.isArray(a.details?.soft_reasons) ? a.details.soft_reasons.map(String) : [];
+    const desc = softReasons.length
+      ? `Asks because it ${softReasons[0]}${softReasons.length > 1 ? ` (+${softReasons.length - 1} more)` : ""}.`
+      : (a.command ? String(a.command).slice(0, 160) : "Review and confirm before this action runs.");
+    const reasonsHtml = softReasons.length
+      ? `<div class="permissions-soft-reasons">
+          <div class="permissions-soft-reasons-title">Why it asked</div>
+          ${softReasons.map(r => `<div class="permission-item">
+            <span class="permission-item-icon warning"><i class="ph ph-warning"></i></span>
+            <span class="permission-item-text">It ${esc(r)}</span>
+          </div>`).join("")}
+        </div>`
+      : "";
+    const rememberId = `iac-remember-${String(a.id).replace(/[^A-Za-z0-9_-]/g, "")}`;
+    const queuePill = queuedCount > 1
+      ? `<span class="iac-queue-pill">1 of ${queuedCount}</span>`
+      : "";
+    return `
+      <div class="iac-top">
+        <span class="iac-icon" aria-hidden="true">${approvalIconSvg(a)}</span>
+        <div class="iac-copy">
+          <div class="iac-title-row">
+            <span class="iac-title">${esc(a.title || "Review requested action")}</span>
+            ${queuePill}
+          </div>
+          <p class="iac-desc">${esc(desc)}</p>
+        </div>
+        <span class="iac-status" hidden></span>
+      </div>
+      ${a.details && a.details.critical ? `<div class="permissions-critical iac-critical"><i class="ph ph-warning-octagon"></i> ${esc(a.details.critical_note || "Protected operation - press and HOLD to confirm.")}</div>` : ""}
+      <div class="iac-details" hidden>
+        ${reasonsHtml}
+        <div class="permissions-checklist">${checklistHtml}</div>
+        ${a.details && a.details.allow_always ? `<div class="permissions-options">
+          <label class="permission-option-label">
+            <input type="checkbox" class="iac-remember" id="${esc(rememberId)}">
+            <span class="custom-checkbox"></span>
+            <span>${esc(a.details.allow_always_label || "Remember this action for this session")}</span>
+          </label>
+        </div>` : ""}
+      </div>
+      <div class="iac-foot">
+        <button type="button" class="iac-details-btn" aria-expanded="false">Details</button>
+        <div class="iac-actions">
+          <button type="button" class="iac-btn iac-btn-deny" data-act="deny">Deny</button>
+          ${a.details && a.details.critical
+            ? `<button type="button" class="iac-btn iac-btn-approve perm-btn-hold"><span class="hold-fill"></span><span class="hold-label">Hold to approve</span></button>`
+            : `<button type="button" class="iac-btn iac-btn-approve" data-act="approve">Approve</button>`}
+        </div>
+      </div>`;
+  }
+
+  function _wireInlineApprovalStage(card, a) {
+    const detBtn = card.querySelector(".iac-details-btn");
+    const detBox = card.querySelector(".iac-details");
+    if (detBtn && detBox) {
+      detBtn.addEventListener("click", () => {
+        const open = detBox.hidden;
+        detBox.hidden = !open;
+        detBtn.textContent = open ? "Hide details" : "Details";
+        detBtn.setAttribute("aria-expanded", String(open));
+      });
+    }
+    _bindHoldButtons(card, a.id);
+    card.querySelectorAll('[data-act="approve"]').forEach(b => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const remember = !!card.querySelector(".iac-remember")?.checked;
+      decideApproval(a.id, "approve", remember);
+    }));
+    card.querySelectorAll('[data-act="deny"]').forEach(b => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      decideApproval(a.id, "deny");
+    }));
+  }
+
+  // Paint or smoothly morph the single inline approval card for this turn.
+  function _paintInlineApprovalCard(card, a, queuedCount, animateMorph) {
+    clearTimeout(card._settleTimer);
+    clearTimeout(card._removeTimer);
+    card._settleTimer = 0;
+    card._removeTimer = 0;
+    delete card.dataset.decision;
+    card.classList.remove("iac-dismissing");
+    card.dataset.approvalId = String(a.id);
+    let stage = card.querySelector(":scope > .iac-stage");
+    if (!stage) {
+      stage = document.createElement("div");
+      stage.className = "iac-stage";
+      card.innerHTML = "";
+      card.appendChild(stage);
+    }
+    const apply = () => {
+      stage.innerHTML = _inlineApprovalStageHtml(a, queuedCount);
+      _wireInlineApprovalStage(card, a);
+      if (animateMorph && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+        stage.classList.remove("iac-morph-out");
+        stage.classList.remove("iac-morph-in");
+        void stage.offsetWidth;
+        stage.classList.add("iac-morph-in");
+      }
+    };
+    if (animateMorph && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      stage.classList.add("iac-morph-out");
+      clearTimeout(card._morphTimer);
+      card._morphTimer = setTimeout(() => { card._morphTimer = 0; apply(); }, 130);
+    } else {
+      apply();
+    }
+  }
+
+  function _buildInlineApprovalCard(a, queuedCount = 0) {
+    const card = document.createElement("div");
+    card.className = "inline-approval-card";
+    _paintInlineApprovalCard(card, a, queuedCount, false);
+    return card;
+  }
+
   function renderApprovals() {
     renderChatList();
     const deck = $("#revealer-deck");
     if (!deck) return;
-    
-    const approvals = [...state.approvals.values()];
+
+    const allApprovals = [...state.approvals.values()];
+    const liveIds = new Set(allApprovals.map(a => String(a.id)));
+
+    // Group desktop active-chat approvals by their turn host so ONE single card
+    // handles every gate in that turn, morphing smoothly from one to the next.
+    const inlineByHost = new Map();
+    const deckApprovals = [];
+    allApprovals.forEach(a => {
+      const host = _inlineApprovalHost(a);
+      if (host) {
+        if (!inlineByHost.has(host)) inlineByHost.set(host, []);
+        inlineByHost.get(host).push(a);
+      } else {
+        deckApprovals.push(a);
+      }
+    });
+
+    // Clean up stale undecided inline cards (resolved externally or on resize to phone).
+    document.querySelectorAll("#chat-inner .inline-approval-card").forEach(card => {
+      const host = card.parentElement;
+      const hostList = inlineByHost.get(host);
+      if (_isApprovalPhone()) { card.remove(); return; }
+      if (card.dataset.decision) return; // settled card stays (or morphs below)
+      if (!hostList && !liveIds.has(card.dataset.approvalId)) card.remove();
+    });
+
+    // Mount or morph the single card per host.
+    for (const [host, list] of inlineByHost.entries()) {
+      const front = list[0];
+      let card = host.querySelector(":scope > .inline-approval-card");
+      if (!card) {
+        card = _buildInlineApprovalCard(front, list.length);
+        const plan = host.querySelector(":scope > #plan-panel");
+        const stack = host.querySelector(":scope > .tool-stack");
+        const bubble = host.querySelector(":scope > .bubble");
+        const anchor = (stack && stack.parentElement === host) ? stack : plan;
+        if (anchor && anchor.nextSibling) host.insertBefore(card, anchor.nextSibling);
+        else if (bubble) host.insertBefore(card, bubble);
+        else host.appendChild(card);
+      } else if (card.dataset.approvalId === String(front.id) && !card.dataset.decision) {
+        // Same gate still pending: only refresh queue pill without touching open details.
+        const titleRow = card.querySelector(".iac-title-row");
+        let pill = card.querySelector(".iac-queue-pill");
+        if (list.length > 1) {
+          if (!pill && titleRow) {
+            pill = document.createElement("span");
+            pill.className = "iac-queue-pill";
+            titleRow.appendChild(pill);
+          }
+          if (pill) pill.textContent = `1 of ${list.length}`;
+        } else if (pill) {
+          pill.remove();
+        }
+      } else {
+        // Smoothly morph the existing card into the next gated approval!
+        _paintInlineApprovalCard(card, front, list.length, true);
+      }
+    }
+
+    const approvals = deckApprovals;
+    const deckIds = new Set(approvals.map(a => String(a.id)));
     deck.classList.toggle("has-approval", approvals.length > 0);
-    const liveIds = new Set(approvals.map(a => String(a.id)));
     const existing = new Map();
     deck.querySelectorAll(".revealer-card.permissions").forEach(card => {
-      if (liveIds.has(card.dataset.approvalId)) existing.set(card.dataset.approvalId, card);
+      if (deckIds.has(card.dataset.approvalId)) existing.set(card.dataset.approvalId, card);
       else card.remove();
     });
     if (!approvals.length) {
@@ -861,37 +1086,7 @@ window.Acc.sections["file-tree"] = ({
       // Critical (protected) approvals: approve is press-and-HOLD (1.5s) so a
       // single mis-click can't push through a registry/System32 change. One
       // hold button sits on the strip's line and one in the open details.
-      card.querySelectorAll(".perm-btn-hold").forEach(holdBtn => {
-        let holdTimer = null;
-        const fill = holdBtn.querySelector(".hold-fill");
-        const startHold = (e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          if (holdTimer) return;
-          const t0 = Date.now();
-          holdBtn.classList.add("holding");
-          holdTimer = setInterval(() => {
-            const pct = Math.min(100, ((Date.now() - t0) / 1500) * 100);
-            if (fill) fill.style.width = pct + "%";
-            if (pct >= 100) {
-              clearInterval(holdTimer);
-              holdTimer = null;
-              decideApproval(a.id, "approve", false);
-            }
-          }, 30);
-        };
-        const cancelHold = () => {
-          if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
-          holdBtn.classList.remove("holding");
-          if (fill) fill.style.width = "0%";
-        };
-        holdBtn.addEventListener("mousedown", startHold);
-        holdBtn.addEventListener("touchstart", startHold, { passive: false });
-        ["mouseup", "mouseleave", "touchend", "touchcancel"].forEach(ev =>
-          holdBtn.addEventListener(ev, cancelHold));
-        // The line's hold button sits in the head, whose click opens details.
-        holdBtn.addEventListener("click", (e) => e.stopPropagation());
-      });
+      _bindHoldButtons(card, a.id);
       // Bind both the head quick-actions and the body buttons; stopPropagation
       // keeps a head click from toggling the card's collapse. With "remember this
       // action for this session" ticked, approve with always=true so the bridge
@@ -909,6 +1104,7 @@ window.Acc.sections["file-tree"] = ({
       deck.appendChild(card);
     });
   }
+  _approvalPhoneMq?.addEventListener?.("change", () => renderApprovals());
 
   // A new approval can arrive twice (the turn's own stream and the shared
   // one); only the first draws the card and plays the sound. One already
@@ -924,6 +1120,29 @@ window.Acc.sections["file-tree"] = ({
   }
 
   async function decideApproval(id, decision, always) {
+    const resolved = state.approvals.get(id);
+    if (resolved) reflectApprovalInLiveTurn(resolved, decision);
+    const normDec = decision === "approve" ? "approved" : "denied";
+    document.querySelectorAll(`#chat-inner .inline-approval-card[data-approval-id="${CSS.escape(String(id))}"]`).forEach(card => {
+      card.dataset.decision = normDec;
+      const status = card.querySelector(".iac-status");
+      if (status) { status.textContent = normDec === "approved" ? "Approved" : "Denied"; status.hidden = false; }
+      card.querySelector(".iac-actions")?.remove();
+      card.querySelector(".iac-queue-pill")?.remove();
+      // Briefly show Approved / Denied, then collapse cleanly out of chat if no
+      // next approval morphs into this card (never leave a settled summary bar).
+      clearTimeout(card._settleTimer);
+      clearTimeout(card._removeTimer);
+      card._settleTimer = setTimeout(() => {
+        card._settleTimer = 0;
+        if (!card.isConnected || !card.dataset.decision) return;
+        card.classList.add("iac-dismissing");
+        card._removeTimer = setTimeout(() => {
+          card._removeTimer = 0;
+          if (card.classList.contains("iac-dismissing")) card.remove();
+        }, 250);
+      }, 600);
+    });
     decidedApprovals.add(id);
     state.approvals.delete(id);
     renderApprovals();
@@ -996,6 +1215,7 @@ window.Acc.sections["file-tree"] = ({
     let trayOpen = false;
     let pinned = null;         // a row picked from the list holds the line while its details are open
     let restTimer = 0;
+    let settleTimer = 0;
 
     const setClass = (el, name, on) => {
       if (el.classList.contains(name) !== on) el.classList.toggle(name, on);
@@ -1112,6 +1332,27 @@ window.Acc.sections["file-tree"] = ({
           restTimer = setTimeout(() => strip.classList.remove("strip-rest-in"), 320);
         }
         setClass(strip, "inbox-on", on);
+        // On a phone an approval takes the prompt box's place: the box grows
+        // into the whole request and folds back once it's answered
+        // (workbench.css, ".composer-wrap.asking"). A class, not :has(), for
+        // the Safari reason above.
+        const wrap = strip.closest(".composer-wrap");
+        if (wrap) {
+          // Only an approval for the chat on screen takes the box; one from
+          // another chat stays on the strip (and the phone's Now screen lists it).
+          const front = items[0]?.el;
+          const request = front?.classList.contains("permissions")
+            ? [...state.approvals.values()].find(a => String(a.id) === front.dataset.approvalId) : null;
+          const asking = !!request && (!request.chat_id || request.chat_id === state.chatId);
+          if (!asking && wrap.classList.contains("asking")) {
+            // Answered: the box settles back in.
+            wrap.classList.add("settle");
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(() => wrap.classList.remove("settle"), 420);
+          }
+          setClass(wrap, "asking", asking);
+          setClass(document.body, "m-asking", asking);
+        }
       }
     }
 
@@ -1161,6 +1402,9 @@ window.Acc.sections["file-tree"] = ({
     new MutationObserver(sync).observe(stack, {
       childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden"],
     });
+    // Opening another chat changes which approval belongs to the box, with no
+    // change in the strip itself: renderMessages calls this.
+    window.Acc.syncComposerInbox = sync;
     sync();
   }
 

@@ -1,0 +1,588 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The phone layout: screens 600px wide or less. Designed for a dark, quiet
+   mobile chat page: the answer as plain text, your message as a soft bubble on
+   the right, one line for "worked for", small actions on the right, and a
+   compact prompt box (one text line, then + · model · access … send).
+
+   Away from the desk the app is for watching a run, answering approvals,
+   quick chats and starting work, so the header is the menu, the chat's title
+   with one status line (the folder chip and what the agent is doing), and
+   task details. Tools made for a desk step aside.
+
+   This file loads last and every layout rule sits in the phone query, so the
+   desktop never sees it. The JavaScript that goes with it: the layout switch
+   in ui-render-helpers.js (moves the folder chip into the header and the model
+   into the bottom row), renderPhoneStatus in ui-shell-tab.js (the status
+   line) and watchComposerInbox in ui-file-tree.js (.asking / body.m-asking
+   while an approval waits). */
+
+#app .topbar .m-chat-status { display: none; }
+/* parts only the phone's Sessions sheet shows (ui-sidebar.js, wbChatRow) */
+#sidebar :is(.m-sb-head, .sb-link-sub), #chatlist .wb-row-preview { display: none; }
+#app .topbar :is(#m-back, .m-home-mark, #m-search), #chat-inner .bubble-when { display: none; }
+
+/* No hover on a touch screen, so no hover tooltips. */
+@media (hover: none) {
+  .acc-tooltip { display: none !important; }
+}
+
+@media (max-width: 600px) {
+  /* ---------- Header ---------- */
+  #app .topbar {
+    height: 52px; min-height: 52px; padding: 0 4px; gap: 0;
+    border: 0 !important; background: var(--bg) !important; box-shadow: none !important;
+  }
+  #app .topbar::after, #app .topbar::before { display: none !important; }
+  /* In a chat: ← back to Now, the title with its status line, task details.
+     On Now: the mark, the folder chip, search and Settings. The Sessions
+     sheet (☰) isn't used on phones: Now lists every session. */
+  #app .topbar :is(#btn-toggle-sidebar-m, #btn-settings-m, #btn-mobile-menu) { display: none !important; }
+  #app .topbar :is(#m-back, #m-search, #btn-settings-m, #btn-task-details) {
+    width: 44px; height: 44px; min-width: 44px; border: 0; border-radius: 12px; background: none; box-shadow: none;
+    color: var(--fg); font-size: 21px;
+  }
+  body:not(.m-now) #app .topbar #m-back { display: inline-flex; align-items: center; justify-content: center; }
+  body.m-now #app .topbar :is(#m-back, #btn-task-details) { display: none !important; }
+  body.m-now #app .topbar .m-home-mark { display: block !important; flex: 0 0 auto; width: 26px; height: 21px; margin: 0 6px 0 12px; }
+  body.m-now #app .topbar :is(#m-search, #btn-settings-m) { display: inline-flex !important; align-items: center; justify-content: center; }
+  body.m-now #app .topbar #btn-settings-m { order: 99; }
+  body.m-now #app .topbar .path { justify-content: flex-start; }
+  body.m-now #app .topbar .topbar-chat-context { align-items: flex-start !important; }
+  body.m-now #app .topbar :is(#chat-title, #m-chat-status-text) { display: none !important; }
+  body.m-now #app .topbar .m-chat-status > #project-chip { height: 32px; padding: 0 8px; font-size: 14px; color: var(--fg); }
+  #app .status-line { display: none !important; }
+  /* header and conversation only: the hidden status bar must not leave a row */
+  #app .center { grid-template-rows: auto minmax(0, 1fr) !important; }
+  #app .topbar .path { flex: 1 1 auto; min-width: 0; justify-content: center; }
+  /* desktop's separate folder/branch badge duplicates the mobile #project-chip
+     in #m-chat-status and shoves the centered title off-axis */
+  #app .topbar #topbar-project-context { display: none !important; }
+  #app .topbar .topbar-chat-context {
+    display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; max-width: 100%;
+  }
+  #app .topbar .topbar-chat-context > :is(.ph, .sep, #chat-meta) { display: none !important; }
+  #app .topbar #chat-title {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--fg); font: 600 16px/1.2 var(--font-sans); letter-spacing: -0.01em; text-transform: none;
+  }
+  #app .topbar .m-chat-status {
+    display: flex; align-items: center; justify-content: center; gap: 0; max-width: 100%; min-width: 0;
+    color: var(--fg-muted); font: 400 12px/1.2 var(--font-sans); white-space: nowrap;
+  }
+  #app .topbar #m-chat-status-text { overflow: hidden; text-overflow: ellipsis; }
+  /* the folder chip, moved here on phones: plain text you can tap */
+  #app .topbar .m-chat-status > #project-chip {
+    display: inline-flex; align-items: center; gap: 3px; min-height: 0; height: 22px; max-width: 46vw; margin: 0; padding: 0 2px;
+    border: 0 !important; border-radius: 6px; background: none !important; box-shadow: none !important;
+    color: var(--fg-muted); font: 400 12px/1.2 var(--font-sans);
+  }
+  #app .topbar .m-chat-status > #project-chip .ph-folder-simple { display: none; }
+  #app .topbar .m-chat-status > #project-chip .project-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app .topbar .m-chat-status > #project-chip .project-chip-caret { font-size: 10px; opacity: .7; }
+  #app .topbar .m-chat-status > #project-chip + #m-chat-status-text::before { content: "·"; margin: 0 5px; }
+  body.m-asking #app .topbar #m-chat-status-text { font-size: 0; }
+  body.m-asking #app .topbar #m-chat-status-text::after { content: "waiting for you"; color: var(--warning); font-size: 12px; }
+
+  /* ---------- The conversation ---------- */
+  #app #chat-inner { padding: 6px 18px 28px; }
+  #app #chat-inner > .bubble-row { gap: 0; margin: 0 0 22px; padding: 0; }
+  #app #chat-inner > .bubble-row > .avatar { display: none !important; }
+  #app #chat-inner > .bubble-row > .bubble-col {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; row-gap: 10px;
+    width: 100%; max-width: 100%; min-width: 0; margin: 0;
+  }
+  #app #chat-inner > .bubble-row > .bubble-col > * { grid-column: 1 / -1; min-width: 0; margin: 0; }
+
+  /* yours: a soft bubble on the right, nothing under it */
+  #app #chat-inner > .bubble-row.user > .bubble-col { justify-items: end; }
+  #app #chat-inner .bubble.user {
+    max-width: 82%; margin: 0; padding: 11px 16px;
+    border: 1px solid color-mix(in srgb, var(--fg) 9%, transparent) !important; border-radius: 22px !important;
+    background: var(--bg-inset) !important; box-shadow: none !important;
+    color: var(--fg); font: 400 15.5px/1.42 var(--font-sans);
+  }
+  #app #chat-inner .bubble.user::before, #app #chat-inner .bubble.user::after { display: none !important; }
+  #app #chat-inner .bubble.user p { margin: 0; }
+  #app #chat-inner > .bubble-row.user .bubble-col > .bubble-meta { display: none !important; }
+  /* under it, on the right: when, copy, edit — pulled tight to the bubble */
+  #app #chat-inner > .bubble-row.user .bubble-col > .bubble-actions { justify-self: end; margin: -9px -4px 0 0; }
+  #app #chat-inner > .bubble-row.user .bubble-actions .bubble-when { order: -2; margin: 0 3px 0 0; }
+
+  /* the answer: inline plan card (if active), "worked for", the steps, then plain text */
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > #plan-panel { order: -1; }
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > .think-line { order: 0; }
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > .tool-stack { order: 1; }
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > .bubble.agent { order: 2; }
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > .bubble-actions { order: 3; }
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > .task-handoff { order: 4; }
+  /* inline model plan checklist: quiet rounded dark card, 2x2 pulsing dot grid
+     for the active step, hollow circle for pending, dimmed check for done */
+  #app #plan-panel {
+    position: static !important; top: auto !important; right: auto !important; left: auto !important; z-index: auto;
+    width: 100% !important; max-width: none !important; margin: 0 0 2px; box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); border-radius: 16px;
+    background: color-mix(in srgb, var(--fg) 2.5%, var(--bg)); box-shadow: none;
+    backdrop-filter: none; -webkit-backdrop-filter: none; cursor: pointer;
+  }
+  #app #plan-panel .plan-head { display: none !important; }
+  #app #plan-panel .plan-body {
+    display: flex !important; flex-direction: column; gap: 11px; max-height: none; padding: 13px 15px; overflow: visible;
+  }
+  #app #plan-panel .plan-step {
+    display: flex; align-items: center; gap: 12px; padding: 0;
+    color: color-mix(in srgb, var(--fg) 90%, transparent); font: 400 14.5px/1.35 var(--font-sans);
+  }
+  #app #plan-panel .plan-ico {
+    position: relative; width: 18px; height: 18px; flex: 0 0 18px; display: inline-grid; place-items: center;
+  }
+  #app #plan-panel .plan-ico > i { font-size: 16px; }
+  #app #plan-panel .plan-step .ph-circle { color: color-mix(in srgb, var(--fg) 42%, transparent); }
+  #app #plan-panel .plan-step .ph-check-circle { color: color-mix(in srgb, var(--fg) 46%, transparent); }
+  #app #plan-panel .plan-step.is-active .ph-arrow-circle-right { display: none; opacity: 0; }
+  #app #plan-panel .plan-step.is-active .plan-dots {
+    display: grid; grid-template-columns: repeat(2, 4.5px); grid-template-rows: repeat(2, 4.5px); gap: 3px;
+  }
+  #app #plan-panel .plan-dots > i {
+    display: block; width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--fg);
+    animation: m-plan-dot 1.2s ease-in-out infinite;
+  }
+  #app #plan-panel .plan-dots > i:nth-child(1) { animation-delay: 0s; }
+  #app #plan-panel .plan-dots > i:nth-child(2) { animation-delay: .18s; }
+  #app #plan-panel .plan-dots > i:nth-child(4) { animation-delay: .36s; }
+  #app #plan-panel .plan-dots > i:nth-child(3) { animation-delay: .54s; }
+  #app #plan-panel .plan-text {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #app #plan-panel.m-plan-expanded .plan-step { align-items: flex-start; }
+  #app #plan-panel.m-plan-expanded .plan-ico { margin-top: 2px; }
+  #app #plan-panel.m-plan-expanded .plan-text { white-space: normal; overflow: visible; text-overflow: clip; }
+  #app #plan-panel .plan-step.is-active .plan-text {
+    color: var(--fg); animation: none; -webkit-mask: none; mask: none;
+  }
+  #app #plan-panel .plan-step.is-done .plan-text { color: var(--fg-muted); opacity: .66; }
+  #app #plan-panel .plan-step.is-done .plan-label { background-size: 0 1px; }
+  #app #chat-inner .bubble.agent {
+    margin: 0; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important;
+    color: var(--fg); font: 400 15.5px/1.55 var(--font-sans);
+  }
+  #app #chat-inner .bubble.agent :is(p, li) { font-size: 15.5px; line-height: 1.55; }
+  #app #chat-inner .bubble.agent > :first-child { margin-top: 0; }
+  #app #chat-inner .bubble.agent > :last-child { margin-bottom: 0; }
+  #app #chat-inner .think-line { margin: 0; padding: 0; border: 0; background: none; }
+  #app #chat-inner .think-line .think-header { gap: 6px; padding: 0; color: var(--fg-muted); font: 400 13px/1.3 var(--font-sans); }
+  #app #chat-inner .think-line :is(.think-title, .think-header) { font-style: normal; }
+  #app #chat-inner .think-line .think-check-icon { display: none; }
+
+  /* the steps: one quiet card of rows */
+  #app #chat-inner .tool-stack { margin: 0; padding: 0; }
+  #app #chat-inner .tool-stack .tcard {
+    margin: 0; border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent) !important; border-radius: 14px !important;
+    background: color-mix(in srgb, var(--fg) 3%, var(--bg)) !important; box-shadow: none !important;
+  }
+
+  /* time line and the step counts stay on the PC; copy, then redo, sit right
+     under the answer's first letters (far off on the right they read as
+     belonging to nothing); "Task details" moves to the header, so a reply only
+     shows it when the task stopped or failed */
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > .bubble-meta { display: none !important; }
+  #app #chat-inner .bubble-actions { justify-self: start; display: flex; gap: 1px; margin: -9px 0 0 -5px; opacity: 1; }
+  #app #chat-inner .bubble-actions .bubble-action {
+    width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--fg-muted); font-size: 13.5px;
+  }
+  #app #chat-inner .bubble-actions .bubble-action[data-act="copy"] { order: -1; }
+  #app #chat-inner .bubble-actions .bubble-when {
+    display: inline-flex; align-items: center; order: 9; margin-left: 5px; color: var(--fg-muted); font: 400 11.5px/1 var(--font-sans); opacity: .78;
+  }
+  #app #chat-inner .bubble-actions { align-items: center; }
+  #app #chat-inner .task-handoff:not(.is-stopped, .is-failed) { display: none !important; }
+  #app #chat-inner .task-handoff { justify-self: start; padding: 0; border: 0; background: none; color: var(--warning); font: 500 13px/1.3 var(--font-sans); }
+
+  /* ---------- The prompt box ---------- */
+  /* transparent wrapper lets the mobile dot-matrix and send ripple meet the
+     composer's exact 22px curved edge instead of slicing flat 6px above it */
+  #app .composer-wrap {
+    padding: 6px 12px calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+    border: 0 !important; background: transparent !important; box-shadow: none !important;
+  }
+  body.wb-composer #app .composer-wrap > .composer {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    grid-template-areas: "deck deck" "queue queue" "tray tray" "input input" "tools foot" !important;
+    /* no row gap: the empty rows above the text (deck, queue, tray) would
+       each add one; the bottom row keeps its own space instead */
+    row-gap: 0 !important; column-gap: 8px !important;
+    padding: 14px 10px 10px 16px !important; border-radius: 22px !important;
+    border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent) !important;
+    background: var(--bg-raised) !important; box-shadow: none !important;
+  }
+  /* keep any active thinking border flush with the 22px mobile curve */
+  body.wb-composer #app .composer-wrap > .composer.status-thinking::before {
+    inset: -1px; border-radius: 22px !important;
+  }
+  /* subtle cool-accent rim breath along the 22px curve as a fresh chat launches */
+  body.wb-composer #app .composer-wrap > .composer.is-launching::before {
+    content: ""; display: block !important; position: absolute; inset: -1px; border-radius: 22px !important;
+    pointer-events: none; z-index: 2;
+    border: 1px solid color-mix(in srgb, var(--accent) 52%, transparent);
+    box-shadow: 0 0 24px -3px color-mix(in srgb, var(--accent) 38%, transparent);
+    animation: m-composer-launch .85s cubic-bezier(.2, .8, .2, 1) forwards;
+  }
+  body.wb-composer #app .composer-wrap > .composer .composer-input-wrap { min-height: 0; }
+  body.wb-composer #app .composer-wrap > .composer #composer-input,
+  body.wb-composer #app .composer-wrap > .composer .composer-mirror {
+    min-height: 23px !important; max-height: 32vh; padding: 0 !important;
+    font: 400 16px/1.42 var(--font-sans) !important; /* 16px: iOS doesn't zoom in */
+  }
+  /* one line that grows as you type (the page's own auto-grow sets an inline
+     height from the two-row field; where the browser can size a field to its
+     text, that wins here; elsewhere the auto-grow stays) */
+  @supports (field-sizing: content) {
+    body.wb-composer #app .composer-wrap > .composer #composer-input { field-sizing: content; height: auto !important; }
+  }
+  body.wb-composer #app .composer-wrap > .composer #composer-input::placeholder { color: var(--fg-faint); }
+  body.wb-composer #app .composer-wrap > .composer .composer-hint { display: none !important; }
+  body.wb-composer #app .composer-wrap > .composer .composer-tools {
+    grid-area: tools; display: flex; align-items: center; gap: 2px; min-width: 0; margin-top: 10px; overflow: visible;
+  }
+  /* the row stays one line: the model name gives way first (its own ellipsis) */
+  body.wb-composer #app .composer-wrap > .composer .composer-tools > * { flex-shrink: 0; }
+  body.wb-composer #app .composer-wrap > .composer .composer-tools > .wb-model-group { flex-shrink: 1; }
+  body.wb-composer #app .composer-wrap > .composer .composer-tools > :is(.mode-control, .toolbar-overflow-wrap, .composer-spacer) { display: none !important; }
+  body.wb-composer #app .composer-wrap > .composer .composer-foot { grid-area: foot; align-self: end; margin-top: 10px; }
+  body.wb-composer #app .composer-wrap > .composer #image-tray:not(.hidden) { margin-bottom: 10px; }
+  body.wb-composer #app .composer-wrap > .composer #wb-add {
+    flex: 0 0 auto; width: 36px; height: 36px; margin-right: 2px; padding: 0;
+    border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent) !important; border-radius: 50% !important;
+    background: none !important; color: var(--fg);
+  }
+  /* the model, then its effort, as one line of text */
+  body.wb-composer #app .composer-wrap > .composer .composer-tools > .wb-model-group {
+    display: flex; align-items: center; flex: 0 1 auto; min-width: 0; height: 36px; margin: 0; padding: 0 4px 0 8px;
+    border: 0 !important; border-radius: 18px; background: none !important;
+  }
+  body.wb-composer #app .composer-wrap > .composer .wb-model-group #model-pill {
+    display: inline-flex !important; align-items: center; gap: 4px; min-width: 0; min-height: 0; height: 36px; max-width: 34vw; padding: 0;
+    border: 0 !important; background: none !important; box-shadow: none !important;
+    color: var(--fg); font: 500 13.5px/1 var(--font-sans);
+  }
+  body.wb-composer #app .composer-wrap > .composer .wb-model-group #model-pill .model-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.wb-composer #app .composer-wrap > .composer .wb-model-group #model-pill .model-pill-caret { display: none; }
+  body.wb-composer #app .composer-wrap > .composer .wb-model-group .effort-pill {
+    min-height: 0; height: 36px; padding: 0 0 0 4px; color: var(--fg-muted) !important; font-size: 13.5px;
+  }
+  body.wb-composer #app .composer-wrap > .composer .wb-model-group .effort-pill .effort-pill-label { font-size: 13.5px !important; }
+  body.wb-composer #app .composer-wrap > .composer .wb-model-group #ctx-gauge { display: none !important; }
+  /* access: the level as quiet text */
+  body.wb-composer #app .composer-wrap > .composer .perms-control > #btn-perms {
+    min-height: 0; height: 36px; padding: 0 8px !important; gap: 5px;
+    border: 0 !important; background: none !important; box-shadow: none !important;
+    color: var(--fg-muted) !important; font: 400 13.5px/1 var(--font-sans) !important;
+  }
+  body.wb-composer #app .composer-wrap > .composer .perms-control > #btn-perms .ph { font-size: 18px; }
+  /* the level's icon alone: the name shows in its menu, and the model gets the room */
+  body.wb-composer #app .composer-wrap > .composer .perms-control > #btn-perms > :not(.ph) { display: none !important; }
+  /* its menu: a sheet the width of the prompt box, just above it */
+  body.wb-composer #app .composer-wrap > .composer :is(.composer-tools, .perms-control) { position: static !important; }
+  body.wb-composer #app .composer-wrap > .composer #perms-popover {
+    position: absolute; left: 0 !important; right: 0; top: auto !important; bottom: calc(100% + 8px) !important;
+    width: auto !important; max-width: none; border-radius: 18px;
+  }
+  /* send: a round button in the accent */
+  body.wb-composer #app .composer-wrap > .composer .wb-act :is(#btn-send, #btn-stop) {
+    width: 40px !important; height: 40px !important; min-width: 40px; padding: 0; border-radius: 50% !important;
+  }
+  /* typing while it works: "Steer" as a pill, the stop circle beside it */
+  body.wb-composer #app .composer-wrap > .composer .wb-act[data-state="steer"] { gap: 8px; }
+  body.wb-composer #app .composer-wrap > .composer .wb-act[data-state="steer"] #btn-send {
+    flex: 0 0 auto !important; width: auto !important; min-width: 0; max-width: none !important;
+    padding: 0 15px 0 13px !important; gap: 6px; border-radius: 20px !important;
+  }
+  body.wb-composer #app .composer-wrap > .composer .wb-act[data-state="steer"] #btn-send .wb-steer-label { font: 600 14px/1 var(--font-sans); }
+
+  /* An approval takes the box's place: the box grows up into the whole
+     request, with its command, why it asked and big Deny / Approve, and folds
+     back once it's answered (.settle). */
+  :root[data-theme] body #app .composer-wrap.asking > .composer-projects.inbox-on {
+    left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); z-index: 4;
+    padding: 0; border-radius: 22px; background: none;
+  }
+  #app .composer-wrap > .composer { transition: opacity .2s ease; }
+  #app .composer-wrap.asking > .composer { opacity: 0; pointer-events: none; }
+  #app .composer-wrap.settle > .composer { animation: m-box-back .36s cubic-bezier(.2, .8, .2, 1) backwards; }
+  #app .composer-wrap.asking .composer-inbox,
+  #app .composer-wrap.asking .composer-inbox > .strip-stack { height: auto; }
+  #app .composer-wrap.asking .composer-inbox > .strip-more { display: none !important; }
+  body.m-asking #app .chat-jump-bottom { opacity: 0 !important; pointer-events: none !important; }
+  #app .composer-wrap.asking .strip-stack .revealer-card.permissions.strip-front {
+    gap: 12px; box-sizing: border-box; max-height: min(72vh, 580px); padding: 18px 16px 14px; overflow: auto;
+    border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border)); border-radius: 22px;
+    background: var(--bg-raised); box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .5);
+    color: var(--fg); animation: m-ask-grow .42s cubic-bezier(.2, .8, .2, 1);
+  }
+  #app .composer-wrap.asking .strip-front > :is(.revealer-card-head, .revealer-card-body) {
+    animation: m-ask-in .3s .1s cubic-bezier(.2, .8, .2, 1) backwards;
+  }
+  #app .composer-wrap.asking .strip-front > .revealer-card-head.strip-line {
+    order: 1; flex: 0 0 auto; flex-wrap: wrap; row-gap: 6px; height: auto; padding: 0; white-space: normal; cursor: default;
+  }
+  #app .composer-wrap.asking .strip-front .revealer-card-head .revealer-card-icon svg { width: 20px; height: 20px; }
+  #app .composer-wrap.asking .strip-front .revealer-card-head .revealer-card-title {
+    flex: 1 1 auto; max-width: none; white-space: normal; color: var(--fg); font: 600 17px/1.25 var(--font-sans);
+  }
+  #app .composer-wrap.asking .strip-front .revealer-card-head .approval-stack-count {
+    display: inline; flex: 0 0 auto; color: var(--fg-muted); font: 400 12.5px/1.2 var(--font-sans);
+  }
+  #app .composer-wrap.asking .strip-front .revealer-card-head .revealer-card-stats {
+    flex: 1 0 100%; order: 5; overflow: visible; white-space: normal; color: var(--fg-muted); font: 400 13.5px/1.45 var(--font-sans);
+  }
+  #app .composer-wrap.asking .strip-front .revealer-card-head :is(.perm-head-actions, .revealer-card-toggle, .grow) { display: none; }
+  #app .composer-wrap.asking .strip-front > .revealer-card-body.strip-body {
+    /* open even while the card counts as collapsed on the strip */
+    display: block !important; order: 2; max-height: none !important; margin: 0; padding: 0; overflow: visible !important;
+    border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1 !important; visibility: visible !important;
+  }
+  #app .composer-wrap.asking .strip-front .revealer-card-body :is(.permissions-soft-reasons, .permissions-intro) { display: none; }
+  #app .composer-wrap.asking .strip-front .permission-item:has(.permission-item-icon.check) { display: none; }
+  #app .composer-wrap.asking .strip-front .permission-item {
+    align-items: flex-start; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 13.5px; line-height: 1.45;
+  }
+  #app .composer-wrap.asking .strip-front .permission-item + .permission-item { margin-top: 10px; }
+  #app .composer-wrap.asking .strip-front .permission-item-text { flex: 1 1 auto; min-width: 0; }
+  #app .composer-wrap.asking .strip-front .permission-item-badge { display: none; }
+  #app .composer-wrap.asking .strip-front .permission-item code {
+    display: block; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 11px;
+    background: var(--bg-sunken); color: var(--fg); font: 13px/1.45 var(--font-mono); white-space: pre-wrap; word-break: break-word;
+  }
+  #app .composer-wrap.asking .strip-front .permissions-actions {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px;
+  }
+  #app .composer-wrap.asking .strip-front .permissions-actions .perm-btn {
+    height: 48px; margin: 0; border-radius: 14px; font: 600 15.5px/1 var(--font-sans);
+  }
+  #app .composer-wrap.asking .strip-front .permissions-actions .perm-btn-cancel {
+    border: 1px solid var(--border); background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg);
+  }
+  #app .composer-wrap.asking .strip-front .permissions-actions :is(.perm-btn-continue, .perm-btn-hold) {
+    border: 0; background: var(--accent); color: var(--accent-fg);
+  }
+
+  /* ---------- Now: the empty session ---------- */
+  /* What's running, what waits for you, recent sessions and quick starts,
+     with the prompt box at the bottom (enterWelcome in ui-command-palette.js
+     builds the sections and sets body.m-now). The big heading and the dot
+     field are for the desk. */
+  #app .center .chat.is-welcome { grid-template-rows: minmax(0, 1fr) auto 0fr !important; }
+  #app .chat.is-welcome #chat-inner .welcome-v2 { display: none !important; }
+  #app .chat.is-welcome > .chat-scroll { background: transparent !important; }
+  /* the strip's approvals and notices are the cards above here */
+  :root[data-theme] body.m-now #app .composer-wrap > .composer-projects { display: none !important; }
+  body.m-now:not(.m-asking) #app .composer-wrap::before {
+    content: "New chat"; display: block; align-self: stretch; width: 100%; box-sizing: border-box; padding: 0 6px 6px;
+    color: var(--fg-muted); font: 500 11.5px/1.2 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; opacity: .74;
+  }
+  body.m-now #app .chat-jump-bottom { display: none !important; }
+  #app .center .chat.is-welcome > .wv-below {
+    grid-area: 1 / 1; align-self: stretch; justify-self: stretch; z-index: 2;
+    display: flex; flex-direction: column; gap: 20px; width: 100%; max-width: none !important; min-height: 0;
+    margin: 0; padding: 10px 16px 124px; overflow-y: auto; box-sizing: border-box; background: transparent;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 140px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 140px), transparent 100%);
+  }
+  #app .wv-below .wv-col { gap: 10px; }
+  #app .wv-below .wv-label {
+    padding: 0; color: var(--fg-muted); font: 500 12px/1.2 var(--font-sans); letter-spacing: .04em; text-transform: uppercase;
+  }
+  #app .wv-below .wv-card {
+    display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: 100%; padding: 16px;
+    border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 16px;
+    background: var(--bg-raised); color: var(--fg); text-align: left; font: inherit; cursor: pointer;
+  }
+  #app .wv-below .wv-card-t { color: var(--fg); font: 600 16px/1.3 var(--font-sans); }
+  #app .wv-below .wv-bar { display: block; height: 3px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
+  #app .wv-below .wv-bar > span { display: block; height: 100%; background: var(--fg); }
+  #app .wv-below .wv-card-sub { display: flex; justify-content: space-between; gap: 12px; color: var(--fg-muted); font: 400 13px/1.35 var(--font-sans); }
+  #app .wv-below .wv-card-sub > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app .wv-below .wv-wait {
+    flex-direction: row; align-items: center; gap: 14px; padding: 14px 16px;
+    border-color: color-mix(in srgb, var(--warning) 28%, var(--border));
+  }
+  #app .wv-below .wv-wait > .ph-shield-warning { flex: 0 0 auto; color: var(--warning); font-size: 22px; }
+  #app .wv-below .wv-wait > .ph-caret-right { flex: 0 0 auto; color: var(--fg-muted); font-size: 16px; }
+  #app .wv-below .wv-card-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+  #app .wv-below .wv-wait .wv-card-t { font-size: 15px; }
+  #app .wv-below .wv-card-cmd {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font: 400 12px/1.35 var(--font-mono);
+  }
+  #app .wv-below .wv-row {
+    height: auto; min-height: 48px; padding: 12px 2px; gap: 12px; border-radius: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); font: 500 15px/1.3 var(--font-sans);
+  }
+  #app .wv-below .wv-col > .wv-row:last-child { border-bottom: 0; }
+  #app .wv-below .wv-recent { flex-direction: column; align-items: stretch; gap: 3px; padding: 10px 2px 11px; }
+  #app .wv-below .wv-recent-top { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+  #app .wv-below .wv-recent-p {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
+    color: var(--fg-muted); font: 400 13px/1.35 var(--font-sans);
+  }
+  #app .wv-below .wv-row i { font-size: 17px; }
+  /* top-level collapsible categories (Projects + Chats), plus folders inside Projects */
+  #app .wv-below .wv-category { display: flex; flex-direction: column; }
+  #app .wv-below .wv-category.is-collapsed > .wv-category-body { display: none; }
+  #app .wv-below .wv-category.is-collapsed > .wv-category-head .wv-caret { transform: none; }
+  #app .wv-below .wv-category:not(.is-collapsed) > .wv-category-head { border-bottom-color: transparent; padding-bottom: 4px; }
+  #app .wv-below .wv-category:last-child.is-collapsed > .wv-category-head { border-bottom: 0; }
+  #app .wv-below .wv-category-body { display: flex; flex-direction: column; padding-left: 16px; }
+  #app .wv-below .wv-project { display: flex; flex-direction: column; }
+  #app .wv-below .wv-project-head {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 2px;
+    border: 0; border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); background: none;
+    color: var(--fg); font: 500 14.5px/1.3 var(--font-sans); text-align: left; cursor: pointer;
+  }
+  #app .wv-below .wv-project-head .ph { font-size: 17px; color: var(--fg-muted); flex: 0 0 auto; }
+  #app .wv-below .wv-project-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app .wv-below .wv-group-count { flex: 0 0 auto; color: var(--fg-muted); font: 400 12px/1 var(--font-sans); opacity: .75; }
+  #app .wv-below .wv-project-head .wv-caret { font-size: 13px; color: var(--fg-muted); opacity: .7; transform: rotate(90deg); transition: transform .16s ease; }
+  #app .wv-below .wv-project.is-collapsed > .wv-project-head .wv-caret { transform: none; }
+  #app .wv-below .wv-project:not(.is-collapsed) > .wv-project-head { border-bottom-color: transparent; padding-bottom: 4px; }
+  #app .wv-below .wv-project.is-collapsed > .wv-recent { display: none; }
+  #app .wv-below .wv-project:last-child.is-collapsed > .wv-project-head { border-bottom: 0; }
+  #app .wv-below .wv-category-body > .wv-project:last-child.is-collapsed > .wv-project-head { border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); }
+  #app .wv-below .wv-category:last-child .wv-category-body > .wv-project:last-child.is-collapsed > .wv-project-head { border-bottom: 0; }
+  #app .wv-below .wv-project > .wv-recent { padding-left: 27px; }
+  #app .wv-below .wv-project:not(:last-child) > .wv-recent:last-child { border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); }
+  #app .wv-below .wv-project:last-child > .wv-recent:last-child { border-bottom: 0; }
+  #app .wv-below .wv-recent.is-needs .wv-row-m { color: var(--warning); }
+  #app .wv-below .wv-recent .wv-row-m .ph { font-size: 14px; color: var(--fg-muted); }
+  #app .wv-below .wv-row-m { font-size: 12px; }
+
+  /* ---------- The model list: a sheet from the bottom ---------- */
+  #model-pill-menu.open {
+    position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; max-width: none !important;
+    max-height: min(78vh, 640px) !important; padding: 22px 0 env(safe-area-inset-bottom, 0px) !important;
+    border: 0 !important; border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent) !important; border-radius: 22px 22px 0 0 !important;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45) !important;
+    animation: m-sheet-up .28s cubic-bezier(.2, .8, .2, 1);
+  }
+  #model-pill-menu .wb-mp-rail { display: none; }
+  #model-pill-menu .wb-mp-head { padding: 4px 20px 6px; }
+  #model-pill-menu .wb-mp-title { font: 600 15px/1.2 var(--font-sans); color: var(--fg-muted); }
+  #model-pill-menu .wb-mp-list { padding: 0 8px 8px; }
+  #model-pill-menu .wb-mp-row .wb-mp-pick { min-height: 52px; padding: 0 12px; border-radius: 12px; }
+  #model-pill-menu .wb-mp-name { font: 500 16px/1.25 var(--font-sans); }
+  #model-pill-menu .wb-mp-meta { font-size: 13px; }
+  #model-pill-menu.open::before {
+    content: ""; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px;
+    background: color-mix(in srgb, var(--fg) 22%, transparent);
+  }
+
+  /* ---------- Settings ---------- */
+  /* Only what's used away from the desk (ui-settings.js marks the rest). */
+  #settings-drawer :is(.settings-pages [data-desk], .settings-pages-group[data-desk]),
+  #settings-body :is([data-desk], .desk-only) { display: none !important; }
+
+  /* ---------- The menu: a Sessions sheet ---------- */
+  /* From the mockup's Sessions screen: × and +, one search field, projects,
+     then chats with the start of their last answer, Settings at the foot.
+     Desk tools stay on the PC: Security overview, Customize, the Sessions /
+     Files switch, the theme stepper, Support, Shutdown (it would turn off the
+     app on the PC), the usage card, per-row delete and clear-all, adding a
+     project (the PC's folder window). */
+  /* (app.css shows it only while the menu is open: no display here) */
+  #app #sidebar.sidebar {
+    flex-direction: column; padding: 0 !important;
+    border: 0 !important; background: var(--bg) !important; box-shadow: none !important;
+  }
+  #app #sidebar :is(.brand, #btn-new-chat, #sb-security, #sb-customize, #sb-support, #btn-shutdown-side, #sb-usage, .sb-views, .sb-theme) { display: none !important; }
+  #app #sidebar .m-sb-head {
+    display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; height: 52px; padding: 0 4px;
+  }
+  #app #sidebar .m-sb-head .iconbtn {
+    width: 44px; height: 44px; min-width: 44px; border: 0; border-radius: 12px; background: none; color: var(--fg); font-size: 21px;
+  }
+  #app #sidebar .m-sb-title { color: var(--fg); font: 600 16px/1 var(--font-sans); }
+  #app #sidebar .workspace-nav { flex: 0 0 auto; margin: 0; padding: 4px 16px 10px !important; border: 0; gap: 0; }
+  #app #sidebar #btn-search-sessions {
+    width: 100%; height: 44px; margin: 0; padding: 0 14px; gap: 10px; border: 0 !important; border-radius: 13px;
+    background: var(--bg-raised) !important; color: var(--fg-muted); font: 400 16px/1 var(--font-sans);
+  }
+  #app #sidebar #btn-search-sessions .ph { font-size: 17px; }
+  #app #sidebar #btn-search-sessions kbd { display: none !important; }
+  #app #sidebar .sidebar-scroll { flex: 1 1 auto; min-height: 0; padding: 6px 16px 16px !important; }
+  /* the two lists */
+  #app #sidebar .sb-section + .sb-section { margin-top: 20px; }
+  #app #sidebar .sb-section-head { height: auto; min-height: 0; margin: 0; padding: 0 0 4px; }
+  #app #sidebar .sb-section-toggle {
+    height: auto; padding: 0; color: var(--fg-muted); font: 500 12px/1.2 var(--font-sans); letter-spacing: .04em; text-transform: uppercase;
+  }
+  #app #sidebar .sb-section-toggle .ph, #app #sidebar .sb-section-tool { display: none !important; }
+  #app #sidebar .wb-group-head {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; height: auto; margin: 0 !important; padding: 12px 0 !important;
+    border: 0; border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); border-radius: 0; background: none;
+    color: var(--fg); font: 500 15px/1.3 var(--font-sans);
+  }
+  #app #sidebar .wb-group-caret { display: none; }
+  #app #sidebar .wb-group-icon { font-size: 18px; color: var(--fg-muted); }
+  #app #sidebar .wb-group-count { margin-left: auto; color: var(--fg-muted); font: 400 12.5px/1 var(--font-sans); }
+  #app #sidebar :is(.sb-group-files, .sb-group-remove, .sb-group-empty) { display: none !important; }
+  #app #sidebar .wb-group-body { margin: 0; padding: 0 0 0 30px; border: 0; }
+  #app #sidebar .chatrow.wb-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; row-gap: 3px;
+    height: auto; min-height: 0; margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+    border-radius: 0; background: none !important; box-shadow: none;
+  }
+  #app #sidebar .chatrow.wb-row::before, #app #sidebar .chatrow.wb-row::after { display: none !important; }
+  #app #sidebar .chatrow.wb-row .t {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font: 500 15px/1.3 var(--font-sans);
+  }
+  #app #sidebar .chatrow.wb-row.active .t { font-weight: 650; }
+  #app #sidebar .chatrow.wb-row .wb-row-meta { grid-column: 2; grid-row: 1; color: var(--fg-muted); font: 400 12px/1.3 var(--font-sans); }
+  #app #sidebar .chatrow.wb-row[data-task-state="needs-you"] .wb-row-meta { color: var(--warning); }
+  #app #sidebar .chatrow.wb-row .wb-row-project { grid-column: 1 / -1; justify-self: start; color: var(--fg-muted); font: 400 12.5px/1.3 var(--font-sans); }
+  #app #sidebar .chatrow.wb-row .wb-row-preview {
+    display: block; grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--fg-muted); font: 400 13.5px/1.4 var(--font-sans);
+  }
+  #app #sidebar .chatrow.wb-row .del { display: none !important; }
+  /* the foot: Settings, with what a phone finds there */
+  #app #sidebar .sb-bottom {
+    flex: 0 0 auto; margin: 0; padding: 8px 16px calc(env(safe-area-inset-bottom, 0px) + 14px) !important;
+    border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); background: none;
+  }
+  #app #sidebar .sb-link-row { display: block; margin: 0; padding: 0; }
+  #app #sidebar #sb-settings {
+    display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: auto auto; align-items: center; column-gap: 12px; row-gap: 1px;
+    width: 100%; height: auto; margin: 0; padding: 8px 0; border: 0; border-radius: 0; background: none; color: var(--fg); text-align: left;
+  }
+  #app #sidebar #sb-settings > .ph {
+    display: flex; align-items: center; justify-content: center; grid-row: 1 / 3; width: 34px; height: 34px;
+    border-radius: 50%; background: var(--bg-raised); color: var(--fg); font-size: 17px;
+  }
+  #app #sidebar #sb-settings > span { align-self: end; font: 500 14.5px/1.2 var(--font-sans); }
+  #app #sidebar #sb-settings > .sb-link-sub { display: block; align-self: start; color: var(--fg-muted); font: 400 12px/1.3 var(--font-sans); }
+}
+
+@keyframes m-ask-grow {
+  from { clip-path: inset(calc(100% - 96px) 0 0 0 round 22px); }
+  to { clip-path: inset(0 0 0 0 round 22px); }
+}
+@keyframes m-ask-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes m-box-back { from { opacity: 0; transform: translateY(10px); } }
+@keyframes m-sheet-up { from { transform: translateY(100%); } }
+@keyframes m-composer-launch {
+  0% { opacity: 0; transform: scale(.995); }
+  20% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.008); }
+}
+@keyframes m-plan-dot {
+  0%, 100% { opacity: .28; transform: scale(.88); }
+  35% { opacity: .96; transform: scale(1.06); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app .composer-wrap.asking .strip-stack .revealer-card.permissions.strip-front,
+  #app .composer-wrap.asking .strip-front > *,
+  #app .composer-wrap.settle > .composer,
+  body.wb-composer #app .composer-wrap > .composer.is-launching::before,
+  #app #plan-panel .plan-dots > i { animation: none !important; }
+  #app .composer-wrap > .composer { transition: none; }
+  #model-pill-menu.open { animation: none !important; }
+}

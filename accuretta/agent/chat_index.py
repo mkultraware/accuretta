@@ -31,8 +31,38 @@ def get_chat_index() -> dict:
         summary = {key: value for key, value in record.items() if key != "messages"}
         summary["_summary"] = True
         summary["task_state"] = _chat_task_state(chat_id, record)
+        # the phone's back arrow reuses an empty session instead of making another
+        summary["message_count"] = len(record.get("messages") or [])
+        preview = _chat_preview(record)
+        if preview:
+            summary["preview"] = preview
         index[chat_id] = summary
     return {"chats": index, "order": order}
+
+
+_PREVIEW_CHARS = 140
+_THINK_BLOCK = re.compile(r"<think>.*?(</think>|$)", re.S | re.I)
+_MD_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+_MD_LINE_MARK = re.compile(r"^[ \t]*(?:#{1,6}|[-*+>]|\d+\.)[ \t]+", re.M)
+_MD_INLINE_MARK = re.compile(r"[*`~]+")
+
+
+def _chat_preview(chat: dict) -> str:
+    """The start of the latest answer, as one plain line: the phone's Now
+    screen shows it under each recent session."""
+    for message in reversed(chat.get("messages") or []):
+        # a reply cut short by a steer (_internal) isn't the answer
+        if message.get("role") != "assistant" or message.get("tool_calls") or message.get("_internal"):
+            continue
+        content = message.get("content")
+        if not isinstance(content, str):
+            continue
+        text = _THINK_BLOCK.sub(" ", content)
+        text = _MD_INLINE_MARK.sub("", _MD_LINE_MARK.sub("", _MD_LINK.sub(r"\1", text)))
+        text = " ".join(text.split())
+        if text:
+            return text if len(text) <= _PREVIEW_CHARS else text[:_PREVIEW_CHARS - 1].rstrip() + "…"
+    return ""
 
 
 def _chat_task_state(chat_id: str, chat: dict) -> str:

@@ -291,6 +291,25 @@ window.Acc.sections["shell-tab"] = ({
     if (parts.speed && parts.speed.textContent !== speedText) parts.speed.textContent = speedText;
     if (parts.stateText && parts.stateText.textContent !== statusText) parts.stateText.textContent = statusText;
     if (parts.stateWrap) parts.stateWrap.classList.toggle("is-streaming", isStreaming);
+    renderPhoneStatus(isStreaming);
+  }
+  // Phones show one line under the chat title in place of the status bar:
+  // the project and what the agent is doing. "waiting for you" comes from CSS
+  // while an approval holds the prompt box (body.m-asking).
+  function renderPhoneStatus(isStreaming) {
+    const el = document.getElementById("m-chat-status-text");
+    if (!el) return;
+    // "working" only for the chat on screen: another chat's run shows on the Now screen
+    const here = isStreaming && (!state.liveTurn?.chatId || state.liveTurn.chatId === state.chatId);
+    const doing = state._reloading ? "loading the model"
+      : (state.missingModel && !state.loadedModel) ? "no model loaded"
+        : here ? "working" : "ready";
+    // On a phone the folder chip itself sits in this line (ui-render-helpers.js)
+    // and the text follows it; otherwise the project is named here.
+    const chipHere = !!el.parentNode?.querySelector(":scope > #project-chip");
+    const project = (document.getElementById("project-chip-label")?.textContent || "").trim();
+    const text = chipHere || !project || project === "No project" ? doing : `${project} · ${doing}`;
+    if (el.textContent !== text) el.textContent = text;
   }
   function renderStatusFast(speed, stateStr) {
     renderStatus(speed, stateStr, { skipCtx: true });

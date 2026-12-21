@@ -164,13 +164,21 @@ window.Acc.sections["render-helpers"] = ({
     if (!tools || !menu || !wrap) return;
     const mobile = isMobile();
     // Phones drop the strip above the box (CSS); its folder chip moves into the
-    // box's bottom row after Access, and context stays in the status line.
+    // header's status line under the chat title ("shop-site · working"), and
+    // the model joins the box's bottom row after + (phone.css lays them out).
     const projectChip = document.getElementById("project-chip");
     const projectStrip = document.querySelector(".composer-projects");
-    const permsControl = document.getElementById("composer-perms-control");
-    if (projectChip && projectStrip && permsControl) {
-      if (mobile && projectChip.parentNode !== tools) permsControl.after(projectChip);
+    const phoneStatus = document.getElementById("m-chat-status");
+    if (projectChip && projectStrip && phoneStatus) {
+      if (mobile && projectChip.parentNode !== phoneStatus) phoneStatus.prepend(projectChip);
       else if (!mobile && projectChip.parentNode !== projectStrip) projectStrip.prepend(projectChip);
+    }
+    const modelGroup = document.querySelector(".wb-model-group");
+    const addBtn = document.getElementById("wb-add");
+    const actBtn = document.getElementById("wb-act");
+    if (modelGroup && addBtn && actBtn) {
+      if (mobile && modelGroup.previousElementSibling !== addBtn) addBtn.after(modelGroup);
+      else if (!mobile && modelGroup.nextElementSibling !== actBtn) actBtn.before(modelGroup);
     }
     if (mobile) {
       let toolsLabel = menu.querySelector('.overflow-section-label[data-section="tools"]');

@@ -291,6 +291,9 @@ window.Acc.sections["composer-controls"] = ({
     else if (ring) group.appendChild(ring);
     group.appendChild(pill);
     if (effort) group.appendChild(effort);
+    // On a phone the model sits in the bottom row right after + (the layout
+    // switch in ui-render-helpers.js moves it back and forth on resize).
+    if (window.matchMedia("(max-width: 600px)").matches) $("#wb-add")?.after(group);
   }
   // One action button: dim send when there is nothing to send, send, stop
   // while a turn runs, and a split Steer | stop when you type mid-turn.

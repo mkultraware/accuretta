@@ -1143,6 +1143,27 @@ body.wb-composer #toolbar-overflow-menu :is(#btn-attach-image, #btn-attach-file)
 .mcp-status-text span { color: var(--fg-muted); font: 500 12px/1.3 var(--font-sans); }
 .mcp-status[data-state="error"] { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .mcp-status-slot:empty { display: none; }
+
+/* "Get a model": catalogue rows in Settings > Model, same hairline-card
+   language as .mcp-status. Desktop only. */
+.gam-list { display: flex; flex-direction: column; gap: 8px; }
+.gam-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg);
+}
+.gam-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: 0; }
+.gam-main strong { font: 650 13px/1.2 var(--font-sans); }
+.gam-main span { color: var(--fg-muted); font: 400 12px/1.35 var(--font-sans); }
+.gam-meta { display: flex; flex-direction: column; gap: 2px; text-align: right; flex: 0 0 auto;
+  white-space: nowrap; color: var(--fg-muted); font: 400 11.5px/1.35 var(--font-sans); }
+.gam-fit { color: var(--fg); }
+.gam-fit.no-fit { color: var(--danger); }
+.gam-progress { flex: 0 0 100%; height: 3px; overflow: hidden; border-radius: 999px; background: var(--bg-sunken); }
+.gam-progress span { display: block; height: 100%; background: var(--accent); transition: width 200ms ease; }
+#btn-get-a-model-search { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 600px) {
+  #get-a-model-row { display: none; }
+}
 .mcp-status-error {
   margin: 8px 0 0;
   padding: 8px 10px;
@@ -2570,6 +2591,19 @@ body.in-desktop-app #btn-shutdown-side { display: none; }
 #settings-drawer.settings-window .form-row:is(.inline, :has(> label + select)) > select { width: min(260px, 40vw); }
 #settings-drawer.settings-window .form-row:is(.inline, :has(> label + input)) > input[type="number"] { width: 120px; }
 #settings-drawer.settings-window .form-row:is(.inline, :has(> label + input)) > input:is([type="text"], [type="password"]) { width: min(260px, 40vw); }
+/* Phones: a row whose control is a list, a text box or a group stacks (name,
+   control at full width, note), like the other rows there. Side by side, a
+   wide list took the row and squeezed the name to one letter per line
+   (Projector device, the red-team proxy, the GitHub key; 2026-12-20).
+   Switches and number boxes stay on the right. */
+@media (max-width: 600px) {
+  #settings-drawer.settings-window .settings-section-content > .form-row:has(> :is(select, input:is([type="text"], [type="password"]), div:not(.sw))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #settings-drawer.settings-window .settings-section-content > .form-row:has(> :is(select, input:is([type="text"], [type="password"]), div:not(.sw))) > :is(select, input, div):not(.sw) {
+    grid-column: 1; grid-row: auto; justify-self: stretch; width: 100%; min-width: 0 !important;
+  }
+}
 #settings-drawer.settings-window .settings-section-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
   min-height: 34px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px;
   background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: none; color: var(--fg); font-size: 13px;
@@ -3169,3 +3203,860 @@ body.wb-composer #app .chat-scroll {
 .shown-image figcaption span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shown-image-view { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .shown-image-view img { display: block; width: 100%; height: auto; max-height: 60vh; object-fit: contain; }
+
+/* ============================================================================
+   REAL VENDORED MCP BRAND LOGOS + DESKTOP INLINE FLOW (2026)
+   Uses only Accuretta's semantic theme tokens + color-mix() so every element
+   adapts cleanly across all 15 themes (dark, light, dim, retro, opal,
+   showcase, neumorphic, amaranth, aperture, atelier, soft, pastel,
+   cartograph, folio). Mobile (<= 600px) stays untouched.
+   ============================================================================ */
+.tcard-mcp-ico {
+  --tc-c: var(--fg);
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 6px;
+  color: var(--tc-c);
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.tcard-mcp-ico[style*="--mcp-brand"] {
+  --tc-c: color-mix(in oklab, var(--mcp-brand) 72%, var(--fg));
+  background: color-mix(in srgb, var(--tc-c) 12%, transparent);
+}
+.tcard-mcp-ico > .mcp-logo {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.tcard-icons.stack .tcard-mcp-ico {
+  width: 21px;
+  height: 21px;
+  padding: 4px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--fg) 6%, var(--tc-bg, var(--bg-raised)));
+  border: 1px solid var(--border);
+  box-shadow: 0 0 0 1.5px var(--tc-bg, var(--bg));
+}
+.approval-mcp-ico {
+  width: 22px;
+  height: 22px;
+  padding: 4px;
+  border-radius: 7px;
+}
+
+/* Mobile (<= 600px): hide all desktop-only Flow additions so phone.css stays exact. */
+@media (max-width: 600px) {
+  .tcard-flow,
+  .tcard-flow-icons,
+  .tcard-flow-summary,
+  .tcard-flow-run,
+  .tcard-flow-chev,
+  #plan-panel .plan-done-bar,
+  #plan-panel .plan-d-min,
+  #plan-panel .plan-tool-slot,
+  .inline-approval-card {
+    display: none !important;
+  }
+}
+
+@keyframes tflow-dm-wave {
+  0%, 100% { opacity: 0.22; transform: scale(0.84); }
+  42% { opacity: 1; transform: scale(1.04); }
+}
+@keyframes tflow-shimmer-ltr {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+@keyframes tflow-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes iac-morph-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes tflow-tick-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes tflow-tick-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-7px); }
+}
+@keyframes tflow-ico-shift {
+  from { opacity: 0.45; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (min-width: 601px) {
+  /* 1. Quiet borderless thinking line (> Thought for Xs) */
+  #app #chat-inner .think-container.think-line {
+    margin: 0 0 6px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  #app #chat-inner .think-container.think-line .think-header {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 8px 3px 4px;
+    margin-left: -4px;
+    border-radius: 8px;
+    transition: background 130ms ease;
+  }
+  #app #chat-inner .think-container.think-line .think-header:hover {
+    background: color-mix(in srgb, var(--fg) 4.5%, transparent);
+  }
+  #app #chat-inner .think-container.think-line .think-check-icon {
+    display: none;
+  }
+  #app #chat-inner .think-container.think-line .think-caret {
+    display: inline-block;
+    font-size: 11.5px;
+    color: var(--fg-faint);
+    transition: transform 160ms ease, color 130ms ease;
+  }
+  #app #chat-inner .think-container.think-line .think-title {
+    font: 400 13px/1.4 var(--font-sans);
+    font-style: normal;
+    color: var(--fg-muted);
+    letter-spacing: -0.005em;
+  }
+  #app #chat-inner .think-container.think-line .think-content {
+    margin: 4px 0 6px 6px;
+    padding: 2px 0 2px 14px;
+    border: 0;
+    border-left: 1.5px solid var(--border-strong);
+    border-radius: 0;
+    background: transparent;
+    color: var(--fg-muted);
+    font: 400 13px/1.62 var(--font-sans);
+  }
+
+  /* 2. Desktop inline plan card (#plan-panel.plan-inline-desktop) */
+  #app #chat-inner #plan-panel.plan-inline-desktop {
+    position: static;
+    top: auto;
+    right: auto;
+    left: auto;
+    z-index: auto;
+    width: 100%;
+    max-width: 720px;
+    margin: 4px 0 10px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.plan-hidden {
+    display: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop > .plan-head {
+    display: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop > .plan-done-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 4px;
+    margin-left: -4px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg-muted);
+    font: 400 13px/1.4 var(--font-sans);
+    cursor: pointer;
+    transition: background 130ms ease, color 130ms ease;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop > .plan-done-bar:hover {
+    background: color-mix(in srgb, var(--fg) 4.5%, transparent);
+    color: var(--fg);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.plan-complete > .plan-done-bar {
+    display: inline-flex;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-done-check {
+    color: var(--success);
+    font-size: 13px;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-done-chev {
+    color: var(--fg-faint);
+    font-size: 11px;
+    transition: transform 160ms ease;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.plan-complete:not(.d-plan-folded) .plan-done-chev {
+    transform: rotate(90deg);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop > .plan-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 11px 16px;
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    background: color-mix(in srgb, var(--fg) 2.2%, var(--bg-raised));
+    max-height: none;
+    overflow: visible;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.d-plan-minimized > .plan-body {
+    padding: 8px 16px;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.plan-complete:not(.d-plan-folded) > .plan-body {
+    margin-top: 6px;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.plan-complete.d-plan-folded > .plan-body {
+    display: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-d-min {
+    position: absolute;
+    top: 9px;
+    right: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--fg-faint);
+    font: 400 11.5px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background 130ms ease, color 130ms ease;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.d-plan-minimized .plan-d-min {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-d-min:hover {
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+    color: var(--fg);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-d-min-chev {
+    font-size: 11px;
+    transition: transform 160ms ease;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.d-plan-minimized .plan-d-min-chev {
+    transform: rotate(180deg);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop.plan-complete .plan-d-min {
+    display: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 54px;
+  }
+  /* Minimized plan shows only the active step; tool stack moves outside below. */
+  #app #chat-inner #plan-panel.plan-inline-desktop.d-plan-minimized .plan-step:not(.is-active):not(.is-current-fallback) {
+    display: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-tool-slot:empty,
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-tool-slot:not(:has(.tcard)) {
+    display: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-tool-slot {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  /* Tool box docked inside expanded plan: borderless, flush with plan steps. */
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-tool-slot .tcard[data-flow-active="1"]:not(.search-only) {
+    margin: 0;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-tool-slot .tcard[data-flow-active="1"]:not(.search-only) > .tcard-head {
+    border: 0;
+    background: transparent;
+    padding: 4px 6px;
+    margin: 0 -6px;
+    min-height: 32px;
+    border-radius: 9px;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-tool-slot .tcard[data-flow-active="1"]:not(.search-only) > .tcard-head:hover {
+    background: color-mix(in srgb, var(--fg) 4.5%, transparent);
+    border-color: transparent;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-tool-slot .tcard-flow-icons .tcard-ico {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--fg) 2.2%, var(--bg-raised));
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+    font: 400 13.5px/1.45 var(--font-sans);
+    color: var(--fg-muted);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-ico {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-ico > i {
+    position: absolute;
+    font-size: 14px;
+    opacity: 0;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step.is-pending .ph-circle {
+    opacity: 1;
+    color: var(--fg-faint);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step.is-done .ph-check-circle {
+    opacity: 1;
+    color: var(--success);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step .plan-dots {
+    display: none;
+    grid-template-columns: repeat(2, 4px);
+    gap: 2.5px;
+    width: 11px;
+    height: 11px;
+    color: var(--fg);
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step.is-active .plan-dots {
+    display: grid;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step.is-active .ph-arrow-circle-right {
+    display: none;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-dots > i {
+    display: block;
+    width: 4px;
+    height: 4px;
+    border-radius: 99px;
+    background: currentColor;
+    opacity: 0.24;
+    animation: tflow-dm-wave 1.25s infinite ease-in-out;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-dots > i:nth-child(2) { animation-delay: 0.16s; }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-dots > i:nth-child(4) { animation-delay: 0.32s; }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-dots > i:nth-child(3) { animation-delay: 0.48s; }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step.is-active .plan-text {
+    color: var(--fg);
+    font-weight: 500;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step.is-done .plan-text {
+    color: var(--fg-muted);
+    opacity: 0.8;
+  }
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-step.is-done .plan-label {
+    background-size: 0 1px;
+    text-decoration: none;
+  }
+
+  /* 3. Desktop Inline Flow Tool Stream (grouped MCP/reads + borderless edits/commands) */
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only) {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 2px 0 8px;
+    overflow: visible;
+  }
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only)[data-flow-explore="0"] > .tcard-head,
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only)[data-flow-explore="0"] > .tcard-body {
+    display: none;
+  }
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only) > .tcard-head {
+    height: auto;
+    min-height: 36px;
+    padding: 5px 10px;
+    gap: 10px;
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--fg) 3%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+    transition: background 130ms ease, border-color 130ms ease;
+  }
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only) > .tcard-head:hover {
+    background: color-mix(in srgb, var(--fg) 5.2%, transparent);
+    border-color: var(--border-strong);
+  }
+  /* Swap legacy head slots for the quiet Flow medallions + summary */
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only) > .tcard-head > :is(.tcard-icons, .tcard-title, .tcard-meta, .tcard-state, .tcard-caret) {
+    display: none;
+  }
+  #app #chat-inner .tcard-flow-icons {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+  #app #chat-inner .tcard-flow-icons.is-shifting {
+    animation: tflow-ico-shift 190ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  #app #chat-inner .tcard-flow-icons .tcard-ico {
+    width: 21px;
+    height: 21px;
+    padding: 4px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--fg) 5%, var(--bg-raised));
+    border: 1px solid var(--border);
+    box-shadow: 0 0 0 2px var(--bg);
+  }
+  #app #chat-inner .tcard-flow-icons .tcard-ico + .tcard-ico {
+    margin-left: -6px;
+  }
+  /* Fixed-height animated ticker so switching between searching, commands,
+     and the settled summary never shifts the plan card's vertical height. */
+  #app #chat-inner .tcard-flow-summary {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 20px;
+    overflow: hidden;
+  }
+  #app #chat-inner .tflow-sum-line {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  #app #chat-inner .tflow-sum-line.in {
+    animation: tflow-tick-in 220ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  #app #chat-inner .tflow-sum-line.out {
+    pointer-events: none;
+    animation: tflow-tick-out 180ms ease forwards;
+  }
+  #app #chat-inner .tflow-sum-txt {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 13px/20px var(--font-sans);
+    color: var(--fg-muted);
+  }
+  #app #chat-inner .tflow-sum-txt.is-cmd {
+    font: 400 12.5px/20px var(--font-mono);
+  }
+  #app #chat-inner .tcard-flow-run {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #app #chat-inner .tcard-flow-run:empty {
+    display: none;
+  }
+  #app #chat-inner .tcard-flow-chev {
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    color: var(--fg-faint);
+    transition: transform 160ms ease, color 130ms ease;
+  }
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.collapsed) > .tcard-head > .tcard-flow-chev {
+    transform: rotate(90deg);
+    color: var(--fg-muted);
+  }
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only) .tcard-list {
+    margin: 4px 0 6px 10px;
+    padding: 3px 0 3px 12px;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+    max-height: 260px;
+  }
+  /* Hide edits/commands inside the exploration list since they render below as standalone Flow rows */
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only) .tcard-row.tcard-row-promoted {
+    display: none;
+  }
+  #app #chat-inner .tcard[data-flow-active="1"]:not(.search-only) .tcard-extra {
+    display: none;
+  }
+
+  /* Prominent borderless Flow rows (Edited file / Shell command) */
+  #app #chat-inner .tcard-flow:empty { display: none; }
+  #app #chat-inner .tcard-flow {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 6px;
+  }
+  #app #chat-inner .tcard[data-flow-explore="0"] > .tcard-flow {
+    margin-top: 0;
+  }
+  #app #chat-inner .tflow-line {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: calc(100% + 12px);
+    margin: 0 -6px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--fg);
+    font: 400 13px/1.4 var(--font-sans);
+    text-align: left;
+    cursor: pointer;
+    transition: background 130ms ease;
+  }
+  #app #chat-inner .tflow-line:hover {
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+  }
+  #app #chat-inner .tflow-line:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    outline-offset: -2px;
+  }
+  #app #chat-inner .tflow-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    color: var(--fg-muted);
+  }
+  #app #chat-inner .tflow-ico svg { width: 14px; height: 14px; display: block; }
+  #app #chat-inner .tflow-item[data-state="err"] .tflow-ico { color: var(--danger); }
+  #app #chat-inner .tflow-verb {
+    flex: 0 0 auto;
+    color: var(--fg-muted);
+  }
+  #app #chat-inner .tflow-target {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 12.5px/1.4 var(--font-mono);
+    color: var(--fg);
+  }
+  #app #chat-inner .tflow-item[data-kind="cmd"] .tflow-target {
+    color: var(--fg-muted);
+  }
+  /* Continuous left-to-right subtle luminance sweep on active Flow rows and
+     live exploration summary (automatically stops once done — zero idle GPU cost). */
+  #app #chat-inner .tcard-flow-summary.shimmer,
+  #app #chat-inner .tflow-sum-txt.tflow-shimmer,
+  #app #chat-inner .tflow-verb.tflow-shimmer,
+  #app #chat-inner .tflow-target.tflow-shimmer,
+  #app #chat-inner .tcard.live-activity .tflow-item[data-state="running"] .tflow-target,
+  #app #chat-inner .tcard.live-activity .tflow-item[data-state="waiting"] .tflow-target {
+    background-image: linear-gradient(
+      90deg,
+      var(--fg-muted) 0%,
+      var(--fg-muted) 38%,
+      var(--fg) 50%,
+      var(--fg-muted) 62%,
+      var(--fg-muted) 100%
+    );
+    background-size: 260% 100%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: tflow-shimmer-ltr 2s linear infinite;
+  }
+  #app #chat-inner .tflow-meta {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 400 12px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-subtle);
+    white-space: nowrap;
+  }
+  #app #chat-inner .tflow-meta .tc-add { color: var(--success); }
+  #app #chat-inner .tflow-meta .tc-del { color: var(--danger); }
+  #app #chat-inner .tflow-run-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--fg-muted);
+  }
+  #app #chat-inner .tflow-timer {
+    font: 400 11.5px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-subtle);
+  }
+  #app #chat-inner .tflow-done-dur {
+    font: 400 11px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-faint);
+  }
+  #app #chat-inner .tflow-spin-svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+    color: var(--fg-muted);
+    animation: tflow-spin 0.85s linear infinite;
+  }
+  #app #chat-inner .tflow-chev {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--fg-faint);
+    transition: transform 160ms ease, color 130ms ease;
+  }
+  #app #chat-inner .tflow-item.open .tflow-chev {
+    transform: rotate(90deg);
+    color: var(--fg-muted);
+  }
+
+  #app #chat-inner .tflow-detail {
+    margin: 4px 0 8px 26px;
+  }
+  #app #chat-inner .tflow-diff {
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--bg-sunken) 65%, var(--bg-raised));
+    padding: 6px 0;
+    overflow-x: auto;
+    font: 400 12px/1.6 var(--font-mono);
+  }
+  #app #chat-inner .tflow-dl {
+    display: flex;
+    gap: 10px;
+    padding: 1px 12px;
+    white-space: pre;
+  }
+  #app #chat-inner .tflow-dl-add {
+    background: color-mix(in srgb, var(--success) 10%, transparent);
+    color: color-mix(in oklab, var(--success) 82%, var(--fg));
+  }
+  #app #chat-inner .tflow-dl-del {
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    color: color-mix(in oklab, var(--danger) 82%, var(--fg));
+  }
+  #app #chat-inner .tflow-dl-more {
+    color: var(--fg-faint);
+    font-style: italic;
+  }
+  #app #chat-inner .tflow-ds {
+    flex: 0 0 10px;
+    user-select: none;
+    opacity: 0.85;
+  }
+  #app #chat-inner .tflow-out {
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--bg-sunken) 65%, var(--bg-raised));
+    padding: 10px 12px;
+    overflow: auto;
+    max-height: 240px;
+    font: 400 12px/1.55 var(--font-mono);
+    color: var(--fg-muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  #app #chat-inner .tflow-out.is-err {
+    background: color-mix(in srgb, var(--danger) 8%, var(--bg-raised));
+    border-color: color-mix(in srgb, var(--danger) 28%, var(--border));
+    color: color-mix(in oklab, var(--danger) 80%, var(--fg));
+  }
+  #app #chat-inner .tflow-empty {
+    font: 400 12px/1.4 var(--font-sans);
+    color: var(--fg-faint);
+  }
+
+  /* 4. Desktop Inline Approval Card (single morphing Nordic card per turn;
+        auto-dismisses cleanly once all pending approvals are decided) */
+  #app #chat-inner .inline-approval-card {
+    width: 100%;
+    max-width: 720px;
+    margin: 8px 0 10px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1px solid var(--border-strong);
+    background: color-mix(in srgb, var(--fg) 2.5%, var(--bg-raised));
+    color: var(--fg);
+    font-family: var(--font-sans);
+    overflow: hidden;
+    max-height: 480px;
+    transition: border-color 180ms ease, opacity 220ms ease, transform 220ms ease, max-height 240ms ease, margin 240ms ease, padding 240ms ease;
+  }
+  #app #chat-inner .inline-approval-card[data-decision] {
+    border-color: var(--border);
+  }
+  #app #chat-inner .inline-approval-card[data-decision="denied"] .iac-status {
+    color: var(--danger);
+  }
+  #app #chat-inner .inline-approval-card.iac-dismissing {
+    opacity: 0;
+    transform: translateY(-4px);
+    max-height: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+  }
+  #app #chat-inner .iac-stage {
+    transition: opacity 130ms ease, transform 130ms ease;
+  }
+  #app #chat-inner .iac-stage.iac-morph-out {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  #app #chat-inner .iac-stage.iac-morph-in {
+    animation: iac-morph-in 210ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  #app #chat-inner .iac-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  #app #chat-inner .iac-queue-pill {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    color: var(--fg-muted);
+    font: 400 11px/1.2 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  #app #chat-inner .iac-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  #app #chat-inner .iac-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+    margin-top: 1px;
+    color: var(--fg-muted);
+  }
+  #app #chat-inner .iac-icon > svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+  }
+  #app #chat-inner .iac-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #app #chat-inner .iac-title {
+    font: 500 13.5px/1.35 var(--font-sans);
+    color: var(--fg);
+    letter-spacing: -0.008em;
+  }
+  #app #chat-inner .iac-desc {
+    margin: 3px 0 0;
+    font: 400 12.5px/1.5 var(--font-sans);
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  #app #chat-inner .iac-status {
+    flex: 0 0 auto;
+    font: 500 12px/1.2 var(--font-sans);
+    color: var(--fg-muted);
+    padding-top: 2px;
+  }
+  #app #chat-inner .inline-approval-card[data-decision="approved"] .iac-status {
+    color: var(--success);
+  }
+  #app #chat-inner .iac-critical {
+    margin-top: 10px;
+  }
+  #app #chat-inner .iac-details {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  #app #chat-inner .iac-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  #app #chat-inner .iac-details-btn {
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg-subtle);
+    font: 400 12px/1.2 var(--font-sans);
+    cursor: pointer;
+  }
+  #app #chat-inner .iac-details-btn:hover {
+    color: var(--fg);
+  }
+  #app #chat-inner .iac-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #app #chat-inner .iac-btn {
+    position: relative;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font: 500 12.5px/1 var(--font-sans);
+    cursor: pointer;
+    transition: opacity 120ms ease, background 120ms ease, border-color 120ms ease;
+  }
+  #app #chat-inner .iac-btn-deny {
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    color: var(--fg-muted);
+  }
+  #app #chat-inner .iac-btn-deny:hover {
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+    color: var(--fg);
+  }
+  #app #chat-inner .iac-btn-approve {
+    background: var(--fg);
+    border: 1px solid var(--fg);
+    color: var(--bg);
+  }
+  #app #chat-inner .iac-btn-approve:hover {
+    opacity: 0.88;
+  }
+  #app #chat-inner .iac-btn-approve .hold-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 0%;
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    pointer-events: none;
+  }
+  #app #chat-inner .iac-btn-approve .hold-label {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app #chat-inner #plan-panel.plan-inline-desktop .plan-dots > i,
+  #app #chat-inner .tflow-spin-svg,
+  #app #chat-inner .tcard-flow-summary.shimmer,
+  #app #chat-inner .tflow-sum-txt.tflow-shimmer,
+  #app #chat-inner .tflow-sum-line.in,
+  #app #chat-inner .tflow-sum-line.out,
+  #app #chat-inner .tcard-flow-icons.is-shifting,
+  #app #chat-inner .tflow-verb.tflow-shimmer,
+  #app #chat-inner .tflow-target.tflow-shimmer,
+  #app #chat-inner .iac-stage.iac-morph-in {
+    animation: none !important;
+  }
+  #app #chat-inner .tcard-flow-summary.shimmer,
+  #app #chat-inner .tflow-sum-txt.tflow-shimmer,
+  #app #chat-inner .tflow-verb.tflow-shimmer,
+  #app #chat-inner .tflow-target.tflow-shimmer {
+    background-image: none;
+    color: var(--fg-muted);
+  }
+}
+
+

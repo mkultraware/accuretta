@@ -120,7 +120,8 @@ class EmailSkillTests(unittest.TestCase):
 
 class EmailUiTests(unittest.TestCase):
     def test_settings_has_an_email_page(self):
-        self.assertIn('{ id: "email", label: "Email", icon: "ph-envelope-simple", sections: ["email"] }', APP)
+        # desk: true keeps it off phones (account set-up is done at the PC)
+        self.assertIn('{ id: "email", desk: true, label: "Email", icon: "ph-envelope-simple", sections: ["email"] }', APP)
         self.assertIn("email: () => loadEmailSettings(),", APP)
 
     def test_email_fence_renders_as_a_card_not_code(self):

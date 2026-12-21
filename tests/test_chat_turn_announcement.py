@@ -153,10 +153,12 @@ class ChatEndReachesTheBusTests(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
 
-    def _start_and_leave(self, chat_id, turn, leave_after: bytes):
+    def _start_and_leave(self, chat_id, turn, leave_after: bytes, chats=None):
         """POST a chat turn, read until `leave_after` shows up, then drop the
-        connection like a page that pressed Stop. Returns a bus subscription."""
-        chats = {"chats": {}, "order": []}
+        connection like a page that pressed Stop or a phone put in the background.
+        Returns a bus subscription."""
+        if chats is None:
+            chats = {"chats": {}, "order": []}
         stubs = {
             "get_chats": lambda: chats,
             "save_json": lambda *a, **k: None,
@@ -208,26 +210,51 @@ class ChatEndReachesTheBusTests(unittest.TestCase):
         self.assertEqual(seen.count("chat_end"), 1, f"bus saw {seen[-8:]}")
 
     def test_page_gone_mid_turn(self):
+        """A dropped client socket (e.g. iOS Safari suspending a background tab)
+        must not kill run_chat_turn: the PC finishes, persists the reply, and
+        broadcasts final + chat_end to the shared bus."""
         page_gone = threading.Event()
-        write_failed = threading.Event()
+        completed = threading.Event()
+        chats = {"chats": {}, "order": []}
 
         def turn(chat_id, messages, use_tools, emit, **kw):
             emit({"type": "delta", "content": "first-chunk"})
             page_gone.wait(5)
-            for _ in range(200):          # a write to the closed socket fails soon
-                try:
-                    emit({"type": "delta", "content": "x" * 200})
-                except OSError:
-                    write_failed.set()
-                    raise
+            for _ in range(20):
+                emit({"type": "delta", "content": "x" * 200})
                 time.sleep(0.01)
-            return None
+            completed.set()
+            return {"role": "assistant", "content": "finished while phone slept",
+                    "_turn_id": "", "_build": "", "_appended_intermediate": [],
+                    "_stats": {"eval_count": 5}}
 
-        q = self._start_and_leave("gone-mid", turn, b"first-chunk")
+        q = self._start_and_leave("gone-mid", turn, b"first-chunk", chats=chats)
         page_gone.set()
         seen = self._bus_until_end(q, "gone-mid")
-        self.assertTrue(write_failed.is_set(), f"no write failed; bus saw {seen[-8:]}")
+        self.assertTrue(completed.is_set(), "dropped client socket aborted run_chat_turn")
         self.assertIn("delta", seen)
+        self.assertIn("final", seen)
+        self.assertEqual(seen.count("chat_end"), 1, f"bus saw {seen[-8:]}")
+        saved_msgs = chats["chats"]["gone-mid"]["messages"]
+        self.assertTrue(
+            any(m.get("role") == "assistant" and "finished while phone slept" in m.get("content", "")
+                for m in saved_msgs),
+            f"assistant reply was not persisted: {saved_msgs}",
+        )
+
+    def test_turn_exception_after_page_gone_still_broadcasts_chat_end(self):
+        page_gone = threading.Event()
+
+        def failing_turn(chat_id, messages, use_tools, emit, **kw):
+            emit({"type": "delta", "content": "first-chunk"})
+            page_gone.wait(5)
+            emit({"type": "delta", "content": "after-close"})
+            raise RuntimeError("boom after disconnect")
+
+        q = self._start_and_leave("gone-err", failing_turn, b"first-chunk")
+        page_gone.set()
+        seen = self._bus_until_end(q, "gone-err")
+        self.assertIn("error", seen)
         self.assertEqual(seen.count("chat_end"), 1, f"bus saw {seen[-8:]}")
 
 

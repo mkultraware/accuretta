@@ -51,6 +51,7 @@ from accuretta.agent.native_tools import _TURN_BOUNDARY_RE
 from accuretta.agent.native_tools import _mark_native_tools_broken
 from accuretta.agent.native_tools import _mark_turn_boundary_runaway
 from accuretta.agent.native_tools import _turn_boundary_stops
+from accuretta.agent.reasoning_probe import template_shows_earlier_reasoning
 from accuretta.agent.research_runs import _research_context
 from accuretta.agent.research_runs import _research_store
 from accuretta.agent.rolling_summary import _log_compact
@@ -380,9 +381,14 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         _goal_limit = 0
         _goal_renewals = 0
         _goal_window_from = 0      # index into turn_tool_outcomes where this window began
-        # Where earlier reasoning goes back to the model, the previous turn's
-        # notes stay where they were sent (see _CARRIED_STATE_NOTES).
-        _state_notes = _StateNotes(chat_id, carry=_prior_thinking_mode(settings) != "strip")
+        # Where earlier reasoning goes back to the model (either by preset/setting
+        # or because the model's template renders earlier reasoning_content, as
+        # NemoChonk and Muse Glimmer 1.5 do), keep prior task-state notes pinned in
+        # place so the cached prompt prefix stays intact across user messages.
+        _state_notes = _StateNotes(
+            chat_id,
+            carry=_prior_thinking_mode(settings) != "strip" or template_shows_earlier_reasoning(),
+        )
         # Cut point of the latest reasoning cleanup (see _reasoning_cleanup_anchor).
         _reasoning_keep_from: dict | None = None
         try:

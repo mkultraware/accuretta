@@ -33,7 +33,7 @@
   An Inkling 2 GGUF in Maya's layout, for the tokenizer self-test. Skipped when empty.
 #>
 param(
-    [string]$MayaSource = (Join-Path $HOME "maya-inkling-mini"),
+    [string]$MayaSource = "",
     [string]$Archs = "86;89;120",
     [string]$CudaRoot = "",
     [string]$TestModel = "",
@@ -55,10 +55,17 @@ function Invoke-Native([scriptblock]$Block) {
 
 # ---- 1. tools -------------------------------------------------------------------
 Step "tools"
+if (-not $MayaSource) {
+    $MayaSource = @("D:\project-maya", (Join-Path $HOME "project-maya"), (Join-Path $HOME "maya-inkling-mini")) |
+        Where-Object { Test-Path (Join-Path $_ "src\ik2\ik2_main.cu") } | Select-Object -First 1
+}
+if (-not $MayaSource) { Fail "Maya checkout not found (pass -MayaSource)." }
 $MayaSource = (Resolve-Path $MayaSource).Path
 if (-not (Test-Path (Join-Path $MayaSource "src\ik2\ik2_main.cu"))) { Fail "$MayaSource is not a Maya checkout." }
-$LlamaDir = Join-Path $MayaSource "third_party\llama.cpp-b12590"
-if (-not (Test-Path (Join-Path $LlamaDir "tools\mtmd"))) { Fail "$LlamaDir is missing (see Maya's INKLING2-MINI.md)." }
+$HasNemochonk = Test-Path (Join-Path $MayaSource "src\nemochonk\nc_main.cpp")
+$LlamaDir = @((Join-Path $MayaSource "third_party\llama.cpp"), (Join-Path $MayaSource "third_party\llama.cpp-b12590")) |
+    Where-Object { Test-Path (Join-Path $_ "tools\mtmd") } | Select-Object -First 1
+if (-not $LlamaDir) { Fail "third_party\llama.cpp (with tools\mtmd) is missing under $MayaSource." }
 if (-not $CudaRoot) {
     $CudaRoot = Get-ChildItem "$env:ProgramFiles\NVIDIA GPU Computing Toolkit\CUDA" -Directory -Filter "v13.*" -ErrorAction SilentlyContinue |
         Sort-Object { [version]($_.Name.TrimStart("v")) } | Select-Object -Last 1 -ExpandProperty FullName
@@ -71,7 +78,7 @@ $VsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 $VsPath = & $VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 $VcVars = Join-Path $VsPath "VC\Auxiliary\Build\vcvarsall.bat"
 if (-not (Test-Path $VcVars)) { Fail "Visual Studio C++ build tools not found." }
-Write-Host "Maya:  $MayaSource"
+Write-Host "Maya:  $MayaSource (nemochonk=$HasNemochonk)"
 Write-Host "CUDA:  $CudaRoot ($CudaVersion)"
 Write-Host "MSVC:  $VsPath"
 Write-Host "Cards: $Archs"
@@ -79,25 +86,28 @@ Write-Host "Cards: $Archs"
 # ---- 2. build ---------------------------------------------------------------------
 $EngineBuild = Join-Path $MayaSource "build-accuretta-pkg"
 $VisionBuild = Join-Path $MayaSource "build-accuretta-pkg-vision"
+$EngineTargets = if ($HasNemochonk) { "maya-ik2 maya-nemochonk" } else { "maya-ik2" }
 if (-not $SkipBuild) {
-    Step "building maya-ik2 and maya-vision (several minutes per card generation)"
+    Step "building $EngineTargets and maya-vision (several minutes per card generation)"
     $nvcc = (Join-Path $CudaRoot "bin\nvcc.exe") -replace "\\", "/"
     $bat = Join-Path $env:TEMP "accuretta-maya-build.bat"
     @"
 @echo off
 call "$VcVars" x64 >nul || exit /b 1
 cd /d "$MayaSource"
-cmake -S . -B "$EngineBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON -DSTRATA_BUILD_TESTS=OFF -DSTRATA_PORTABLE=ON "-DCMAKE_CUDA_ARCHITECTURES=$Archs" "-DCUDAToolkit_ROOT=$CudaRoot" "-DCMAKE_CUDA_COMPILER=$nvcc" || exit /b 2
-cmake --build "$EngineBuild" --target maya-ik2 || exit /b 3
-cmake -S tools/vision -B "$VisionBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DLLAMA_DIR=$LlamaDir" -DSTRATA_PORTABLE=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded || exit /b 4
+cmake -S . -B "$EngineBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMAYA_ENABLE_CUDA=ON -DSTRATA_BUILD_TESTS=OFF -DMAYA_PORTABLE=ON "-DCMAKE_CUDA_ARCHITECTURES=$Archs" "-DCUDAToolkit_ROOT=$CudaRoot" "-DCMAKE_CUDA_COMPILER=$nvcc" || exit /b 2
+cmake --build "$EngineBuild" --target $EngineTargets || exit /b 3
+cmake -S tools/vision -B "$VisionBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DLLAMA_DIR=$LlamaDir" -DMAYA_PORTABLE=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded || exit /b 4
 cmake --build "$VisionBuild" --target maya-vision || exit /b 5
 "@ | Set-Content -Encoding ascii $bat
     Invoke-Native { & cmd /c $bat }
     if ($LASTEXITCODE -ne 0) { Fail "build step $LASTEXITCODE failed (see the output above)." }
 }
 $EngineExe = Get-ChildItem $EngineBuild -Recurse -Filter "maya-ik2.exe" | Select-Object -First 1 -ExpandProperty FullName
+$NemochonkExe = if ($HasNemochonk) { Get-ChildItem $EngineBuild -Recurse -Filter "maya-nemochonk.exe" | Select-Object -First 1 -ExpandProperty FullName } else { "" }
 $VisionExe = Get-ChildItem $VisionBuild -Recurse -Filter "maya-vision.exe" | Select-Object -First 1 -ExpandProperty FullName
 if (-not $EngineExe) { Fail "maya-ik2.exe wasn't built." }
+if ($HasNemochonk -and -not $NemochonkExe) { Fail "maya-nemochonk.exe wasn't built." }
 if (-not $VisionExe) { Fail "maya-vision.exe wasn't built." }
 
 # ---- 3. stage ---------------------------------------------------------------------
@@ -106,6 +116,7 @@ if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
 $Stage = Join-Path $Work "maya"
 New-Item -ItemType Directory -Force (Join-Path $Stage "build"), (Join-Path $Stage "build-vision\bin"), (Join-Path $Stage "pylib\common") | Out-Null
 Copy-Item $EngineExe (Join-Path $Stage "build\maya-ik2.exe")
+if ($NemochonkExe) { Copy-Item $NemochonkExe (Join-Path $Stage "build\maya-nemochonk.exe") }
 foreach ($dll in "cublas64_13.dll", "cublasLt64_13.dll") { Copy-Item (Join-Path $CudaDllDir $dll) (Join-Path $Stage "build\$dll") }
 Copy-Item $VisionExe (Join-Path $Stage "build-vision\bin\maya-vision.exe")
 # Maya's server and tools (no tests, fixtures or caches), its entry scripts, the licenses
@@ -156,6 +167,11 @@ Step "self-test"
 $usage = Invoke-Native { & (Join-Path $Stage "build\maya-ik2.exe") 2>&1 | Out-String }
 if ($usage -notmatch "maya-ik2: usage") { Fail "the staged maya-ik2.exe didn't start: $usage" }
 Write-Host "maya-ik2 starts: ok"
+if ($NemochonkExe) {
+    $ncUsage = Invoke-Native { & (Join-Path $Stage "build\maya-nemochonk.exe") --help 2>&1 | Out-String }
+    if ($ncUsage -notmatch "usage: maya-nemochonk") { Fail "the staged maya-nemochonk.exe didn't start: $ncUsage" }
+    Write-Host "maya-nemochonk starts: ok"
+}
 $pyTag = "cp" + (& python -c "import sys; print(f'{sys.version_info[0]}{sys.version_info[1]}')")
 $env:PYTHONPATH = (Join-Path $Stage "pylib\common") + ";" + (Join-Path $Stage "pylib\$pyTag")
 Invoke-Native { & python -I -c "import sys; sys.path[:0] = __import__('os').environ['PYTHONPATH'].split(';'); import jinja2, markupsafe, regex; print('python libraries: ok', jinja2.__version__, regex.__version__)" }
@@ -181,10 +197,10 @@ Get-ChildItem $Stage -Recurse -File | Sort-Object FullName | ForEach-Object {
     $files[$rel] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
 }
 $manifest = [ordered]@{
-    name = "maya-ik2"
+    name = if ($NemochonkExe) { "project-maya" } else { "maya-ik2" }
     version = $Version
     built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-    source = "https://github.com/alesha-pro/maya-inkling-mini"
+    source = if ($NemochonkExe) { "https://github.com/mw00/project-maya" } else { "https://github.com/alesha-pro/maya-inkling-mini" }
     source_commit = $Commit
     source_changed = $Changed
     cuda = $CudaVersion
@@ -198,6 +214,7 @@ $manifest = [ordered]@{
     python_versions = $PyVersions
     files = $files
 }
+if ($NemochonkExe) { $manifest["nemochonk_engine"] = "build/maya-nemochonk.exe" }
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $Stage "accuretta-maya.json")
 # (PowerShell 5.1 writes a BOM with utf8: rewrite it without one so any JSON reader takes it)
 $json = Get-Content -Raw (Join-Path $Stage "accuretta-maya.json")

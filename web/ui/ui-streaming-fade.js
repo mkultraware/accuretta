@@ -195,16 +195,20 @@ window.Acc.sections["streaming-fade"] = ({
       let usedPlainCode = false;
 
       // Incremental rendering: blocks before the last safe cut are frozen —
-      // their HTML is cached and reused verbatim; only the volatile tail
-      // re-renders per paint. Prefix mismatch (reclassification / round
-      // reset) falls back to a full render automatically.
+      // their DOM nodes stay live in .stream-frozen and are NEVER torn down
+      // during streaming; only the short volatile .stream-tail re-renders per
+      // paint. Prefix mismatch resets cleanly.
       let inc = bubble._incRender;
+      let frozenReset = false;
       if (!(inc && inc.src && answer.startsWith(inc.src))) {
-        inc = bubble._incRender = { src: "", html: "" };
+        inc = bubble._incRender = { src: "", html: "", interimHtml: "", domReady: false };
+        frozenReset = true;
       }
       const cut = findStableCut(answer, inc.src.length);
+      let newlyFrozenHtml = "";
       if (cut > inc.src.length) {
-        inc.html += renderMarkdown(answer.slice(inc.src.length, cut));
+        newlyFrozenHtml = renderMarkdown(answer.slice(inc.src.length, cut));
+        inc.html += newlyFrozenHtml;
         inc.src = answer.slice(0, cut);
       }
       const tailStart = inc.src.length;
@@ -225,6 +229,7 @@ window.Acc.sections["streaming-fade"] = ({
           const kb = (fence.bodyLen / 1024).toFixed(1);
           const head = answer.slice(tailStart, fence.openIdx);
           const headHtml = head ? renderMarkdown(head, { streaming: true }) : "";
+          inc.domReady = false;
           bubble.innerHTML = interimHtml + inc.html + headHtml +
             `<div class="stream-code-hint"><i class="ph ph-code"></i><span>writing <strong>${esc(lang)}</strong> — ${lines} lines, ${kb} KB · syntax colors land when the block closes</span></div>` +
             `<pre class="code-card streaming-plain"><code>${esc(answer.slice(fence.bodyStart))}</code></pre>`;
@@ -232,12 +237,39 @@ window.Acc.sections["streaming-fade"] = ({
         }
       } else {
         bubble._lastPlainAt = 0;
-        // Unclosed fences go to renderMarkdown as-is; the line-anchored extractor
-        // keeps code-like bodies as cards and releases prose-like ones to text.
         const tailHtml = answer.length > tailStart
           ? renderMarkdown(answer.slice(tailStart), { streaming: true }) : "";
-        bubble.innerHTML = interimHtml + inc.html + tailHtml;
-        enhanceCodeBlocks(bubble);
+        let interimEl = inc.domReady ? bubble.querySelector(":scope > .stream-interim") : null;
+        let frozenEl = inc.domReady ? bubble.querySelector(":scope > .stream-frozen") : null;
+        let tailEl = inc.domReady ? bubble.querySelector(":scope > .stream-tail") : null;
+        if (!inc.domReady || frozenReset || !interimEl || !frozenEl || !tailEl) {
+          bubble.innerHTML = `<div class="stream-interim" style="display:contents"></div>`
+            + `<div class="stream-frozen" style="display:contents"></div>`
+            + `<div class="stream-tail" style="display:contents"></div>`;
+          interimEl = bubble.children[0];
+          frozenEl = bubble.children[1];
+          tailEl = bubble.children[2];
+          if (interimHtml) { interimEl.innerHTML = interimHtml; enhanceCodeBlocks(interimEl); }
+          if (inc.html) { frozenEl.innerHTML = inc.html; enhanceCodeBlocks(frozenEl); }
+          inc.interimHtml = interimHtml;
+          inc.domReady = true;
+        } else {
+          if (interimHtml !== inc.interimHtml) {
+            interimEl.innerHTML = interimHtml;
+            if (interimHtml) enhanceCodeBlocks(interimEl);
+            inc.interimHtml = interimHtml;
+          }
+          if (newlyFrozenHtml) {
+            const beforeCount = frozenEl.children.length;
+            frozenEl.insertAdjacentHTML("beforeend", newlyFrozenHtml);
+            // Enhance only the newly frozen blocks instead of the entire reply.
+            for (let ci = beforeCount; ci < frozenEl.children.length; ci++) {
+              enhanceCodeBlocks(frozenEl.children[ci]);
+            }
+          }
+        }
+        tailEl.innerHTML = tailHtml;
+        if (tailHtml) enhanceCodeBlocks(tailEl);
         didRender = true;
       }
       if (didRender) applyStreamFade(bubble);

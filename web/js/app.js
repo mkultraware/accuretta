@@ -106,9 +106,10 @@
   // ---------- tool icons (inlined so no extra HTTP / static-whitelist changes) ----------
   const {
     TOOL_SVG, TOOL_ICON_MAP, approvalIconSvg, renderWebSearchChips, renderNetworkChart,
+    mcpLogoPath, mcpLogoHtml, mcpDisplayName, ensureMcpLogos,
   } = Acc.sections["tool-icons"](
     {
-      esc, state,
+      esc, mcpUi, state,
     }
   );
 
@@ -130,7 +131,7 @@
       buildMcpCardHtml: (...args) => buildMcpCardHtml(...args),
       buildWritesCardHtml: (...args) => buildWritesCardHtml(...args), esc, isCommandTool,
       previewWorkspaceSource: (...args) => previewWorkspaceSource(...args), renderWebSearchChips,
-      shortPath, state, toolResultFailed,
+      shortPath, state, toolResultFailed, mcpLogoHtml, mcpDisplayName, ensureMcpLogos,
     }
   );
 
@@ -352,7 +353,9 @@
     splitCascade, thinkingLabel, toolProgressLabel, orbPhaseForTool, updateThinkLine,
   } = Acc.sections["send-stream"](
     {
-      $, AGENT_AVATAR_HTML, THINK_CLOSE_RE, appendAgentLog: (...args) => appendAgentLog(...args),
+      $, AGENT_AVATAR_HTML, THINK_CLOSE_RE,
+      adoptOwnTurn: (...args) => adoptOwnTurn(...args), api,
+      appendAgentLog: (...args) => appendAgentLog(...args),
       attackRailFinalize: (...args) => attackRailFinalize(...args),
       autoResize: (...args) => autoResize(...args),
       captureIframePng: (...args) => captureIframePng(...args),
@@ -361,7 +364,9 @@
       hideMentionMenu: (...args) => hideMentionMenu(...args), hideToast, leaveWelcome, loadChats,
       noteOwnTurnEnded: (...args) => noteOwnTurnEnded(...args), notifyCompletion, notifyFailure,
       openSettings: (...args) => openSettings(...args),
-      osintCardFinalize: (...args) => osintCardFinalize(...args), renderBubble, renderChatList,
+      osintCardFinalize: (...args) => osintCardFinalize(...args),
+      rebuildActiveChat: (...args) => rebuildActiveChat(...args),
+      reconnectSSE: (...args) => reconnectSSE(...args), renderBubble, renderChatList,
       renderCtxGauge: (...args) => renderCtxGauge(...args), renderImageTray, renderMarkdown,
       renderPlanPanel: (...args) => renderPlanPanel(...args),
       renderStatus: (...args) => renderStatus(...args),
@@ -521,7 +526,7 @@
   );
 
   // ---------- task-progress panel ----------
-  const { setPlanBtn, renderPlanPanel } = Acc.sections["task-progress"]({ esc, isMobile });
+  const { setPlanBtn, renderPlanPanel } = Acc.sections["task-progress"]({ esc, isMobile, state });
 
   // ---------- GitHub Activity ----------
   const {
@@ -637,7 +642,7 @@
 
   // ---------- foreign live turn ----------
   const {
-    noteOwnTurnEnded, subscribeSSE,
+    adoptOwnTurn, noteOwnTurnEnded, rebuildActiveChat, reconnectSSE, subscribeSSE,
   } = Acc.sections["live-events"](
     {
       $, AGENT_AVATAR_HTML, api, appendAgentLog: (...args) => appendAgentLog(...args),
@@ -844,6 +849,11 @@
       api, confirmModal, loadModelByPath: (...args) => loadModelByPath(...args),
       refreshModels: (...args) => refreshModels(...args), toast,
     }
+  );
+
+  // ---- Get a model (desktop only) ----
+  Acc.sections["get-a-model"](
+    { api, confirmModal, refreshModels: (...args) => refreshModels(...args), toast }
   );
 
   // ---- effort slider ----
@@ -1313,9 +1323,15 @@
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wbPollStatus(); });
   }
 
-  // Periodic refresh for real-time updates
+  // Periodic refresh for real-time updates (only touch the SVG gauge while
+  // streaming or when context metrics actually change).
+  let _lastCtxSig = "";
   setInterval(() => {
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState !== "visible") return;
+    const cs = state.ctxStats || {};
+    const sig = `${state.streaming ? 1 : 0}|${cs.used || 0}|${cs.limit || 0}|${(state.messages || []).length}`;
+    if (sig !== _lastCtxSig) {
+      _lastCtxSig = sig;
       renderCtxGauge();
     }
   }, 3000);

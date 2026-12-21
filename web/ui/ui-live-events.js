@@ -40,8 +40,10 @@ window.Acc.sections["live-events"] = ({
     "tool_start", "tool_stream", "tool_progress", "command_requested", "command_spawned",
     "heartbeat",
   ]);
-  let foreignTurn = null;   // { chatId, row, ctx, userMsg } while mirroring
+  let foreignTurn = null;   // { chatId, row, ctx, userMsg, adopted?, needsRebuild? } while mirroring
   let foreignStarting = false;
+  let _adoptCheckTimer = null;
+  let _connectSSE = null;
   // This page's own turn can end first (Stop aborts its fetch) while the bridge
   // still flushes a few deltas for it onto the bus. Those must not open a mirror
   // of the same turn: it would wait for a chat_end that may already be gone.
@@ -50,6 +52,48 @@ window.Acc.sections["live-events"] = ({
   const ownTurnEndedAt = new Map();
   function noteOwnTurnEnded(chatId) {
     if (chatId) ownTurnEndedAt.set(String(chatId), Date.now());
+  }
+
+  function reconnectSSE() {
+    if (typeof _connectSSE === "function") _connectSSE();
+  }
+
+  // Reconcile an active mirrored/adopted turn after mobile Safari resumes or
+  // right after handoff in case chat_end fired while disconnected.
+  async function syncForeignTurnOnWake(chatId) {
+    const id = String(chatId || "");
+    if (!id || !foreignTurn || foreignTurn.chatId !== id) return;
+    try {
+      const chat = await api(`/api/chats/${encodeURIComponent(id)}`);
+      if (!foreignTurn || foreignTurn.chatId !== id) return;
+      const st = String(chat?.task_state || "");
+      if (st === "working" || st === "needs-you") return;
+      foreignTurn.needsRebuild = true;
+      finishForeignTurn();
+    } catch {
+      // Transient wake error while Tailscale or Wi-Fi settles; the next SSE
+      // message or visibility check will reconcile.
+    }
+  }
+
+  // Hand an in-progress own turn over to the shared /api/events mirror after
+  // its POST /api/chat stream dropped (e.g. iOS Safari suspending a tab).
+  // Reuses the existing live DOM row and ctx so streaming continues in place.
+  function adoptOwnTurn(chatId, row, ctx, userMsg) {
+    const id = String(chatId || "");
+    if (!id || !row || !ctx) return false;
+    clearTimeout(_adoptCheckTimer);
+    ownTurnEndedAt.delete(id);
+    foreignTurn = { chatId: id, row, ctx, userMsg: userMsg || null, adopted: true, needsRebuild: true };
+    state.liveTurn = { chatId: id, row, userMsg: userMsg || null };
+    state.streaming = true;
+    state.abortCtl = new AbortController();
+    setStreamingUI(true);
+    updateThinkLine(row, true, "Reconnected — continuing…");
+    reconnectSSE();
+    _adoptCheckTimer = setTimeout(() => syncForeignTurnOnWake(id), 4500);
+    appendAgentLog("Reconnected to running turn over live event stream.");
+    return true;
   }
 
   function maybeAttachForeignTurn(evt) {
@@ -131,6 +175,7 @@ window.Acc.sections["live-events"] = ({
   function handleForeignEvent(evt) {
     if (!foreignTurn || String(evt.chat_id || "") !== foreignTurn.chatId) return false;
     if (!FOREIGN_EVENT_TYPES.has(evt.type)) return false;
+    clearTimeout(_adoptCheckTimer);
     try { handleEvent(evt, foreignTurn.ctx); }
     catch (err) { console.error("mirror event failed on", evt.type, err); }
     return true;
@@ -140,6 +185,7 @@ window.Acc.sections["live-events"] = ({
     const ft = foreignTurn;
     if (!ft) return;
     foreignTurn = null;
+    clearTimeout(_adoptCheckTimer);
     const row = ft.row;
     if (row) {
       streamPaceFinish(row);
@@ -166,10 +212,11 @@ window.Acc.sections["live-events"] = ({
     setStreamingUI(false, row?._notificationFailed ? "failed" : row?._notificationCancelled ? "stopped" : "completed");
     loadChats().then(renderChatList).catch(() => {});
     scheduleMessageQueueDrain(state.chatId);
-    // A turn that ended before its prompt was fetched (or whose row a re-render
-    // detached) would leave no answer on screen. The bridge persists the whole
-    // turn before chat_end, so rebuild from storage.
-    if (state.chatId === ft.chatId && (!ft.userMsg || (row && !row.isConnected))) {
+    // A turn that ended before its prompt was fetched, was adopted mid-stream
+    // after a mobile disconnect (so transient text deltas may have been missed),
+    // or whose row a re-render detached would leave an incomplete view. The
+    // bridge persists the whole turn before chat_end, so rebuild from storage.
+    if (state.chatId === ft.chatId && !row?._notificationFailed && (!ft.userMsg || ft.needsRebuild || (row && !row.isConnected))) {
       rebuildActiveChat(ft.chatId);
     }
   }
@@ -189,14 +236,19 @@ window.Acc.sections["live-events"] = ({
   // lower snapshot_id than the last one means the bridge restarted (the counter
   // resets on boot), which gets its own toast.
   let _lastSnapshotId = -1;
+  let _lastEventId = 0;
 
   let _sseSource = null;
+  let _sseRetryTimer = null;
   let _lastSseEventAt = 0;
   let _sseWatchdog = null;
+  let _hiddenAt = 0;
 
   function subscribeSSE() {
     const handleMessage = (e) => {
       _lastSseEventAt = Date.now();
+      const rawId = Number(e.lastEventId);
+      if (Number.isFinite(rawId) && rawId > _lastEventId) _lastEventId = rawId;
       let evt;
       try { evt = JSON.parse(e.data); } catch { return; }
       // A mirrored foreign turn owns these events: paint them into its live
@@ -378,10 +430,14 @@ window.Acc.sections["live-events"] = ({
         // restarted; say so distinctly from a normal reconnect.
         const snap = Number(evt.snapshot_id || 0);
         if (_lastSnapshotId > 0 && snap < _lastSnapshotId) {
+          _lastEventId = snap;
           toast("Bridge restarted — reconnected.", "info", 3500, "sse-hello");
-        } else if (evt.replayed_from && _lastSnapshotId > 0) {
-          // Reconnect WITHOUT a bridge restart — just say "back online".
-          toast("Reconnected.", "ok", 1800, "sse-hello");
+        } else {
+          if (snap > _lastEventId) _lastEventId = snap;
+          if (evt.replayed_from && _lastSnapshotId > 0) {
+            // Reconnect WITHOUT a bridge restart — just say "back online".
+            toast("Reconnected.", "ok", 1800, "sse-hello");
+          }
         }
         _lastSnapshotId = snap;
       } else if (evt.type === "events:gap") {
@@ -460,17 +516,24 @@ window.Acc.sections["live-events"] = ({
     };
 
     const connect = () => {
+      clearTimeout(_sseRetryTimer);
+      _sseRetryTimer = null;
       _lastSseEventAt = Date.now();
       try { _sseSource?.close(); } catch {}
-      const es = new EventSource("/api/events");
+      const url = _lastEventId > 0
+        ? `/api/events?last_event_id=${encodeURIComponent(_lastEventId)}`
+        : "/api/events";
+      const es = new EventSource(url);
       _sseSource = es;
       es.onmessage = handleMessage;
       es.onerror = () => {
         es.close();
         if (_sseSource === es) _sseSource = null;
-        setTimeout(connect, 3000);
+        clearTimeout(_sseRetryTimer);
+        _sseRetryTimer = setTimeout(connect, 3000);
       };
     };
+    _connectSSE = connect;
     connect();
 
     if (!_sseWatchdog) {
@@ -480,15 +543,36 @@ window.Acc.sections["live-events"] = ({
         // the socket open, so EventSource never errors or reconnects. Heartbeats reset
         // this timer; rebuild the stream when it has been quiet far longer than one
         // heartbeat interval.
-        if (Date.now() - _lastSseEventAt > 45000) connect();
+        if (!_sseSource || _sseSource.readyState !== EventSource.OPEN || Date.now() - _lastSseEventAt > 45000) connect();
       }, 10000);
     }
     window.addEventListener("online", () => {
-      if (Date.now() - _lastSseEventAt > 45000) connect();
+      if (!_sseSource || _sseSource.readyState !== EventSource.OPEN || Date.now() - _lastSseEventAt > 10000) connect();
+      if (foreignTurn) syncForeignTurnOnWake(foreignTurn.chatId);
     });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && Date.now() - _lastSseEventAt > 45000) connect();
+      if (document.visibilityState === "hidden") {
+        _hiddenAt = Date.now();
+        return;
+      }
+      if (document.visibilityState === "visible") {
+        // iOS Safari silently tears down SSE sockets even after a short app
+        // switch without firing onerror; rebuild promptly on return.
+        const hiddenFor = _hiddenAt ? (Date.now() - _hiddenAt) : 0;
+        _hiddenAt = 0;
+        if (!_sseSource || _sseSource.readyState !== EventSource.OPEN
+            || hiddenFor >= 1500 || Date.now() - _lastSseEventAt > 15000) {
+          connect();
+        }
+        if (foreignTurn && hiddenFor >= 1500) syncForeignTurnOnWake(foreignTurn.chatId);
+      }
+    });
+    window.addEventListener("pageshow", (ev) => {
+      if (ev.persisted || !_sseSource || _sseSource.readyState !== EventSource.OPEN) {
+        connect();
+        if (foreignTurn) syncForeignTurnOnWake(foreignTurn.chatId);
+      }
     });
   }
-  return { noteOwnTurnEnded, subscribeSSE };
+  return { adoptOwnTurn, noteOwnTurnEnded, rebuildActiveChat, reconnectSSE, subscribeSSE };
 };

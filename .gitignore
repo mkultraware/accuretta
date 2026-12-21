@@ -117,3 +117,6 @@ assets/social/v*-launch.html
 tools/installer/build/
 tools/installer/dist/
 tools/installer/cache/
+
+# local docs
+documentation/

@@ -98,11 +98,21 @@ window.Acc.sections["change-rollup"] = ({
     }
     renderWorkspaceIdentity();
     let refreshing = false;
+    let lastChatsSig = "";
+    // SSE pushes live session updates; keep a calm 45s fallback poll and skip
+    // rebuilding the sidebar DOM when nothing changed.
     setInterval(async () => {
       if (refreshing || document.visibilityState !== "visible") return;
       refreshing = true;
-      try { await loadChats(); renderChatList(); } catch (_) {} finally { refreshing = false; }
-    }, 10000);
+      try {
+        await loadChats();
+        const sig = (state.chats || []).map(c => `${c.id}:${c.updated_at || ""}:${c.title || ""}:${c.active_turn ? 1 : 0}`).join("|");
+        if (sig !== lastChatsSig) {
+          lastChatsSig = sig;
+          renderChatList();
+        }
+      } catch (_) {} finally { refreshing = false; }
+    }, 45000);
   }
 
   function controlFeedback(button, message = "Saved") {
@@ -215,7 +225,9 @@ window.Acc.sections["change-rollup"] = ({
 
   function renderTaskHandoff(row, chatId) {
     if (!row || row.querySelector(".task-handoff")) return;
-    const button = document.createElement("button"); button.type="button"; button.className="task-handoff";
+    const button = document.createElement("button"); button.type="button";
+    // Phones show only the stopped and failed ones under a reply (phone.css).
+    button.className = "task-handoff" + (row._notificationCancelled ? " is-stopped" : row._notificationFailed ? " is-failed" : "");
     button.textContent = row._notificationCancelled ? "Stopped · Review saved work" : row._notificationFailed ? "Task failed · Review saved work" : "Task details · Changes and checks";
     button.onclick=()=>showTaskDetails(chatId);
     (row.querySelector(".bubble-col") || row).appendChild(button);

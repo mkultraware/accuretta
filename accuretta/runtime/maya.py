@@ -117,21 +117,23 @@ def nemochonk_backend(engine_exe: str, env: dict | None = None) -> str:
     return hit
 
 
-# Measured for Mistral 5 Nano on an RTX 4090 + 31 GB RAM (2026-12-18, Maya-M
-# IQ3_S, 512K):
-# - lookup drafting on one card under 60 GB: it drafts from text already in
-#   the conversation (an edited file, tool output), costs no VRAM and every
-#   draft is checked, so answers don't change. Returning a 3,300-token file with
-#   one rename: 154 tok/s against 47 with drafting off; plain writing 49-60
-#   against 43-48. The MTP block (Project Maya's "auto"/"on") takes 1.4 GiB of
-#   expert room and barely drafts there: 138 tok/s on the same edit and 20%
-#   slower reading, so only bigger cards use it;
+# Measured for Mistral 5 Nano on an RTX 4090 + 32 GB RAM (Maya-M IQ3_S, 256K-512K):
+# - MTP + lookup drafting ("auto") with lightweight RAM-resident MTP on cards
+#   under 60 GB (MAYA_NC_MTP_VRAM=64, MAYA_NC_MTP_RAM=192): with KV-only MTP
+#   prefill and last-token MTP FFN in maya-nemochonk Turbo-V3, MTP takes only
+#   ~180 MB VRAM + ~540 MB RAM, adds zero prefill penalty (3.68 s vs 3.89 s on
+#   a 2.9K prompt), and lifts real multi-turn sampled decode from 76.7 to
+#   96.7 tok/s avg (91-114 tok/s per turn, 150-170 tok/s on code edits) with
+#   mathematically lossless output;
 # - an 8-bit cache from 128K: 1.33 GiB at 256K, 2.66 at 512K, 5.31 at 1M;
-# - 2 GB of VRAM kept free on Windows, which pages a full card to RAM: with the
-#   default 0.4 GB a long prompt's buffers filled it;
-# - prompt batches of 4,096 tokens: with any expert on the SSD the engine
-#   otherwise reads prompts 64 tokens at a time and loads those experts again
-#   for each batch (~50 tok/s reading instead of 700-1,050).
+# - 1.75 GB of VRAM kept free on Windows, which pages a full card to RAM: with
+#   the default 0.4 GB a long prompt's buffers filled it; 1.75 GB keeps desktop
+#   apps clear of WDDM paging under v1.2.32 streaming KV while fitting ~100 more
+#   experts in VRAM than 2.0 GB;
+# - prompt batches of 4,096 tokens + slot parking (MAYA_NC_SLOT_KEEP=1, 4 slots
+#   capped at 1.5 GiB RAM / 4 GiB disk) + 16 GDP checkpoints (1 GiB cap) so
+#   multi-turn chats and chat switches reuse state in ~0.15-0.25 s instead of
+#   re-reading 30K-40K tokens from scratch.
 _NEMOCHONK_SAMPLING = {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005}   # Maya's defaults for Nano
 
 
@@ -153,11 +155,30 @@ def nemochonk_launch(model_path: str, ctx: int, backend: str, gpus: list, mmproj
     windows = (os.name == "nt") if windows is None else windows
     totals = [float((g or {}).get("total_gb") or 0) for g in (gpus or [])]
     one_small_card = len(totals) <= 1 and (not totals or totals[0] < 60)
-    drafting = "off" if not drafting_allowed else ("lookup" if one_small_card else "auto")
+    drafting = "off" if not drafting_allowed else ("lookup" if backend == "cpu" else "auto")
     args = ["--backend", backend, "--model", model_path, "--max-context", str(int(ctx)),
             "--kv", "q8" if int(ctx) >= 131072 else "f16", "--drafting", drafting]
     if windows and backend != "cpu":
-        args += ["--reserve-gb", "2.0"]
+        args += ["--reserve-gb", "1.75"]
     if mmproj:
         args += ["--mmproj", mmproj] + ([] if vision_gpu else ["--vision-cpu"])
-    return {"args": args, "env": {"MAYA_NC_BATCH_MAX": "4096"}, "drafting": drafting}
+    env = {
+        "MAYA_NC_BATCH_MAX": "4096",
+        # Park up to 4 switched chats in RAM/SSD (.ncslots) so chat switching and
+        # auxiliary calls restore KV + GDP state instead of re-prefilling from 0.
+        "MAYA_NC_SLOT_KEEP": "1",
+        "MAYA_NC_SLOT_CAP": "4",
+        "MAYA_NC_SLOT_MIB": "1536",
+        "MAYA_NC_SLOT_FILE_MIB": "4096",
+        # Keep 16 GDP restore checkpoints within a bounded 1 GiB RAM budget so
+        # long multi-turn chats never evict early turn-boundary checkpoints.
+        "MAYA_Q4_SNAPSHOTS": "16",
+        "MAYA_Q4_SNAPSHOT_MIB": "1024",
+    }
+    if drafting == "auto" and one_small_card:
+        # Lightweight hybrid MTP on <=24-48 GB cards: pin only the 64 hottest MTP
+        # experts in VRAM (~180 MB) + 192 in DDR5 RAM (~540 MB) so trunk hit rate
+        # stays intact while MTP+lookup lifts real decode ~26%.
+        env["MAYA_NC_MTP_VRAM"] = "64"
+        env["MAYA_NC_MTP_RAM"] = "192"
+    return {"args": args, "env": env, "drafting": drafting}

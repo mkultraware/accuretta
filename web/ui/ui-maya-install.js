@@ -54,7 +54,7 @@ window.Acc.sections["maya-install"] = ({ api, confirmModal, loadModelByPath, ref
     else if (!st.eligible) text = st.reason || "";
     else if (st.offline) text = "Offline mode is on.";
     else if (st.check_error && !inst.kind) text = `Couldn't look up Maya: ${st.check_error}`;
-    else if (!inst.kind) text = "Maya runs Inkling 2 Mini about 2.5 times faster than llama.cpp. Installing takes one click.";
+    else if (!inst.kind) text = "Maya runs Mistral 5 Nano and Inkling 2 Mini natively on NVIDIA cards. Installing takes one click.";
     else if (st.available) text = `Maya ${st.latest} is out. Updating checks it first and keeps the current one if your model doesn't start on it.`;
     else if (st.latest) text = "This is the newest Maya.";
     hint.textContent = text;
@@ -114,8 +114,8 @@ window.Acc.sections["maya-install"] = ({ api, confirmModal, loadModelByPath, ref
     const ok = await confirmModal({
       title: inst.kind ? `Update Maya to ${st.latest}?` : "Install the Maya engine?",
       message: (inst.kind
-        ? `This downloads Maya ${st.latest}${size}, checks it, and restarts your Inkling model on it once any reply in progress has finished. If your model doesn't start on it, the current version comes back.`
-        : `This downloads the ready-made Maya engine${size} from Accuretta's releases, checks it and sets it up. Inkling 2 models made for Maya then run on it, about 2.5 times faster than llama.cpp.`),
+        ? `This downloads Maya ${st.latest}${size}, checks it, and restarts your Maya model on it once any reply in progress has finished. If your model doesn't start on it, the current version comes back.`
+        : `This downloads the ready-made Maya engine${size} from Accuretta's releases, checks it and sets it up. Mistral 5 Nano and Inkling 2 Mini then run on it natively.`),
       confirmText: inst.kind ? "Update" : "Install",
       icon: "ph-download-simple",
     });

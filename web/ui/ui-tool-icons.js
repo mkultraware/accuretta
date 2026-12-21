@@ -3,7 +3,125 @@
    the section used to be, passing in the names it uses and taking back the ones it shares. */
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
-window.Acc.sections["tool-icons"] = ({ esc, state }) => {
+window.Acc.sections["tool-icons"] = ({ esc, mcpUi, state }) => {
+  // Real vendored MCP brand logo resolver mirroring accuretta/runtime/logos.py.
+  // Checks live /api/mcp/servers metadata first, then falls back to curated
+  // Simple Icons / Lobe Icons slugs, and finally the official MCP mark.
+  const MCP_LOGO_RE = /^(?:simple-icons|lobe-icons)\/[\w-]+$/;
+  const MCP_LOBE_SLUGS = new Set([
+    "openai", "microsoft", "aws", "azure", "exa", "firecrawl", "tavily", "bing", "anthropic",
+    "ollama", "langchain", "huggingface", "perplexity", "jina", "mistral", "cohere", "deepseek",
+    "qwen", "nvidia", "meta", "apple", "ibm", "grok", "minimax", "kimi", "snowflake", "mcp",
+  ]);
+  const MCP_SIMPLE_SLUGS = new Set([
+    "github", "gitlab", "bitbucket", "git", "stripe", "paypal", "square", "shopify", "notion",
+    "linear", "figma", "atlassian", "jira", "confluence", "trello", "asana", "clickup", "todoist",
+    "airtable", "miro", "sentry", "supabase", "vercel", "cloudflare", "netlify", "neon",
+    "postgresql", "mysql", "mongodb", "redis", "sqlite", "elasticsearch", "docker", "kubernetes",
+    "terraform", "hashicorp", "google", "googledrive", "googlemaps", "googlecalendar", "gmail",
+    "googlesheets", "googledocs", "googlecloud", "googleanalytics", "firebase", "youtube",
+    "puppeteer", "brave", "upstash", "zapier", "make", "n8n", "discord", "telegram", "whatsapp",
+    "obsidian", "spotify", "reddit", "x", "dropbox", "box", "grafana", "datadog", "pagerduty",
+    "prometheus", "newrelic", "databricks", "neo4j", "prisma", "planetscale", "algolia",
+    "contentful", "wordpress", "intercom", "zendesk", "calendly", "hubspot", "mailchimp",
+    "resend", "postman", "snyk", "jetbrains", "raycast", "duckduckgo", "wikipedia", "arxiv",
+    "npm", "pypi", "gitea", "circleci", "render", "railway", "flydotio", "digitalocean",
+    "qdrant", "milvus", "framer", "webflow", "mermaid", "excalidraw", "zoom", "stackoverflow",
+    "gitbook", "clerk", "auth0", "okta", "1password", "bitwarden", "kagi", "brevo", "mixpanel",
+    "posthog",
+  ]);
+  const MCP_SLUG_ALIAS = {
+    postgres: "postgresql", pg: "postgresql", pgvector: "postgresql", gdrive: "googledrive",
+    gmaps: "googlemaps", gcal: "googlecalendar", gsheets: "googlesheets", gdocs: "googledocs",
+    gcp: "googlecloud", bigquery: "googlecloud", k8s: "kubernetes", kubectl: "kubernetes",
+    mongo: "mongodb", hf: "huggingface", githubcopilot: "github", gh: "github", twitter: "x",
+    fly: "flydotio", flyio: "flydotio", elastic: "elasticsearch", amazon: "aws", bedrock: "aws",
+    xai: "grok", claude: "anthropic", chatgpt: "openai", office365: "microsoft", m365: "microsoft",
+    outlook: "microsoft", teams: "microsoft", onedrive: "microsoft", sharepoint: "microsoft",
+    mssql: "microsoft", azuredevops: "azure", atlassianjira: "jira", jsm: "atlassian",
+  };
+  // Tasteful brand accents mixed with --fg via CSS color-mix so icons stay calm
+  // and readable across every light, dark, pastel, and editorial theme.
+  const MCP_BRAND_TINT = {
+    linear: "#818cf8", supabase: "#3ecf8e", cloudflare: "#f38020", stripe: "#7c72ff",
+    figma: "#a259ff", exa: "#5b9cf5", firecrawl: "#f97316", tavily: "#38bdf8",
+    postgresql: "#4f86c6", sentry: "#9067c6", discord: "#7289da", reddit: "#ff5700",
+    docker: "#2496ed", kubernetes: "#326ce5", gitlab: "#e24329", jira: "#2684ff",
+    atlassian: "#2684ff", shopify: "#7ab55c", firebase: "#f59e0b", grafana: "#f46800",
+    datadog: "#7c5cfc", airtable: "#18bfff", mongodb: "#47a248", redis: "#dc382d",
+    youtube: "#ef4444", spotify: "#1db954", whatsapp: "#25d366", telegram: "#26a5e4",
+    huggingface: "#eab308", anthropic: "#d97757", mistral: "#f97316", netlify: "#00c7b7",
+    neon: "#00e599", gmail: "#ea4335", googledrive: "#34a853", googlecalendar: "#4285f4",
+    googlesheets: "#0f9d58", googledocs: "#4285f4", brave: "#fb542b", obsidian: "#8b5cf6",
+    n8n: "#ea4b71", postman: "#ff6c37",
+  };
+
+  const _mcpLogoFetched = { pending: null, map: new Map() };
+  function _indexMcpServers(servers) {
+    if (!Array.isArray(servers)) return;
+    servers.forEach(s => {
+      if (!s || !s.name || !MCP_LOGO_RE.test(s.logo || "")) return;
+      _mcpLogoFetched.map.set(String(s.name).toLowerCase(), s.logo);
+    });
+  }
+  function ensureMcpLogos(onLoaded) {
+    if (mcpUi?.data?.servers) { _indexMcpServers(mcpUi.data.servers); return; }
+    if (_mcpLogoFetched.pending) return;
+    _mcpLogoFetched.pending = fetch("/api/mcp/servers")
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (data?.servers) {
+          _indexMcpServers(data.servers);
+          if (mcpUi && !mcpUi.data) mcpUi.data = data;
+          if (typeof onLoaded === "function") onLoaded();
+        }
+      })
+      .catch(() => {})
+      .finally(() => { _mcpLogoFetched.pending = null; });
+  }
+  function mcpLogoPath(server) {
+    const raw = String(server || "").trim();
+    const low = raw.toLowerCase();
+    if (mcpUi?.data?.servers) _indexMcpServers(mcpUi.data.servers);
+    if (low && _mcpLogoFetched.map.has(low)) return _mcpLogoFetched.map.get(low);
+    // Tokenize server names like "github-personal" or "mcp_supabase_prod".
+    const clean = low.replace(/[^a-z0-9]+/g, " ").trim();
+    const tokens = clean ? clean.split(" ") : [];
+    const candidates = [low.replace(/[^a-z0-9]/g, ""), ...tokens];
+    for (const tok of candidates) {
+      if (!tok || tok === "mcp" || tok === "server") continue;
+      const slug = MCP_SLUG_ALIAS[tok] || tok;
+      if (MCP_LOBE_SLUGS.has(slug)) return `lobe-icons/${slug}`;
+      if (MCP_SIMPLE_SLUGS.has(slug)) return `simple-icons/${slug}`;
+    }
+    return "lobe-icons/mcp";
+  }
+  function mcpLogoHtml(server, extraClass = "") {
+    const logo = mcpLogoPath(server);
+    const slug = logo.split("/")[1] || "mcp";
+    const tint = MCP_BRAND_TINT[slug] || "";
+    const style = `--mcp-logo:url('/assets/vendor/${logo}.svg')${tint ? `;--mcp-brand:${tint}` : ""}`;
+    const cls = `tcard-ico tcard-mcp-ico${extraClass ? ` ${extraClass}` : ""}`;
+    return `<span class="${cls}" data-cat="mcp" data-brand="${esc(slug)}" style="${style}" title="${esc(server || "MCP")}"><span class="mcp-logo" aria-hidden="true"></span></span>`;
+  }
+  function mcpDisplayName(server) {
+    const raw = String(server || "").trim();
+    if (!raw) return "MCP";
+    const low = raw.toLowerCase();
+    const pretty = {
+      github: "GitHub", gitlab: "GitLab", linear: "Linear", supabase: "Supabase",
+      cloudflare: "Cloudflare", notion: "Notion", stripe: "Stripe", figma: "Figma",
+      postgresql: "Postgres", postgres: "Postgres", exa: "Exa", firecrawl: "Firecrawl",
+      tavily: "Tavily", openai: "OpenAI", anthropic: "Anthropic", huggingface: "Hugging Face",
+      vercel: "Vercel", netlify: "Netlify", sentry: "Sentry", docker: "Docker",
+      jira: "Jira", confluence: "Confluence", googledrive: "Google Drive", gmail: "Gmail",
+      googlecalendar: "Google Calendar", googlesheets: "Google Sheets", googledocs: "Google Docs",
+      discord: "Discord", slack: "Slack", obsidian: "Obsidian", reddit: "Reddit", x: "X",
+    };
+    const key = low.replace(/[^a-z0-9]/g, "");
+    if (pretty[key]) return pretty[key];
+    return raw.replace(/[_-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+  }
   const TOOL_SVG = {
     searching_computer: '<svg viewBox="0 0 150.817 150.817" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M58.263,64.946c3.58-8.537,9.834-16.039,18.456-21.02c6.644-3.842,14.225-5.876,21.902-5.876c6.376,0,12.568,1.461,18.207,4.031V21.677C116.829,9.706,92.563,0,62.641,0C32.71,0,8.448,9.706,8.448,21.677v21.681C8.436,54.75,30.372,64.061,58.263,64.946z M62.629,5.416c29.77,0,48.768,9.633,48.768,16.255c0,6.634-18.998,16.258-48.768,16.258c-29.776,0-48.774-9.624-48.774-16.258C13.855,15.049,32.853,5.416,62.629,5.416z M8.429,75.883V54.202c0,10.973,20.396,20.015,46.841,21.449c-1.053,7.21-0.311,14.699,2.375,21.799C30.055,96.445,8.436,87.184,8.429,75.883z M95.425,125.631c-9.109,2.771-20.457,4.445-32.796,4.445c-29.931,0-54.193-9.706-54.193-21.684V86.709c0,11.983,24.256,21.684,54.193,21.684c0.341,0,0.673-0.018,1.014-0.018C71.214,118.373,82.827,124.656,95.425,125.631z M131.296,63.11c-10.388-17.987-33.466-24.174-51.46-13.785c-17.987,10.388-24.173,33.463-13.792,51.45c10.388,17.993,33.478,24.174,51.465,13.798C135.51,104.191,141.684,81.102,131.296,63.11z M71.449,97.657C62.778,82.66,67.945,63.394,82.955,54.72c15.01-8.662,34.275-3.504,42.946,11.509c8.672,15.013,3.502,34.279-11.508,42.943C99.377,117.85,80.117,112.686,71.449,97.657z M139.456,133.852l-16.203,9.353l-12.477-21.598l16.209-9.359L139.456,133.852z M137.708,149.562c-4.488,2.582-10.199,1.06-12.794-3.429l16.216-9.353C143.718,141.268,142.184,146.979,137.708,149.562z"/></svg>',
     computer_search_failed: '<svg viewBox="0 0 139.558 139.558" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M54.19,65.705c29.938,0,54.19-9.703,54.19-21.681V22.344c0-11.977-24.265-21.68-54.19-21.68C24.263,0.664,0,10.367,0,22.344v21.681C0,56.002,24.256,65.705,54.19,65.705z M54.19,6.089c29.773,0,48.771,9.627,48.771,16.255c0,6.628-18.998,16.262-48.771,16.262c-29.772,0-48.771-9.627-48.771-16.255C5.419,15.722,24.418,6.089,54.19,6.089z"/><path d="M54.19,98.225c6.467,0,12.638-0.476,18.39-1.304c4.643-15.381,18.928-26.609,35.801-26.609V54.866c0,11.971-24.265,21.681-54.19,21.681C24.263,76.547,0,66.844,0,54.866v21.681C0,88.518,24.256,98.225,54.19,98.225z"/><path d="M54.19,109.057c-29.934,0-54.19-9.7-54.19-21.678v21.678c0,11.978,24.263,21.684,54.19,21.684c8.306,0,16.148-0.779,23.19-2.107c-3.997-5.906-6.342-13.006-6.394-20.648C65.696,108.673,60.058,109.057,54.19,109.057z"/><path d="M108.381,76.541c-17.214,0-31.176,13.962-31.176,31.176c0,17.215,13.962,31.177,31.176,31.177s31.177-13.962,31.177-31.177C139.558,90.503,125.595,76.541,108.381,76.541z M122.709,115.432l-6.613,6.613l-7.715-7.709l-7.715,7.709l-6.612-6.613l7.708-7.715l-7.708-7.715l6.612-6.613l7.715,7.722l7.715-7.722l6.613,6.613L115,107.717L122.709,115.432z"/></svg>',
@@ -93,7 +211,11 @@ window.Acc.sections["tool-icons"] = ({ esc, state }) => {
       if (kind.includes("type") || kind.includes("keys")) return APPROVAL_SVG.desktop_type;
       return APPROVAL_SVG.desktop;
     }
-    if (kind.startsWith("mcp_")) return APPROVAL_SVG.mcp;
+    if (kind.startsWith("mcp_")) {
+      const m = /^mcp_([^_]+)_/.exec(kind);
+      const server = details.server || (m ? m[1] : "");
+      return server ? mcpLogoHtml(server, "approval-mcp-ico") : APPROVAL_SVG.mcp;
+    }
 
     const icon = ({
       write_file: TOOL_SVG.writing_file,
@@ -189,5 +311,8 @@ window.Acc.sections["tool-icons"] = ({ esc, state }) => {
     const cls = `tool-svg ${kind === "run" ? "breathing" : kind === "err" ? "is-err" : "is-done"}`;
     return `<span class="${cls}">${svg}</span>`;
   }
-  return { TOOL_SVG, TOOL_ICON_MAP, approvalIconSvg, renderWebSearchChips, renderNetworkChart };
+  return {
+    TOOL_SVG, TOOL_ICON_MAP, approvalIconSvg, renderWebSearchChips, renderNetworkChart,
+    mcpLogoPath, mcpLogoHtml, mcpDisplayName, ensureMcpLogos,
+  };
 };
