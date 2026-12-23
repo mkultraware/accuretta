@@ -141,7 +141,8 @@ class SoftModeCommandTests(unittest.TestCase):
         self.assertAsks(f'Copy-Item "{self.ws}\\proj\\a.lnk" "{startup}\\a.lnk"')
         self.assertAsks(f'Copy-Item "{self.ws}\\proj\\x.py" -Destination "{bridge.ROOT}\\x.py"')
         # Reading from a protected place into the project is fine.
-        self.assertRuns(f'Copy-Item "{os.environ.get("ProgramFiles", "C:\\Program Files")}\\app\\x.dll" '
+        programs = os.environ.get("ProgramFiles", "C:\\Program Files")
+        self.assertRuns(f'Copy-Item "{programs}\\app\\x.dll" '
                         f'"{self.ws}\\proj\\x.dll"')
 
     # ---- the reason reaches the approval card ----

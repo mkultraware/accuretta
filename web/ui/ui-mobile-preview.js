@@ -7,9 +7,61 @@ window.Acc.sections["mobile-preview"] = ({
   $, api, buildEffortSlider, effortSliderOpened, esc, humanBytes, isCompactViewport, isMobile,
   persistUiPreference, scrollToBottom, send, state, syncEffortSliders, toast, wbSyncModeChip,
 }) => {
-  // The preview pane is hidden on mobile; inject a tappable artifact card into
-  // the chat that opens the HTML in a new tab. Takes a raw HTML string (blob URL)
-  // or a wsfs URL for workspace files.
+  // A page made in the chat, full screen on the phone, with a way back. It stays
+  // inside the app: opened as a new window it replaced the app on the home screen,
+  // and iOS shows no back button there. Takes a wsfs URL or a raw HTML string.
+  async function openPhonePreview({ name, url, html }) {
+    if (url) {
+      // A refused file answers with JSON; say it in words instead of showing that.
+      try {
+        const check = new AbortController();
+        const r = await fetch(url, { signal: check.signal });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          toast(`Can't open ${name}: ${j.error || r.statusText}`, "err", 4000);
+          return;
+        }
+        check.abort();
+      } catch (e) {
+        toast(`Can't open ${name}: ${e.message || e}`, "err", 4000);
+        return;
+      }
+    }
+    document.getElementById("phone-preview")?.remove();
+    const view = document.createElement("dialog");
+    view.id = "phone-preview";
+    view.className = "phone-preview";
+    view.tabIndex = -1;
+    view.innerHTML = `
+      <div class="phone-preview-bar">
+        <button type="button" class="phone-preview-back" aria-label="Back to the chat"><i class="ph ph-arrow-left" aria-hidden="true"></i><span>Back</span></button>
+        <span class="phone-preview-name">${esc(name)}</span>
+      </div>`;
+    const frame = document.createElement("iframe");
+    frame.title = name;
+    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
+    if (url) frame.src = url;
+    else frame.srcdoc = html || "";
+    view.appendChild(frame);
+    // The phone's own back gesture closes it too.
+    const onPop = () => close(false);
+    const close = (stepBack) => {
+      if (!view.isConnected) return;
+      window.removeEventListener("popstate", onPop);
+      view.remove();
+      if (stepBack && history.state?.phonePreview) history.back();
+    };
+    view.querySelector(".phone-preview-back").addEventListener("click", () => close(true));
+    view.addEventListener("cancel", (e) => { e.preventDefault(); close(true); });
+    document.body.appendChild(view);
+    view.showModal();
+    view.focus();   // the view itself, so Back doesn't open with a ring around it
+    history.pushState({ phonePreview: true }, "");
+    window.addEventListener("popstate", onPop);
+  }
+
+  // The preview pane is hidden on mobile; put one tappable card per page into the
+  // chat instead. A newer card for the same page takes the old one's place.
   function injectMobilePreviewCard(opts) {
     if (!isMobile()) return;
     const { filename, size, url, html } = opts || {};
@@ -17,24 +69,21 @@ window.Acc.sections["mobile-preview"] = ({
     const sizeText = size ? humanBytes(size) : "";
     const card = document.createElement("div");
     card.className = "mobile-preview-card";
+    card.dataset.page = url || "version";
     card.innerHTML = `
       <div class="mobile-preview-card-icon"><i class="ph ph-browser"></i></div>
       <div class="mobile-preview-card-body">
         <div class="mobile-preview-card-title">${esc(name)}</div>
         <div class="mobile-preview-card-meta">Tap to preview${sizeText ? " · " + sizeText : ""}</div>
       </div>
-      <div class="mobile-preview-card-arrow"><i class="ph ph-arrow-square-out"></i></div>`;
-    card.addEventListener("click", () => {
-      if (url) {
-        window.open(url, "_blank");
-      } else if (html) {
-        const blob = new Blob([html], { type: "text/html" });
-        window.open(URL.createObjectURL(blob), "_blank");
-      }
-    });
+      <div class="mobile-preview-card-arrow"><i class="ph ph-caret-right"></i></div>`;
+    card.addEventListener("click", () => openPhonePreview({ name, url, html }));
     // Insert into the chat flow at the end of the current messages
     const chatInner = $("#chat-inner");
     if (chatInner) {
+      chatInner.querySelectorAll(":scope > .mobile-preview-card").forEach(old => {
+        if (old.dataset.page === card.dataset.page) old.remove();
+      });
       chatInner.appendChild(card);
       scrollToBottom(true);
     }
@@ -74,18 +123,24 @@ window.Acc.sections["mobile-preview"] = ({
   function renderModelPill() {
     const pill = $("#model-pill");
     const nameEl = pill.querySelector(".model-pill-name") || pill;
-    const loadedPath = state.missingModel && !state.loadedModel
-      ? "" : (state.loadedModel || state.settings.model_path || state.settings.model || "");
-    if (state.missingModel && !state.loadedModel) {
+    // While a model loads, the button already says its name, shimmering.
+    const loadingPath = state._loadingPath
+      || (state.modelLoad?.state === "loading" ? state.modelLoad.path : "");
+    const loading = !!(loadingPath || state._reloading);
+    const loadedPath = loadingPath || (state.missingModel && !state.loadedModel
+      ? "" : (state.loadedModel || state.settings.model_path || state.settings.model || ""));
+    nameEl.classList.toggle("shimmer", loading);
+    pill.setAttribute("aria-busy", String(loading));
+    if (state.missingModel && !state.loadedModel && !loadingPath) {
       nameEl.textContent = "select model";
       pill.title = `${String(state.missingModel).split(/[\\/]/).pop()} is no longer on disk — click to pick another model`;
     } else if (loadedPath) {
       const fullName = String(loadedPath).split(/[\\/]/).pop();
       const entry = (state.modelsList || []).find(m => m.path === loadedPath);
       const shortName = entry?.display_name || shortenModelName(fullName);
-      nameEl.textContent = state._reloading ? `${shortName} …` : shortName;
-      pill.title = state._reloading
-        ? `${fullName} — reloading with new settings…`
+      nameEl.textContent = shortName;
+      pill.title = loadingPath ? `Loading ${fullName}…`
+        : state._reloading ? `${fullName} — reloading with new settings…`
         : `${fullName} — click to change model`;
     } else if (state.models && state.models.length) {
       nameEl.textContent = "select model";
@@ -97,7 +152,7 @@ window.Acc.sections["mobile-preview"] = ({
     // Vision badge: a small eye chip on the pill when the loaded model has its own
     // vision tower (mmproj), meaning images go straight to the chat model.
     let badge = pill.querySelector(".model-pill-vision");
-    const wantBadge = !!state.visionCapable && !!loadedPath;
+    const wantBadge = !!state.visionCapable && !!loadedPath && !loadingPath;
     if (wantBadge && !badge) {
       badge = document.createElement("span");
       badge.className = "model-pill-vision";
@@ -329,15 +384,11 @@ window.Acc.sections["mobile-preview"] = ({
     const hint = $("#thinking-budget-hint");
     if (!row || !input || !hint) return;
     const cap = state.reasoningCapability || {};
-    const nativeOverride = cap.mode === "native_effort" && state.reasoningEffort !== "auto";
-    input.disabled = nativeOverride;
-    row.classList.toggle("is-overridden", nativeOverride);
-    if (nativeOverride) {
-      const level = effortLabel(state.reasoningEffort) || "Native effort";
-      hint.textContent = `${level} uses this model's native effort control. Your saved numeric budget remains available for Default effort and budget-controlled models.`;
-    } else if (cap.mode === "native_effort") {
-      const names = effortLevels().slice(1).map(effortLabel).join(", ");
-      hint.textContent = `Default effort uses this saved target. Choosing ${names} gives control to the model's native effort setting.`;
+    const native = cap.mode === "native_effort";
+    input.disabled = native;
+    row.classList.toggle("is-overridden", native);
+    if (native) {
+      hint.textContent = "This model decides for itself how long to think. The number is for models without effort levels of their own.";
     } else {
       hint.textContent = "Used for Default effort and models that expose a numeric reasoning budget.";
     }
@@ -464,7 +515,7 @@ window.Acc.sections["mobile-preview"] = ({
     renderReasoningEffort();
   }
   return {
-    injectMobilePreviewCard, shortenModelName, renderModelPill, COMPOSER_MODES, setComposerMode,
+    openPhonePreview, injectMobilePreviewCard, shortenModelName, renderModelPill, COMPOSER_MODES, setComposerMode,
     wireComposerMode, effortLevels, effortLabel, syncThinkingBudgetControl, setReasoningEffort,
     renderReasoningEffort, wireReasoningEffort,
   };

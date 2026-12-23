@@ -3,7 +3,7 @@
    the section used to be, passing in the names it uses and taking back the ones it shares. */
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
-window.Acc.sections["notifications"] = ({ state }) => {
+window.Acc.sections["notifications"] = ({ isMobile, state }) => {
   // One set of sounds across Accuretta: the notch's cues (sound-cues.js) for a
   // request arriving and a long turn finishing or failing.
   let _lastSound = 0;
@@ -30,16 +30,21 @@ window.Acc.sections["notifications"] = ({ state }) => {
   function playFailureSound() { playCue("error"); }
   document.addEventListener("pointerdown", () => window.AccurettaSound?.unlock(), { once: true, capture: true });
 
+  // The browser's own pop-up, for a page in the background. A phone has no such pop-up
+  // (Safari doesn't even have the name): there it's the switch in ui-lock-notes.js.
+  function popUp(title, body) {
+    if (document.visibilityState === "visible" || typeof Notification === "undefined" || isMobile()) return;
+    if (Notification.permission === "granted") {
+      const n = new Notification(title, { body, icon: "/assets/brand/logo-mark-dark.png" });
+      n.onclick = () => { window.focus(); n.close(); };
+    } else if (Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+  }
+
   function notifyApproval() {
     playApprovalSound();   // always audible (when enabled) — approvals are the point
-    if (document.visibilityState !== "visible") {
-      if (Notification.permission === "granted") {
-        const n = new Notification("Accuretta needs approval", { body: "The agent is waiting for your permission.", icon: "/assets/brand/logo-mark-dark.png" });
-        n.onclick = () => { window.focus(); n.close(); };
-      } else if (Notification.permission === "default") {
-        Notification.requestPermission();
-      }
-    }
+    popUp("Accuretta needs approval", "The agent is waiting for your permission.");
   }
 
   const COMPLETION_SOUND_MIN_MS = 40000;
@@ -49,27 +54,13 @@ window.Acc.sections["notifications"] = ({ state }) => {
   function notifyCompletion(durMs) {
     if ((durMs || 0) < COMPLETION_SOUND_MIN_MS) return;
     playCompletionSound();
-    if (document.visibilityState !== "visible") {
-      if (Notification.permission === "granted") {
-        const n = new Notification("Accuretta", { body: "The agent finished.", icon: "/assets/brand/logo-mark-dark.png" });
-        n.onclick = () => { window.focus(); n.close(); };
-      } else if (Notification.permission === "default") {
-        Notification.requestPermission();
-      }
-    }
+    popUp("Accuretta", "The agent finished.");
   }
 
   function notifyFailure(message, durMs) {
     if ((durMs || 0) < COMPLETION_SOUND_MIN_MS) return;
     playFailureSound();
-    if (document.visibilityState !== "visible") {
-      if (Notification.permission === "granted") {
-        const n = new Notification("Accuretta task failed", { body: message || "The agent stopped with an error.", icon: "/assets/brand/logo-mark-dark.png" });
-        n.onclick = () => { window.focus(); n.close(); };
-      } else if (Notification.permission === "default") {
-        Notification.requestPermission();
-      }
-    }
+    popUp("Accuretta task failed", message || "The agent stopped with an error.");
   }
   return { resetSoundSlot, playCue, notifyApproval, notifyCompletion, notifyFailure };
 };

@@ -531,6 +531,6 @@ window.Acc.sections["change-rollup"] = ({
   }
   return {
     _commonDirOf, taskFileAction, openTaskFile, renderWorkspaceIdentity, initWorkflowUI,
-    controlFeedback, renderTaskHandoff, reviewTaskChanges,
+    controlFeedback, renderTaskHandoff, reviewTaskChanges, taskFileLocation,
   };
 };

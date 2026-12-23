@@ -111,7 +111,8 @@ def _turn_journal_checkpoint(chat_id: str, turn_id: str, entries: list[dict],
             continue
         clean = {k: copy.deepcopy(v) for k, v in row.items()
                  if k in ("role", "content", "tool_calls", "tool_call_id", "name",
-                          "_steering_id", "_steering_text", "_steering_images", "_steer_partial")}
+                          "_steering_id", "_steering_text", "_steering_images", "_steer_partial",
+                          "_steer_continue")}
         if row.get("_steering_id"):
             clean["content"] = row.get("_steering_text", row.get("content", ""))
             clean["images"] = row.get("_steering_images", [])

@@ -90,30 +90,7 @@ window.Acc.sections["email-cards"] = ({ esc }) => {
   }
 
   // Paragraph break the app inserts between agent steps (see tool_start), led by
-  // an invisible separator (U+2063) so it can be told apart from model text.
+  // an invisible separator (U+2063) that keeps their notes apart.
   const STEP_BREAK = "⁣\n\n";
-  const STEP_BREAK_RE = /⁣\n\n/g;
-
-  // Working notes are model narration, not a deliverable. Render them as
-  // escaped prose so stray backticks cannot turn whole thoughts into code UI.
-  function renderWorkingNotes(text) {
-    if (!text) return "";
-    const plain = String(text)
-      .replace(/⁣/g, "")
-      .replace(/(^|\n)[ \t]*```[^\n]*\n?/g, "$1")
-      .replace(/```/g, "")
-      .replace(/`+/g, "")
-      .replace(/\r\n?/g, "\n")
-      .trim();
-    if (!plain) return "";
-    return plain.split(/\n{2,}/)
-      .map(block => `<p>${esc(block).replace(/\n/g, "<br>")}</p>`)
-      .join("");
-  }
-
-  function renderWorkingNotesBlock(text) {
-    const html = renderWorkingNotes(text);
-    return html ? `<div class="answer-interim">${html}</div>` : "";
-  }
-  return { renderEmailCard, STEP_BREAK, STEP_BREAK_RE, renderWorkingNotesBlock };
+  return { renderEmailCard, STEP_BREAK };
 };

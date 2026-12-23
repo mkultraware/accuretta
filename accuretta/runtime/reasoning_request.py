@@ -68,6 +68,10 @@ def _resolve_reasoning_request(effort, capability: dict, settings: dict,
             response_headroom = max(0, budget)
     else:
         budget = legacy_budget
+        if budget > 0 and capability.get("mode") == "native_effort":
+            # Default on a model with effort levels of its own is that model's own
+            # default, not our number: 4,096 cut its thinking at about 10,000 tokens.
+            budget = -1
         response_headroom = max(0, budget)
     if not enabled:
         budget = 0

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Feeding the Security overview: recent agent actions, commands and processes, the
-admin check, the scheduled scan and its alerts.
+"""Feeding the Security overview: recent agent actions and running programs, the admin
+check, the scheduled scan and its alerts. What needs more thought (servers, protection,
+commands, startup) is in security_facts.py.
 
 Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 """
@@ -13,15 +14,19 @@ import time
 from accuretta.core.events import broadcast_event
 from accuretta.core.paths import DATA
 from accuretta.core.settings import get_settings
-from accuretta.core.tool_stream import _read_cmd_history
 from accuretta.redteam.mission_logs import ACTION_AUDIT_FILE
 from accuretta.redteam.mission_logs import _ACTION_AUDIT_LOCK
+from accuretta.runtime.llama_http import llama_ready
 from accuretta.tools.discord_approvals import _discord_state
 from accuretta.tools.discord_approvals import _presence_notify
-from accuretta.tools.host_forensics import tool_network_snapshot
 from accuretta.tools.host_forensics import tool_parse_event_logs
-from accuretta.tools.host_forensics import tool_persistence_hunt
 from accuretta.tools.powershell import _run_powershell
+from accuretta.tools.security_facts import _security_collect_commands
+from accuretta.tools.security_facts import _security_collect_network
+from accuretta.tools.security_facts import _security_collect_protection
+from accuretta.tools.security_facts import _security_collect_servers
+from accuretta.tools.security_facts import _security_collect_startup
+from accuretta.tools.security_facts import _security_stop_server
 from accuretta.tools.security_model import _security_model_busy
 from accuretta.tools.security_model import _security_model_summary
 from security_overview import SecurityOverviewService
@@ -96,31 +101,6 @@ def _security_collect_processes() -> dict:
     return {"processes": out, "count": len(out)}
 
 
-# Recent agent commands (cmd history, 24h window) for the L-scored
-# "command looked malicious / prompt injection" review layer.
-def _security_collect_commands() -> dict:
-    cutoff_ms = (int(time.time()) - 24 * 3600) * 1000
-    entries: list[dict] = []
-    try:
-        for entry in _read_cmd_history(limit=150):
-            try:
-                ts = int(entry.get("ts") or 0)
-            except (TypeError, ValueError):
-                ts = 0
-            if ts and ts < cutoff_ms:
-                continue
-            entries.append({
-                "ts": ts,
-                "tool": str(entry.get("tool") or "")[:60],
-                "target": str(entry.get("target") or "")[:40],
-                "ok": bool(entry.get("ok", True)),
-                "command": str(entry.get("command") or "")[:420],
-            })
-    except Exception as exc:
-        return {"entries": entries, "error": str(exc)[:240]}
-    return {"entries": entries}
-
-
 def _is_admin() -> bool:
     """True when this bridge runs elevated (start.bat --admin / admin shell)."""
     if os.name != "nt":
@@ -153,12 +133,10 @@ def _security_notify_alerts(payload: dict) -> None:
     async def post(alert):
         owner = await client.fetch_user(int(owner_id))
         ch = owner.dm_channel or await owner.create_dm()
-        confidence = alert.get("confidence")
-        conf = f" (confidence {int(confidence)}%)" if isinstance(confidence, (int, float)) else ""
         await ch.send(
-            f"🛡 security: **{alert.get('title') or 'local alert'}**{conf}\n"
+            f"Security: **{alert.get('title') or 'something to check'}**\n"
             f"{str(alert.get('detail') or '')[:1400]}\n"
-            f"open accuretta → Security Overview to investigate"
+            "Open Accuretta, then Security overview, to look into it."
         )
 
     for alert in (payload.get("alerts") or [])[:4]:
@@ -188,10 +166,9 @@ def _security_notify_alerts(payload: dict) -> None:
 _security_overview = SecurityOverviewService(
     DATA / "security_overview.db",
     collectors={
-        "network": lambda: tool_network_snapshot(
-            {"compare_baseline": "security-overview", "save_baseline": "security-overview"},
-            approved=True,
-        ),
+        "protection": _security_collect_protection,
+        "servers": _security_collect_servers,
+        "network": _security_collect_network,
         "system": lambda: tool_parse_event_logs(
             {"log": "system", "hours": 24, "limit": 180}, approved=True,
         ),
@@ -201,15 +178,17 @@ _security_overview = SecurityOverviewService(
         "security": lambda: tool_parse_event_logs(
             {"log": "security", "hours": 24, "limit": 200}, approved=True,
         ),
-        "persistence": lambda: tool_persistence_hunt({}, approved=True),
+        "persistence": _security_collect_startup,
         "processes": _security_collect_processes,
         "commands": _security_collect_commands,
         "actions": _security_collect_actions,
     },
     summarizer=_security_model_summary,
     model_busy=_security_model_busy,
+    model_ready=lambda: llama_ready(timeout=1.0),
     emit=broadcast_event,
     notifier=_security_notify_alerts,
+    server_stopper=_security_stop_server,
     env_info=lambda: {
         "elevated": _is_admin(),
         "platform": "windows",

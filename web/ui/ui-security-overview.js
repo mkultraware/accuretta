@@ -1,683 +1,490 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Security Overview: moved out of app.js unchanged. app.js calls this where
-   the section used to be, passing in the names it uses and taking back the ones it shares. */
+/* Security overview: the dot display, what needs a look, and four rows that unfold.
+   The FAQ page and two small helpers live here too. app.js calls this, passing in the
+   names it uses and taking back the ones it shares. */
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["security-overview"] = ({
-  $, $$, api, autoResize, closeSettings, closeUsageStats, esc, loadChats, selectChat, toast,
+  $, $$, api, autoResize, closeSettings, closeUsageStats, createDotBoard, esc, loadChats, selectChat, toast,
 }) => {
-  let securityOverviewData = null;
-  let securityPollTimer = null;
-  let pendingWhitelistAlertId = "";
-  let securityIntroSeen = false;
-  let securityIntroVisual = null;
-  let securityIntroStartedAt = 0;
-  let securityIntroFinishTimer = null;
-  let securityIntroFinishing = false;
+  // How long each source stays on the display: time for its picture, or just for its word
+  // when a scan runs on schedule while the page happens to be open.
+  const SHOW_MS = 680, WORD_MS = 430;
+  const LEVELS = { low: [1, "Worth a look"], medium: [2, "Check this"], high: [3, "Act now"], critical: [3, "Act now"] };
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let data = null, board = null, pollTimer = null, playTimer = null, wired = false;
+  let played = 0, playing = false, wasScanning = false, asked = "", wantShow = false, looked = false;
 
-  const SECURITY_INTRO_STAGES = [
-    { key: "network", match: "network", percent: 10 },
-    { key: "system", match: "system", percent: 20 },
-    { key: "application", match: "application", percent: 30 },
-    { key: "security", match: "security", percent: 40 },
-    { key: "persistence", match: "persistence", percent: 50 },
-    { key: "processes", match: "process", percent: 58 },
-    { key: "commands", match: "command", percent: 66 },
-    { key: "actions", match: "action history", percent: 74 },
-    { key: "correlate", match: "correlating", percent: 85 },
-    { key: "summary", match: "summary", percent: 96 },
-  ];
-  const SECURITY_STAGE_COUNT = String(SECURITY_INTRO_STAGES.length).padStart(2, "0");
+  const post = (path, body = {}) => api(path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const isOpen = () => !!$("#security-page")?.classList.contains("open");
 
-  function securityIntroStage(stage = "") {
-    const value = String(stage).toLowerCase();
-    const index = SECURITY_INTRO_STAGES.findIndex(item => value.includes(item.match));
-    return index >= 0 ? { ...SECURITY_INTRO_STAGES[index], index } : { key: "", index: -1, percent: 4 };
+  // The app's own messages show above the chat, which this page covers.
+  let noteTimer = null;
+  function tell(message, kind, ms) {
+    const note = $("#so-note");
+    if (!isOpen() || !note) return toast(message, kind, ms);
+    note.textContent = message;
+    note.classList.add("is-shown");
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => note.classList.remove("is-shown"), ms);
+  }
+  const clock = date => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  function dayWord(date) {
+    const day = new Date(date).setHours(0, 0, 0, 0), days = Math.round((new Date().setHours(0, 0, 0, 0) - day) / 864e5);
+    if (days <= 0) return "";
+    return days === 1 ? "yesterday" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  }
+  function ago(seconds) {
+    const date = new Date(seconds * 1000), gone = (Date.now() - date) / 60000;
+    if (gone < 1.5) return "just now";
+    if (gone < 60) return `${Math.round(gone)} minutes ago`;
+    return `${dayWord(date) || "today"} at ${clock(date)}`;
+  }
+  const stampDate = stamp => new Date(String(stamp || "").replace(" ", "T"));
+  function stampWords(stamp) {
+    const date = stampDate(stamp);
+    if (Number.isNaN(+date)) return "";
+    const day = dayWord(date);
+    return day ? `${day} ${clock(date)}` : clock(date);
   }
 
-  function updateSecurityIntroClock(elapsedMs) {
-    const clock = $("#security-intro-clock");
-    if (!clock) return;
-    const seconds = Math.max(0, elapsedMs) / 1000;
-    const minutes = Math.floor(seconds / 60);
-    clock.textContent = `${String(minutes).padStart(2, "0")}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
+  // Swap a line of words, sliding the new ones in.
+  function setLine(node, html) {
+    if (!node || node._html === html) return;
+    const first = node._html === undefined;
+    node._html = html;
+    node.innerHTML = html;
+    node.classList.remove("is-new");
+    if (!first && html) { void node.offsetWidth; node.classList.add("is-new"); }
+  }
+  const chatLink = row => (row.chat_id && row.chat_title
+    ? `<button type="button" class="so-link" data-chat="${esc(row.chat_id)}">${esc(row.chat_title)}</button>` : "");
+
+  // ---------- the display ----------
+  // The findings have their own titles below; this line says how to take them.
+  function sayLine() {
+    const n = (data?.alerts || []).length, state = data?.risk?.state;
+    if (!n) return data?.risk?.detail || "";
+    if (state === "critical") return n === 1 ? "Look at this now." : "Look at the first one now.";
+    if (state === "elevated") return n === 1 ? "This one needs a decision from you." : "Start with the first one.";
+    return "Nothing urgent, just worth a look.";
+  }
+  function restingWord() {
+    const n = (data?.alerts || []).length, state = data?.risk?.state;
+    if (data?.scan?.status === "error") return ["STOPPED", "amber"];
+    if (!data?.generated_at) return ["READY", "fg"];
+    if (state === "critical") return ["ACT NOW", "red"];
+    return n ? [`${n} TO CHECK`, state === "elevated" ? "amber" : "fg"] : ["ALL CLEAR", "fg"];
+  }
+  function rest(withWave) {
+    const [word, tone] = restingWord();
+    if (withWave) { board?.finish(word, tone); return; }
+    board?.count(0);
+    board?.say(word, tone);
   }
 
-  function ensureSecurityIntroVisual() {
-    if (securityIntroVisual) return securityIntroVisual;
-    const canvas = $("#security-scan-canvas");
-    const factory = window.AccurettaSecurityScanField;
-    if (!canvas || !factory?.create) return null;
-    securityIntroVisual = factory.create(canvas, { onTick: updateSecurityIntroClock });
-    return securityIntroVisual;
+  // A scan is over in a few seconds and some sources answer at once. Show them one after
+  // another anyway: every word, number and streak on the display is what that source found.
+  function play() {
+    clearTimeout(playTimer);
+    const scan = data?.scan || {}, done = scan.done || [], live = scan.status === "scanning";
+    if (!isOpen()) { playing = false; return; }
+    if (live && !wasScanning) { wasScanning = true; played = 0; asked = ""; if (wantShow) { $("#security-page").classList.add("is-scanning"); board?.open(); } }
+    if (!wasScanning) return;
+    playing = true;
+    if (played < done.length) {
+      const item = done[played];
+      if (asked !== item.word) { askFor(item.word, item.label); playTimer = setTimeout(play, wantShow ? 360 : 120); return; }
+      board?.answer(item.found, item.ok === false ? "amber" : "fg");
+      board?.count(item.found);
+      played += 1;
+      showProgress(played, item.label);
+      playTimer = setTimeout(play, still.matches ? 0 : wantShow ? SHOW_MS : WORD_MS);
+      return;
+    }
+    if (live) {
+      playing = false;                       // the next poll brings more
+      if (scan.word && asked !== scan.word) askFor(scan.word, scan.stage);
+      return;
+    }
+    wasScanning = playing = wantShow = false;
+    $("#security-page").classList.remove("is-scanning");
+    show(true);
+  }
+  function askFor(word, label) {
+    asked = word;
+    board?.say(word || "CHECKING");
+    board?.count(0);
+    board?.show(word);
+    board?.ask();
+    showProgress(played, label, true);
+  }
+  function showProgress(done, label, waiting) {
+    const scan = data?.scan || {}, total = scan.total || Math.max(done, 10);
+    const ticks = Array.from({ length: total }, (_, i) =>
+      `<i class="${i < done ? (scan.done?.[i]?.ok === false ? "bad" : "on") : waiting && i === done ? "now" : ""}"></i>`).join("");
+    setLine($("#so-say"), esc(label || "Getting ready"));
+    const when = $("#so-when");
+    if (when) { when._html = ""; when.classList.remove("is-new"); when.innerHTML = `<span class="so-ticks" aria-hidden="true">${ticks}</span><span>${Math.max(1, Math.min(done + (waiting ? 1 : 0), total))} of ${total}</span>`; }
   }
 
-  function updateSecurityScanIntro(stage = "Preparing local collectors") {
-    const current = securityIntroStage(stage);
-    if ($("#security-intro-stage")) $("#security-intro-stage").textContent = stage;
-    if ($("#security-intro-index")) $("#security-intro-index").textContent = `${String(current.index + 1).padStart(2, "0")} / ${SECURITY_STAGE_COUNT}`;
-    if ($("#security-intro-percent")) $("#security-intro-percent").textContent = `${current.percent}%`;
-    if ($("#security-intro-progress")) $("#security-intro-progress").style.width = `${current.percent}%`;
-    securityIntroVisual?.setProgress(current.percent / 100, current.index);
-    $$("[data-security-source]").forEach((node, index) => {
-      node.classList.toggle("is-complete", current.index > index);
-      node.classList.toggle("is-active", current.index === index);
+  // ---------- what needs a look ----------
+  function itemHtml(alert) {
+    const [dots, words] = LEVELS[alert.severity] || LEVELS.low, from = chatLink(alert);
+    const marks = [0, 1, 2].map(d => `<i class="${d < dots ? "on" : ""}" style="--d:${d}"></i>`).join("");
+    const text = alert.command ? String(alert.detail || "").split("Command: ")[0] : alert.detail;
+    return `<div><div class="so-in">
+      <span class="so-dots" role="img" aria-label="${words}">${marks}</span>
+      <div><h2>${esc(alert.title || "Something to check")}</h2>${text ? `<p>${esc(text)}</p>` : ""}
+        ${alert.command ? `<code>${esc(alert.command.slice(0, 360))}</code>` : ""}
+        ${alert.opinion ? `<p>Your model says: ${esc(alert.opinion)}</p>` : ""}${from ? `<p>From the chat ${from}</p>` : ""}</div>
+      <div class="so-acts">${alert.server ? '<button type="button" class="is-main" data-act="stop">Stop it</button>' : ""}
+        <button type="button" data-act="ask">Ask a model</button>
+        ${alert.whitelistable ? '<button type="button" data-act="allow">Allow</button>' : ""}</div>
+    </div></div>`;
+  }
+  function showItems(rows, animate) {
+    const list = $("#so-list");
+    if (!list) return;
+    const wanted = new Map(rows.map(row => [row.id, row]));
+    [...list.children].forEach(node => {
+      if (wanted.has(node.dataset.id) || node.classList.contains("is-gone")) return;
+      node.classList.add("is-gone");
+      setTimeout(() => node.remove(), still.matches ? 0 : 380);
+    });
+    let fresh = 0, previous = null;
+    rows.forEach(row => {
+      const html = itemHtml(row);
+      let node = [...list.children].find(n => n.dataset.id === row.id && !n.classList.contains("is-gone"));
+      if (!node) {
+        node = document.createElement("article");
+        node.className = `so-item${animate ? " is-new" : ""}`;
+        node.dataset.id = row.id;
+        node.style.setProperty("--i", fresh++);
+      }
+      node.dataset.sev = row.severity;
+      if (node._html !== html) { node._html = html; node.innerHTML = html; }
+      if (previous ? previous.nextElementSibling !== node : list.firstElementChild !== node) previous ? previous.after(node) : list.prepend(node);
+      previous = node;
     });
   }
 
-  function startSecurityScanIntro(stage) {
-    if (securityIntroSeen) return;
-    const overlay = $("#security-scan-intro");
-    if (!overlay) return;
-    securityIntroSeen = true;
-    securityIntroFinishing = false;
-    securityIntroStartedAt = performance.now();
-    overlay.hidden = false;
-    overlay.classList.remove("is-leaving");
-    overlay.dataset.state = "scanning";
-    const visual = ensureSecurityIntroVisual();
-    visual?.start();
-    updateSecurityScanIntro(stage || "Preparing local collectors");
+  // ---------- the rows that unfold ----------
+  const none = text => `<p class="so-none">${text}</p>`;
+  const line = (i, main, side = "") => `<div class="so-line" style="--i:${i}"><span>${main}</span><span>${side}</span></div>`;
+
+  function knownRow() {
+    const known = data?.known || [], allowed = data?.whitelist || [];
+    const rows = known.map((row, i) => line(i,
+      `${esc(row.title)}<small>${[row.reason, row.detail].filter(Boolean).map(esc).join(" ")}${row.chat_title ? ` From the chat ${chatLink(row)}` : ""}</small>`,
+      row.server ? `<button type="button" class="so-link" data-stop="${esc(row.id)}">Stop it</button>` : ""));
+    allowed.forEach((row, i) => rows.push(line(known.length + i,
+      `${esc(String(row.label || "").split(/[\\/]/).pop() || "Allowed")}<small>You allowed this${row.reason ? `: ${esc(row.reason)}` : ""}.</small>`,
+      `<button type="button" class="so-link" data-disallow="${esc(row.id)}">Undo</button>`)));
+    const names = known.slice(0, 2).map(row => row.title), more = rows.length - names.length;
+    if (names[1]) names[1] = names[1].charAt(0).toLowerCase() + names[1].slice(1);
+    return [names.length ? names.join(", ") + (more > 0 ? ` and ${more} more` : "") : plural(rows.length, "thing"), rows.join("") || none("Nothing here yet.")];
+  }
+  function dayChart(rows) {
+    const now = Date.now(), hours = Array(24).fill(0);
+    rows.forEach(row => { const h = 23 - Math.floor((now - stampDate(row.time)) / 36e5); if (h >= 0 && h < 24) hours[h] += Math.min(4, row.count || 1); });
+    const columns = hours.map((n, c) => `<span>${n ? Array.from({ length: Math.min(4, n) }, (_, d) => `<i style="--c:${c};--d:${d}"></i>`).join("") : '<i class="rest"></i>'}</span>`).join("");
+    const at = h => clock(new Date(now - h * 36e5));
+    return `<div class="so-day" aria-hidden="true">${columns}</div><div class="so-hours" aria-hidden="true"><span>${at(24)}</span><span>${at(12)}</span><span>now</span></div>`;
+  }
+  function dayRow() {
+    const rows = data?.timeline || [];
+    if (!rows.length) return ["Quiet", none("Nothing worth writing down.")];
+    return [rows[0].label, dayChart(rows) + rows.map((row, i) => line(i,
+      `${esc(row.label)}${row.count > 1 ? `, ${row.count} times` : ""}${row.chat_title ? `<small>From the chat ${chatLink(row)}</small>` : ""}`,
+      `<time>${esc(stampWords(row.time))}</time>`)).join("")];
+  }
+  const WATCH_WORDS = {
+    running: "any time it runs", network: "it uses the network", new_listener: "it starts accepting connections",
+    unsigned: "no known company signed it", outside_hours: "it runs outside set hours",
+  };
+  function watchRow() {
+    const rows = data?.watchlist || [];
+    const add = '<button type="button" class="so-more" id="btn-watch-add">Watch a program</button>';
+    return [rows.length ? rows.map(row => row.label).join(", ") : "No programs", rows.map((row, i) => line(i,
+      `${esc(row.label || row.process_key)}<small>Tells you when ${esc((row.conditions?.when || ["running"]).map(w => WATCH_WORDS[w] || w).join(", or "))}.</small>`,
+      `<button type="button" class="so-link" data-unwatch="${esc(row.id)}">Stop watching</button>`)).join("")
+      + (rows.length ? "" : none("Pick a program and you'll hear about it when it runs.")) + add];
+  }
+  function checkedRow() {
+    const rows = data?.coverage || [], ok = rows.filter(row => row.state === "available").length;
+    const missing = rows.filter(row => row.state !== "available").map(row => row.label);
+    return [!rows.length ? "Nothing yet" : missing.length ? `Everything but ${missing.join(" and ").toLowerCase()}` : `All ${ok} places`,
+      rows.map((row, i) => line(i, `<span class="so-src"><i class="${row.state === "available" ? "" : esc(row.state)}"></i><span>${esc(row.label || row.source)}${row.note ? `<small>${esc(row.note)}</small>` : ""}</span></span>`)).join("") || none("Scan to see.")];
+  }
+  function showRow(name, [sum, body]) {
+    const head = $(`#so-${name}-head`), box = $(`#so-${name}`);
+    if (!head || !box) return;
+    setLine(head.querySelector(".so-sum"), esc(sum));
+    if (box._html !== body) { box._html = body; box.innerHTML = body; }
   }
 
-  function hideSecurityScanIntro(immediate = false) {
-    const overlay = $("#security-scan-intro");
-    if (!overlay || overlay.hidden) {
-      securityIntroVisual?.stop();
-      return;
+  function show(animate = false) {
+    const scan = data?.scan || {}, failed = scan.status === "error";
+    setLine($("#so-say"), esc(failed ? "The scan stopped before it was done." : sayLine()));
+    const coverage = data?.coverage || [], ok = coverage.filter(row => row.state === "available").length;
+    setLine($("#so-when"), failed ? esc(scan.error || "Try again.")
+      : data?.generated_at ? `Checked ${esc(ago(data.generated_at))}` + (coverage.length ? `, ${ok} of ${coverage.length} places` : "") : "");
+    rest(animate);
+    showItems(data?.alerts || [], animate);
+    const model = $("#so-model"), byModel = data?.summary?.source === "model";
+    if (model) {
+      model.hidden = !byModel;
+      model.innerHTML = byModel ? `<b>Your model says</b> ${esc(data.summary.situation || data.summary.headline || "")}` : "";
     }
-    clearTimeout(securityIntroFinishTimer);
-    const hide = () => {
-      overlay.hidden = true;
-      overlay.classList.remove("is-leaving");
-      securityIntroVisual?.stop();
-    };
-    if (immediate || matchMedia("(prefers-reduced-motion: reduce)").matches) hide();
-    else {
-      overlay.classList.add("is-leaving");
-      securityIntroFinishTimer = setTimeout(hide, 430);
-    }
+    const sum = $("#btn-security-analyze");
+    if (sum) sum.hidden = byModel || !(data?.alerts || []).length;
+    const rows = $("#so-rows");
+    if (rows) rows.hidden = !data?.generated_at;     // nothing to unfold before the first scan
+    showRow("known", knownRow());
+    showRow("day", dayRow());
+    showRow("watch", watchRow());
+    showRow("checked", checkedRow());
   }
 
-  function finishSecurityScanIntro(failed = false) {
-    const overlay = $("#security-scan-intro");
-    if (!overlay || overlay.hidden || securityIntroFinishing) return;
-    securityIntroFinishing = true;
-    const wait = Math.max(0, 3200 - (performance.now() - securityIntroStartedAt));
-    securityIntroFinishTimer = setTimeout(() => {
-      overlay.dataset.state = failed ? "error" : "complete";
-      securityIntroVisual?.setState(failed ? "error" : "complete");
-      if ($("#security-intro-index")) $("#security-intro-index").textContent = failed ? "SCAN STOPPED" : `${SECURITY_STAGE_COUNT} / ${SECURITY_STAGE_COUNT}`;
-      if ($("#security-intro-stage")) $("#security-intro-stage").textContent = failed ? "Scan stopped before completion" : "Local snapshot complete";
-      if ($("#security-intro-percent")) $("#security-intro-percent").textContent = failed ? "--" : "100%";
-      if ($("#security-intro-progress")) $("#security-intro-progress").style.width = "100%";
-      $$("[data-security-source]").forEach(node => {
-        node.classList.remove("is-active");
-        node.classList.toggle("is-complete", !failed);
-      });
-      securityIntroFinishTimer = setTimeout(() => hideSecurityScanIntro(), failed ? 1500 : 1150);
-    }, wait);
-  }
-
-  function securityWhen(epochSeconds) {
-    if (!epochSeconds) return "Never scanned";
-    try {
-      return new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium", timeStyle: "short",
-      }).format(new Date(Number(epochSeconds) * 1000));
-    } catch {
-      return new Date(Number(epochSeconds) * 1000).toLocaleString();
-    }
-  }
-
-  function securitySourceLabel(value) {
-    return String(value || "unknown").replaceAll("_", " ");
-  }
-
-  function renderSecurityOverview(data) {
-    securityOverviewData = data || {};
-    const summary = data?.summary || {};
-    const risk = data?.risk || { state: "quiet" };
-    const metrics = data?.metrics || {};
-    const briefing = $("#security-briefing");
-    if (briefing) briefing.dataset.risk = risk.state || "quiet";
-    if ($("#security-risk-label")) $("#security-risk-label").textContent = securitySourceLabel(risk.state || "quiet");
-    if ($("#security-summary-source")) $("#security-summary-source").textContent = summary.source === "model" ? "Local model analysis" : "Rules summary";
-    if ($("#security-summary-headline")) $("#security-summary-headline").textContent = summary.headline || risk.headline || "Security Overview";
-    if ($("#security-summary-text")) $("#security-summary-text").textContent = summary.situation || risk.detail || "No current summary is available.";
-    if ($("#security-coverage-note")) $("#security-coverage-note").textContent = summary.coverage_note || "Coverage has not been measured.";
-    if ($("#security-metric-alerts")) $("#security-metric-alerts").textContent = Number(metrics.open_alerts || 0).toLocaleString();
-    if ($("#security-metric-events")) $("#security-metric-events").textContent = Number(metrics.windows_events || 0).toLocaleString();
-    if ($("#security-metric-network")) $("#security-metric-network").textContent = Number(metrics.tcp_connections || 0).toLocaleString();
-    if ($("#security-metric-coverage")) $("#security-metric-coverage").textContent = `${Number(metrics.coverage_available || 0)}/${Number(metrics.coverage_total || 0)}`;
-    if ($("#security-updated-at")) $("#security-updated-at").textContent = data?.generated_at ? `Updated ${securityWhen(data.generated_at)}` : "Never scanned";
-
-    const scanning = data?.scan?.status === "scanning";
-    const scanFailed = data?.scan?.status === "error";
-    if (scanning && $("#security-page")?.classList.contains("open")) {
-      startSecurityScanIntro(data?.scan?.stage);
-      updateSecurityScanIntro(data?.scan?.stage || "Preparing local collectors");
-    } else if (!$("#security-scan-intro")?.hidden) {
-      finishSecurityScanIntro(scanFailed);
-    }
-    const scanStatus = $("#security-scan-status");
-    if (scanStatus) {
-      scanStatus.hidden = !scanning && !scanFailed;
-      scanStatus.dataset.state = scanFailed ? "error" : "scanning";
-      const heading = scanStatus.querySelector("strong");
-      if (heading) heading.textContent = scanFailed ? "The last scan stopped" : "Reading this machine";
-    }
-    if ($("#security-scan-stage")) $("#security-scan-stage").textContent = scanFailed
-      ? (data?.scan?.error || "A collector failed unexpectedly.")
-      : (data?.scan?.stage || "Preparing local collectors");
+  function renderSecurityOverview(next) {
+    if (!next) return;
+    // when a scan is over its list of sources is gone from the server: finish from what we have
+    if (next.scan?.status !== "scanning" && data?.scan?.done && !next.scan?.done) next.scan = { ...next.scan, done: data.scan.done, total: data.scan.total };
+    const scanning = next.scan?.status === "scanning";
+    data = next;
     const refresh = $("#btn-refresh-security");
     if (refresh) refresh.disabled = scanning;
-    const analyze = $("#btn-security-analyze");
-    if (analyze) analyze.disabled = scanning || !data?.generated_at;
-    if (scanning) scheduleSecurityPoll();
-    else clearSecurityPoll();
-
-    renderSecurityAlerts();
-    renderSecurityCoverage(data?.coverage || []);
-    renderSecurityTimeline(data?.timeline || []);
-    renderSecurityWhitelist(data?.whitelist || []);
-    renderSecurityAlertFilters(data?.alert_filters || []);
-    renderSecurityWatchlist(data?.watchlist || []);
-    renderSecurityAttention(data?.attention || {}, data?.environment || {});
-  }
-
-  function renderSecurityAlerts() {
-    const list = $("#security-alert-list");
-    if (!list) return;
-    const showWhitelisted = !!$("#security-show-whitelisted")?.checked;
-    const active = Array.isArray(securityOverviewData?.alerts) ? securityOverviewData.alerts : [];
-    const hidden = showWhitelisted && Array.isArray(securityOverviewData?.whitelisted_activity)
-      ? securityOverviewData.whitelisted_activity.map(item => ({ ...item, _whitelisted: true })) : [];
-    const alerts = [...active, ...hidden];
-    if (!alerts.length) {
-      const scanned = !!securityOverviewData?.generated_at;
-      list.innerHTML = `<div class="security-empty"><i class="ph ${scanned ? "ph-shield-check" : "ph-scan"}"></i><strong>${scanned ? "Nothing currently needs attention" : "No scan data yet"}</strong><span>${scanned ? "No open alerts from the latest scan. Quieted items remain available below." : "Run a scan to inspect the current machine state."}</span></div>`;
-      return;
-    }
-    list.innerHTML = alerts.map(alert => `
-      <article class="security-alert ${alert._whitelisted ? "is-whitelisted" : ""}" data-alert-id="${esc(alert.id || "")}" data-severity="${esc(alert.severity || "info")}">
-        <span class="security-alert-severity">${esc(alert._whitelisted ? "trusted" : alert.severity || "info")}</span>
-        <div class="security-alert-copy">
-          <h4>${esc(alert.title || "Security alert")}</h4>
-          <p>${esc(alert.detail || "No additional detail was recorded.")}</p>
-          <span class="security-alert-entity" title="${esc(alert.entity_label || "")}">${esc(alert.entity_label || securitySourceLabel(alert.source))}</span>
-        </div>
-        <div class="security-alert-actions">
-          <button type="button" data-security-action="investigate">Investigate</button>
-          ${alert._whitelisted || alert.whitelistable === false ? "" : '<button type="button" data-security-action="whitelist">Whitelist</button>'}
-          ${alert.dismissible ? '<button type="button" data-security-action="dismiss" title="Hide these recorded occurrences">Dismiss</button><button type="button" data-security-action="ignore" title="Hide matching failures in future scans. You can restore them below.">Ignore repeats</button>' : ""}
-        </div>
-      </article>`).join("");
-    list.querySelectorAll("[data-security-action]").forEach(button => button.addEventListener("click", event => {
-      const row = event.currentTarget.closest("[data-alert-id]");
-      const alertId = row?.dataset.alertId || "";
-      if (event.currentTarget.dataset.securityAction === "investigate") openSecurityInvestigation(alertId, event.currentTarget);
-      else if (["dismiss", "ignore"].includes(event.currentTarget.dataset.securityAction)) quietSecurityAlert(alertId, event.currentTarget.dataset.securityAction, event.currentTarget);
-      else openSecurityWhitelist(alertId);
-    }));
-  }
-
-  async function quietSecurityAlert(alertId, mode, button) {
-    button.disabled = true;
-    try {
-      const result = await api("/api/security/alerts/filter", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ alert_id: alertId, mode }),
-      });
-      if (!result?.ok) throw new Error(result?.error || "Could not quiet this alert.");
-      renderSecurityOverview(result.overview);
-      toast(mode === "ignore" ? "Matching errors will stay quiet. Restore them below at any time." : "Recorded errors dismissed. New occurrences can still appear.", "ok", 3000);
-    } catch (error) {
-      button.disabled = false;
-      toast(error.message || String(error), "warn", 3500);
-    }
-  }
-
-  function renderSecurityAlertFilters(rows) {
-    const list = document.getElementById("security-alert-filters");
-    if (!list) return;
-    const count = document.getElementById("security-filter-count");
-    if (count) count.textContent = String(rows.length);
-    list.innerHTML = rows.map(row => `<div class="security-whitelist-row"><div class="security-whitelist-main"><strong title="${esc(row.label)}">${esc(row.label)}</strong><span>${row.mode === "ignore" ? "Matching repeats ignored" : "Recorded occurrence dismissed"} · ${esc(securityWhen(row.created_at))}</span></div><button type="button" data-restore-filter="${esc(row.id)}">Restore</button></div>`).join("") || '<div class="security-empty compact"><span>No tool errors have been quieted.</span></div>';
-    list.querySelectorAll("[data-restore-filter]").forEach(button => button.addEventListener("click", async () => {
-      button.disabled = true;
-      try {
-        const result = await api("/api/security/alerts/restore", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: button.dataset.restoreFilter }),
-        });
-        if (!result?.ok) throw new Error(result?.error || "Could not restore this alert.");
-        renderSecurityOverview(result.overview);
-        toast("Filter removed. Matching errors can appear again.", "ok", 2200);
-      } catch (error) {
-        button.disabled = false;
-        toast(error.message || String(error), "warn", 3500);
-      }
-    }));
-  }
-
-  function renderSecurityCoverage(rows) {
-    const list = $("#security-coverage-list");
-    if (!list) return;
-    if (!rows.length) {
-      list.innerHTML = '<div class="security-empty compact"><span>No collectors have reported yet.</span></div>';
-      return;
-    }
-    list.innerHTML = rows.map(row => `
-      <div class="security-coverage-row" data-state="${esc(row.state || "error")}">
-        <span class="security-coverage-dot"></span>
-        <div class="security-coverage-copy"><strong>${esc(securitySourceLabel(row.source))}</strong><span>${esc(row.note || "")}</span></div>
-        <span class="security-coverage-time">${Number(row.duration_ms || 0).toLocaleString()} ms</span>
-      </div>`).join("");
-  }
-
-  function renderSecurityTimeline(rows) {
-    const list = $("#security-timeline");
-    if (!list) return;
-    if (!rows.length) {
-      list.innerHTML = '<div class="security-empty compact"><span>No notable timeline entries were returned.</span></div>';
-      return;
-    }
-    list.innerHTML = rows.slice(0, 10).map(row => `
-      <div class="security-timeline-row">
-        <time>${esc(row.time || "Unknown time")}</time>
-        <strong>${esc(row.label || securitySourceLabel(row.source))}</strong>
-        <span>${esc(row.detail || "")}</span>
-      </div>`).join("");
-  }
-
-  function renderSecurityWhitelist(rows) {
-    const list = $("#security-whitelist-list");
-    if (!list) return;
-    if (!rows.length) {
-      list.innerHTML = '<div class="security-empty compact"><span>No applications have been whitelisted.</span></div>';
-      return;
-    }
-    list.innerHTML = rows.map(row => `
-      <div class="security-whitelist-row" data-whitelist-id="${esc(row.id || "")}">
-        <div class="security-whitelist-main"><strong title="${esc(row.label || "")}">${esc(row.label || "Trusted application")}</strong><span>Added ${esc(securityWhen(row.created_at))}</span></div>
-        <span class="security-whitelist-reason">${esc(row.reason || "No reason recorded")}</span>
-        <button type="button">Remove</button>
-      </div>`).join("");
-    list.querySelectorAll("button").forEach(button => button.addEventListener("click", async event => {
-      const id = event.currentTarget.closest("[data-whitelist-id]")?.dataset.whitelistId || "";
-      event.currentTarget.disabled = true;
-      try {
-        const result = await api("/api/security/whitelist/remove", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
-        });
-        if (!result?.ok) throw new Error(result?.error || "Could not remove whitelist entry.");
-        renderSecurityOverview(result.overview);
-        toast("Whitelist entry removed.", "ok", 1800);
-      } catch (error) {
-        event.currentTarget.disabled = false;
-        toast(error.message || String(error), "warn", 3500);
-      }
-    }));
-  }
-
-  function renderSecurityWatchCondition(conditions = {}) {
-    const when = conditions.when || ["running"];
-    const labels = {
-      running: "any run",
-      network: "network activity",
-      new_listener: "new UDP listener",
-      unsigned: "unsigned binary",
-      outside_hours: "outside hours",
-    };
-    let text = when.map(w => labels[w] || w).join(" · ");
-    if (when.includes("outside_hours") && conditions.hours) {
-      text += ` (allowed ${String(Number(conditions.hours.start)).padStart(2, "0")}:00–${String(Number(conditions.hours.end)).padStart(2, "0")}:00)`;
-    }
-    return text;
-  }
-
-  function renderSecurityWatchlist(rows) {
-    const list = $("#security-watchlist-list");
-    if (!list) return;
-    if (!rows.length) {
-      list.innerHTML = '<div class="security-empty compact"><span>No processes are being watched.</span></div>';
-      return;
-    }
-    list.innerHTML = rows.map(row => `
-      <div class="security-whitelist-row" data-watch-id="${esc(row.id || "")}">
-        <div class="security-whitelist-main"><strong title="${esc(row.process_key || "")}">${esc(row.label || row.process_key || "Watched process")}</strong><span>Alerts when: ${esc(renderSecurityWatchCondition(row.conditions))} · added ${esc(securityWhen(row.created_at))}</span></div>
-        <button type="button">Stop watching</button>
-      </div>`).join("");
-    list.querySelectorAll("button").forEach(button => button.addEventListener("click", async event => {
-      const id = event.currentTarget.closest("[data-watch-id]")?.dataset.watchId || "";
-      event.currentTarget.disabled = true;
-      try {
-        const result = await api("/api/security/watchlist/remove", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
-        });
-        if (!result?.ok) throw new Error(result?.error || "Could not stop watching this process.");
-        renderSecurityOverview(result.overview);
-        toast("Stopped watching this process.", "ok", 1800);
-      } catch (error) {
-        event.currentTarget.disabled = false;
-        toast(error.message || String(error), "warn", 3500);
-      }
-    }));
-  }
-
-  function renderSecurityAttention(attention, environment = {}) {
-    const popup = $("#security-attention");
-    const body = $("#security-attention-body");
-    if (!popup || !body) return;
-    const alerts = Array.isArray(attention?.alerts) ? attention.alerts : [];
-    const elevated = environment?.elevated === true
-      ? "Administrator rights: elevated collectors available."
-      : "Running without admin — elevated sources (Security log, some services) stay limited.";
-    if (!alerts.length) {
-      popup.hidden = true;
-      body.innerHTML = "";
-      return;
-    }
-    body.innerHTML = alerts.map(alert => `
-      <div class="security-attention-item" data-alert-id="${esc(alert.id || "")}" data-severity="${esc(alert.severity || "info")}">
-        <span class="security-alert-severity">${esc(alert.severity || "info")}${Number.isFinite(Number(alert.confidence)) ? ` · ${Number(alert.confidence)}% confidence` : ""}</span>
-        <div class="security-attention-copy">
-          <strong>${esc(alert.title || "Security event")}</strong>
-          <p>${esc(alert.detail || "")}</p>
-          ${alert.injection ? '<span class="security-attention-tag">possible prompt injection</span>' : ""}
-        </div>
-        <div class="security-attention-item-actions">
-          <button type="button" class="btn sm accent" data-attention-investigate>Ask agent</button>
-        </div>
-      </div>`).join("") + `<div class="security-attention-env">${esc(elevated)}</div>`;
-    body.querySelectorAll("[data-attention-investigate]").forEach(button => button.addEventListener("click", event => {
-      const alertId = event.currentTarget.closest("[data-alert-id]")?.dataset.alertId || "";
-      popup.hidden = true;
-      ackSecurityAttention(true);
-      openSecurityInvestigation(alertId, event.currentTarget);
-    }));
-    popup.hidden = false;
-  }
-
-  async function ackSecurityAttention(silent = false) {
-    try {
-      const result = await api("/api/security/attention/ack", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}),
-      });
-      if (result?.overview) renderSecurityOverview(result.overview);
-      if (!silent) toast("Alert acknowledged. The finding stays in the overview list.", "ok", 2400);
-    } catch (_) { /* non-fatal */ }
-  }
-
-  let securityWatchProcesses = [];
-  let pendingWatchProcess = null;
-
-  function closeSecurityWatchDialog() {
-    pendingWatchProcess = null;
-    if ($("#security-watch-scrim")) $("#security-watch-scrim").hidden = true;
-  }
-
-  function syncSecurityWatchConfirm() {
-    const confirm = $("#security-watch-confirm");
-    if (!confirm) return;
-    const hasProcess = !!pendingWatchProcess;
-    const hasAck = !!$("#security-watch-ack")?.checked;
-    const hasCondition = ["watch-cond-running", "watch-cond-network", "watch-cond-listener", "watch-cond-unsigned", "watch-cond-hours"]
-      .some(id => $(`#${id}`)?.checked);
-    confirm.disabled = !(hasProcess && hasAck && hasCondition);
-  }
-
-  function renderSecurityWatchOptions() {
-    const list = $("#security-watch-options");
-    if (!list) return;
-    const query = ($("#security-watch-search")?.value || "").trim().toLowerCase();
-    const rows = securityWatchProcesses.filter(process =>
-      !query || `${process.name} ${process.path}`.toLowerCase().includes(query));
-    if (!rows.length) {
-      list.innerHTML = `<div class="security-empty compact"><span>${securityWatchProcesses.length ? "No running process matches that search." : "Could not list running processes."}</span></div>`;
-      syncSecurityWatchConfirm();
-      return;
-    }
-    list.innerHTML = rows.slice(0, 250).map(process => `
-      <button type="button" class="security-watch-option${pendingWatchProcess?.key === `name:${String(process.name).toLowerCase()}` ? " selected" : ""}" data-process-name="${esc(process.name)}" data-process-path="${esc(process.path || "")}">
-        <strong>${esc(process.name)}</strong>
-        <span>${esc(process.path || "system process")}<em> · pid ${esc(process.pid || "?")}</em></span>
-      </button>`).join("");
-    list.querySelectorAll("[data-process-name]").forEach(button => button.addEventListener("click", () => {
-      const name = button.dataset.processName || "";
-      pendingWatchProcess = {
-        key: `name:${String(name).toLowerCase()}`,
-        label: name,
-        path: button.dataset.processPath || "",
-      };
-      renderSecurityWatchOptions();
-      syncSecurityWatchConfirm();
-    }));
-  }
-
-  async function openSecurityWatchDialog() {
-    const scrim = $("#security-watch-scrim");
-    if (!scrim) return;
-    pendingWatchProcess = null;
-    $("#security-watch-search").value = "";
-    $("#security-watch-ack").checked = false;
-    $("#watch-cond-running").checked = true;
-    ["watch-cond-network", "watch-cond-listener", "watch-cond-unsigned", "watch-cond-hours"].forEach(id => {
-      const node = $(`#${id}`);
-      if (node) node.checked = false;
-    });
-    scrim.hidden = false;
-    syncSecurityWatchConfirm();
-    $("#security-watch-options").innerHTML = '<div class="security-empty compact"><span>Loading running processes…</span></div>';
-    try {
-      const result = await api("/api/security/processes");
-      securityWatchProcesses = Array.isArray(result?.processes) ? result.processes : [];
-      if (result?.error) toast(`Process list limited: ${result.error}`, "info", 3200);
-    } catch (error) {
-      securityWatchProcesses = [];
-      toast(error.message || String(error), "warn", 3200);
-    }
-    renderSecurityWatchOptions();
-    $("#security-watch-search")?.focus();
-  }
-
-  async function submitSecurityWatch() {
-    if (!pendingWatchProcess) return;
-    const when = [];
-    if ($("#watch-cond-running")?.checked) when.push("running");
-    if ($("#watch-cond-network")?.checked) when.push("network");
-    if ($("#watch-cond-listener")?.checked) when.push("new_listener");
-    if ($("#watch-cond-unsigned")?.checked) when.push("unsigned");
-    let hours;
-    if ($("#watch-cond-hours")?.checked) {
-      when.push("outside_hours");
-      hours = {
-        start: Math.max(0, Math.min(23, Number($("#watch-hours-start")?.value || 0))),
-        end: Math.max(0, Math.min(23, Number($("#watch-hours-end")?.value || 0))),
-      };
-    }
-    if (!when.length) return;
-    const button = $("#security-watch-confirm");
-    if (button) button.disabled = true;
-    try {
-      const result = await api("/api/security/watchlist", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          process_key: pendingWatchProcess.key,
-          label: pendingWatchProcess.label,
-          conditions: { when, ...(hours ? { hours } : {}) },
-          acknowledge_compute: true,
-        }),
-      });
-      if (!result?.ok) throw new Error(result?.error || "Could not start watching this process.");
-      closeSecurityWatchDialog();
-      renderSecurityOverview(result.overview);
-      toast("Watching this process in the background. Alerts follow the conditions you set.", "ok", 3200);
-    } catch (error) {
-      toast(error.message || String(error), "warn", 4200);
-    } finally {
-      syncSecurityWatchConfirm();
-    }
+    if (!isOpen()) { /* only the popup below */ }
+    else if (scanning || wasScanning) { if (!playing) play(); }
+    else show();
+    clearTimeout(pollTimer);
+    if (scanning && isOpen()) pollTimer = setTimeout(loadSecurityOverview, 500);
+    renderSecurityAttention(next.attention);
   }
 
   async function loadSecurityOverview() {
     try {
-      const data = await api("/api/security/overview");
-      if (data?.error) throw new Error(data.error);
-      renderSecurityOverview(data);
-      return data;
+      const next = await api("/api/security/overview");
+      if (next?.error) throw new Error(next.error);
+      renderSecurityOverview(next);
+      return next;
     } catch (error) {
-      const status = $("#security-scan-status");
-      if (status) {
-        status.hidden = false;
-        status.querySelector("strong").textContent = "Security Overview unavailable";
-        $("#security-scan-stage").textContent = error.message || String(error);
-      }
-      finishSecurityScanIntro(true);
+      setLine($("#so-say"), "The overview can't be read right now.");
+      setLine($("#so-when"), esc(error.message || String(error)));
       return null;
     }
   }
-
-  function clearSecurityPoll() {
-    if (securityPollTimer) clearTimeout(securityPollTimer);
-    securityPollTimer = null;
-  }
-
-  function scheduleSecurityPoll() {
-    clearSecurityPoll();
-    securityPollTimer = setTimeout(async () => {
-      if (!$("#security-page")?.classList.contains("open")) return;
-      const data = await loadSecurityOverview();
-      if (data?.scan?.status === "scanning") scheduleSecurityPoll();
-    }, 1400);
-  }
-
-  async function refreshSecurityOverview() {
+  async function refreshSecurityOverview(pictures = true) {
     const refresh = $("#btn-refresh-security");
     if (refresh) refresh.disabled = true;
-    startSecurityScanIntro("Preparing local collectors");
+    wantShow = pictures && !still.matches;
     try {
-      const result = await api("/api/security/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const result = await post("/api/security/refresh");
       if (result?.error) throw new Error(result.error);
       await loadSecurityOverview();
-      scheduleSecurityPoll();
     } catch (error) {
       if (refresh) refresh.disabled = false;
-      finishSecurityScanIntro(true);
-      toast(`Security scan: ${error.message || error}`, "warn", 4200);
+      tell(`Security scan: ${error.message || error}`, "warn", 4200);
     }
   }
-
-  async function updateSecurityAnalysis() {
-    const button = $("#btn-security-analyze");
-    if (button) button.disabled = true;
+  // Every button on the page: do it, show the new state, say so.
+  async function act(button, path, body, done) {
+    button.disabled = true;
+    const label = button.textContent;
+    if (/stop$/.test(path)) button.textContent = "Stopping";
     try {
-      const result = await api("/api/security/summarize", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      if (!result?.ok) throw new Error(result?.error || "Analysis was unavailable.");
+      const result = await post(path, body);
+      if (!result?.ok) throw new Error(result?.error || "That didn't work.");
       renderSecurityOverview(result.overview);
+      if (done) tell(done, "ok", 2800);
     } catch (error) {
-      toast(error.message || String(error), "info", 4200);
-    } finally {
-      if (button) button.disabled = false;
+      button.disabled = false;
+      button.textContent = label;
+      tell(error.message || String(error), "warn", 4200);
     }
   }
-
-  function openSecurityWhitelist(alertId) {
-    const alert = [...(securityOverviewData?.alerts || []), ...(securityOverviewData?.whitelisted_activity || [])]
-      .find(item => item.id === alertId);
-    if (!alert) return;
-    pendingWhitelistAlertId = alertId;
-    $("#security-whitelist-title").textContent = `Whitelist ${alert.entity_label || "this application"}?`;
-    $("#security-whitelist-copy").textContent = "Routine alerts for this identity will be hidden. Materially new behaviour can still bring it back for review.";
-    $("#security-whitelist-reason").value = "";
-    $("#security-whitelist-scrim").hidden = false;
-    setTimeout(() => $("#security-whitelist-reason")?.focus(), 0);
+  function onPageClick(event) {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const id = button.closest("[data-id]")?.dataset.id || "", set = button.dataset;
+    if (button.classList.contains("so-head")) {
+      button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+    } else if (set.act === "stop" || set.stop) act(button, "/api/security/server/stop", { alert_id: set.stop || id }, "Stopped.");
+    else if (set.act === "allow") act(button, "/api/security/whitelist", { alert_id: id }, "Allowed. You can undo it under Known and fine.");
+    else if (set.act === "ask") openSecurityInvestigation(id, button);
+    else if (set.disallow) act(button, "/api/security/whitelist/remove", { id: set.disallow }, "It will show up again.");
+    else if (set.unwatch) act(button, "/api/security/watchlist/remove", { id: set.unwatch }, "Not watching it any more.");
+    else if (button.id === "btn-security-analyze") act(button, "/api/security/summarize", {});
+    else if (button.id === "btn-watch-add") openSecurityWatchDialog();
+    else if (set.chat) { closeSecurityOverview(); selectChat(set.chat); }
   }
 
-  function closeSecurityWhitelist() {
-    pendingWhitelistAlertId = "";
-    if ($("#security-whitelist-scrim")) $("#security-whitelist-scrim").hidden = true;
-  }
-
-  async function confirmSecurityWhitelist() {
-    if (!pendingWhitelistAlertId) return;
-    const button = $("#security-whitelist-confirm");
-    if (button) button.disabled = true;
-    try {
-      const result = await api("/api/security/whitelist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ alert_id: pendingWhitelistAlertId, reason: $("#security-whitelist-reason")?.value || "" }),
-      });
-      if (!result?.ok) throw new Error(result?.error || "Could not whitelist this application.");
-      closeSecurityWhitelist();
-      renderSecurityOverview(result.overview);
-      toast("Application whitelisted. Routine alerts are now quiet.", "ok", 2600);
-    } catch (error) {
-      toast(error.message || String(error), "warn", 4200);
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
+  // A chat with the finding in it, so a model can look into it.
   async function openSecurityInvestigation(alertId, button) {
     if (!alertId || button?.disabled) return;
-    if (button) {
-      button.disabled = true;
-      button.textContent = "Opening...";
-    }
+    const label = button?.textContent;
+    if (button) { button.disabled = true; button.textContent = "Opening"; }
     try {
-      const chat = await api("/api/chats", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origin: "security", security_alert_id: alertId }),
-      });
-      if (!chat?.id) throw new Error(chat?.error || "Could not open an investigation session.");
+      const chat = await post("/api/chats", { origin: "security", security_alert_id: alertId });
+      if (!chat?.id) throw new Error(chat?.error || "The chat could not be opened.");
       closeSecurityOverview();
       await loadChats();
       await selectChat(chat.id);
       const input = $("#composer-input");
-      if (input) {
-        input.value = "";
-        autoResize(input);
-        input.focus();
-      }
-      toast("Investigation session ready. Ask what you want to check.", "ok", 2600);
+      if (input) { input.value = ""; autoResize(input); input.focus(); }
+      tell("The finding is in this chat. Ask what you want to know.", "ok", 2600);
     } catch (error) {
-      if (button) {
-        button.disabled = false;
-        button.textContent = "Investigate";
-      }
-      toast(error.message || String(error), "warn", 4200);
+      tell(error.message || String(error), "warn", 4200);
+    } finally {
+      if (button) { button.disabled = false; button.textContent = label; }
     }
   }
 
-  // Too much to show in the settings window, so the overview keeps its own
-  // full page; its schedule stays in Settings > Security scans.
+  // ---------- the note that comes up while you work ----------
+  function renderSecurityAttention(attention) {
+    const popup = $("#security-attention"), body = $("#security-attention-body");
+    if (!popup || !body) return;
+    const alerts = attention?.alerts || [];
+    popup.hidden = !alerts.length;
+    const html = alerts.map(alert => {
+      const [dots, words] = LEVELS[alert.severity] || LEVELS.low;
+      return `<div class="sa-item" data-id="${esc(alert.id || "")}" data-sev="${esc(alert.severity || "low")}">
+        <span class="so-dots" role="img" aria-label="${words}">${[0, 1, 2].map(d => `<i class="${d < dots ? "on" : ""}"></i>`).join("")}</span>
+        <div><strong>${esc(alert.title || "Something to check")}</strong><p>${esc(String(alert.detail || "").split("Command: ")[0])}</p>
+          <button type="button" class="is-main" data-see>Show me</button><button type="button" data-ask>Ask a model</button></div>
+      </div>`;
+    }).join("");
+    if (body._html !== html) { body._html = html; body.innerHTML = html; }
+  }
+  function onAttentionClick(event) {
+    const button = event.target.closest("button");
+    if (!button) return;
+    $("#security-attention").hidden = true;
+    if (button.matches("[data-ask]")) openSecurityInvestigation(button.closest("[data-id]").dataset.id, button);
+    if (button.matches("[data-see]")) openSecurityOverview();    // opening the page counts as seen
+    else ackSecurityAttention();
+  }
+  async function ackSecurityAttention() {
+    try {
+      const result = await post("/api/security/attention/ack");
+      if (result?.overview) renderSecurityOverview(result.overview);
+    } catch (_) { /* it is asked again next time */ }
+  }
+
+  // ---------- pick a program to watch ----------
+  const WATCH_BOXES = { running: "watch-running", network: "watch-network", new_listener: "watch-listener", unsigned: "watch-unsigned", outside_hours: "watch-hours" };
+  let programs = null, picked = null;
+  const watchChoices = () => Object.keys(WATCH_BOXES).filter(key => $(`#${WATCH_BOXES[key]}`)?.checked);
+
+  function syncWatchDialog() {
+    const confirm = $("#security-watch-confirm");
+    if (confirm) confirm.disabled = !picked || !watchChoices().length;
+  }
+  function renderWatchPrograms() {
+    const list = $("#security-watch-list");
+    if (!list) return;
+    const query = ($("#security-watch-search")?.value || "").trim().toLowerCase();
+    // one row per program, not one per process
+    const rows = [...new Map((programs || []).map(p => [String(p.name || "").toLowerCase(), p])).values()]
+      .filter(p => p.name && (!query || `${p.name} ${p.path || ""}`.toLowerCase().includes(query)));
+    list.innerHTML = rows.slice(0, 250).map(p => `<button type="button" role="radio" aria-checked="${picked === p.name}" data-program="${esc(p.name)}">
+        <strong>${esc(p.name)}</strong><span>${esc(p.path || "Part of Windows")}</span></button>`).join("")
+      || `<p class="so-none">${!programs ? "Looking at what is running" : programs.length ? "No running program has that name." : "The running programs can't be read right now."}</p>`;
+    syncWatchDialog();
+  }
+  async function openSecurityWatchDialog() {
+    const dialog = $("#security-watch");
+    if (!dialog) return;
+    programs = picked = null;
+    $("#security-watch-search").value = "";
+    Object.values(WATCH_BOXES).forEach(id => { $(`#${id}`).checked = id === "watch-running"; });
+    dialog.hidden = false;
+    renderWatchPrograms();
+    if (matchMedia("(hover: hover)").matches) $("#security-watch-search").focus();   // on a phone this would bring up the keyboard
+    try { programs = (await api("/api/security/processes"))?.processes || []; } catch (_) { programs = []; }
+    renderWatchPrograms();
+  }
+  function closeSecurityWatchDialog() {
+    const dialog = $("#security-watch");
+    if (!dialog || dialog.hidden) return false;
+    dialog.hidden = true;
+    $("#btn-watch-add")?.focus();
+    return true;
+  }
+  async function submitSecurityWatch() {
+    const when = watchChoices(), hour = id => Math.max(0, Math.min(23, Math.round(Number($(id)?.value) || 0)));
+    if (!picked || !when.length) return;
+    const button = $("#security-watch-confirm");
+    button.disabled = true;
+    try {
+      const result = await post("/api/security/watchlist", {
+        process_key: `name:${picked.toLowerCase()}`, label: picked, acknowledge_compute: true,
+        conditions: { when, ...(when.includes("outside_hours") ? { hours: { start: hour("#watch-from"), end: hour("#watch-to") } } : {}) },
+      });
+      if (!result?.ok) throw new Error(result?.error || "It can't be watched right now.");
+      closeSecurityWatchDialog();
+      renderSecurityOverview(result.overview);
+      tell(`Watching ${picked}.`, "ok", 2600);
+    } catch (error) {
+      tell(error.message || String(error), "warn", 4200);
+    }
+    syncWatchDialog();
+  }
+
+  function wire() {
+    if (wired) return;
+    wired = true;
+    $("#security-page").addEventListener("click", onPageClick);
+    $("#security-watch").addEventListener("click", event => {
+      const row = event.target.closest("[data-program]");
+      if (row) { picked = row.dataset.program; renderWatchPrograms(); }
+      else if (event.target === event.currentTarget || event.target.closest("[data-close]")) closeSecurityWatchDialog();
+      else if (event.target.closest("#security-watch-confirm")) submitSecurityWatch();
+    });
+    $("#security-watch-search").addEventListener("input", renderWatchPrograms);
+    $("#security-watch").addEventListener("change", syncWatchDialog);
+  }
+
   async function openSecurityOverview() {
     const page = $("#security-page");
     if (!page) return;
     closeFaq();
     closeSettings();
+    wire();
     page.classList.add("open");
     page.setAttribute("aria-hidden", "false");
-    const data = await loadSecurityOverview();
-    const stale = !data?.generated_at || (Date.now() / 1000 - Number(data.generated_at)) > 90;
-    if (stale && data?.scan?.status !== "scanning") refreshSecurityOverview();
-    // Opening the overview counts as seeing the alert — clear the popup.
-    if (data?.attention?.alerts?.length) ackSecurityAttention(true);
+    board = board || createDotBoard($("#so-board"));
+    board.start();
+    const next = await loadSecurityOverview();
+    if (!next || !isOpen()) return;
+    // The pictures play on the first look of a session and whenever Scan now is pressed;
+    // the quick refresh of an older result only changes the words.
+    const old = !next.generated_at || Date.now() / 1000 - Number(next.generated_at) > 90;
+    if (old && next.scan?.status !== "scanning") refreshSecurityOverview(!looked);
+    looked = true;
+    if (next.attention?.alerts?.length) ackSecurityAttention();
   }
-
   function closeSecurityOverview() {
     const page = $("#security-page");
-    if (!page) return;
-    clearSecurityPoll();
-    hideSecurityScanIntro(true);
-    closeSecurityWhitelist();
-    page.classList.remove("open");
+    if (!page?.classList.contains("open")) return;
+    closeSecurityWatchDialog();
+    clearTimeout(pollTimer);
+    clearTimeout(playTimer);
+    $("#so-note")?.classList.remove("is-shown");
+    wasScanning = playing = wantShow = false;
+    page.classList.remove("open", "is-scanning");
     page.setAttribute("aria-hidden", "true");
+    board?.stop();
   }
+  // Escape closes the dialog first, then the page.
+  const escapeSecurityOverview = () => { if (!closeSecurityWatchDialog()) closeSecurityOverview(); };
 
+  // ---------- FAQ ----------
   function filterFaq(query = "") {
     const normalized = String(query).trim().toLowerCase();
     let visibleItems = 0;
@@ -782,10 +589,8 @@ window.Acc.sections["security-overview"] = ({
     if (caret) caret.className = `ph ph-caret-${group.classList.contains("collapsed") ? "right" : "down"} think-caret`;
   }
   return {
-    hideSecurityScanIntro, renderSecurityAlerts, ackSecurityAttention, closeSecurityWatchDialog,
-    syncSecurityWatchConfirm, renderSecurityWatchOptions, openSecurityWatchDialog,
-    submitSecurityWatch, loadSecurityOverview, refreshSecurityOverview, updateSecurityAnalysis,
-    closeSecurityWhitelist, confirmSecurityWhitelist, openSecurityOverview, closeSecurityOverview,
+    onAttentionClick, loadSecurityOverview, refreshSecurityOverview, openSecurityOverview,
+    closeSecurityOverview, escapeSecurityOverview,
     filterFaq, syncFaqNav, openFaq, openFaqAt, closeFaq, refreshGitHubStatus, collapseWorkBlock,
   };
 };

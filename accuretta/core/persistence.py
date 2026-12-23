@@ -41,10 +41,12 @@ class _ChatSnapshot(dict):
     Callers treat ``get_chats()`` as a mutable dict and later call
     ``save_json(CHATS_FILE, chats)``. This subclass keeps that contract while
     remembering the baseline needed to merge independent chat updates at save
-    time."""
-    def __init__(self, value: dict):
+    time. ``baseline`` is that baseline when the caller already holds an
+    untouched copy (the shared document of _chats_doc); it is only read."""
+    def __init__(self, value: dict, baseline: dict | None = None):
         super().__init__(value)
-        self._baseline_chats = copy.deepcopy(value.get("chats", {}))
+        self._baseline_chats = (copy.deepcopy(value.get("chats", {})) if baseline is None
+                                else baseline.get("chats", {}))
         self._baseline_order = list(value.get("order", []))
 
 
@@ -61,6 +63,12 @@ def _chat_payload_digest(value: Any) -> str:
     except Exception:
         raw = repr(value)
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
+
+
+def _same_chat(a: Any, b: Any) -> bool:
+    """Whether two copies of a chat hold the same thing (_rev aside). Comparing
+    them directly is far cheaper than two digests, and almost always enough."""
+    return a is b or a == b or _chat_payload_digest(a) == _chat_payload_digest(b)
 
 
 def _normalize_composer_mode(value: Any) -> str:
@@ -103,7 +111,14 @@ def _normalize_chats_data(value: Any) -> dict:
     return value
 
 
-def _write_json_atomic_unlocked(path: Path, value: Any) -> None:
+def _file_stamp(path: Path, name: Path | None = None) -> tuple:
+    """Tells one version of a file from the next: its path, write time and size."""
+    st = path.stat()
+    return (str(name or path), st.st_mtime_ns, st.st_size)
+
+
+def _write_json_atomic_unlocked(path: Path, value: Any) -> tuple:
+    """Write the file and return its stamp (see _file_stamp)."""
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding="utf-8")
     # Keep the last good settings.json beside it (.prev): a component that writes
@@ -119,7 +134,36 @@ def _write_json_atomic_unlocked(path: Path, value: Any) -> None:
                     pass
         except Exception:
             pass
+    stamp = _file_stamp(tmp, name=path)   # a rename keeps the time and size
     tmp.replace(path)
+    return stamp
+
+
+# chats.json as last read or written: (stamp, document). A turn looks at its own
+# chat several times per step, and each look used to parse the whole file: with
+# 23 MB of chats that was 0.9 s between any two steps, on every model (measured
+# 2026-12-21). The document is shared, so nothing outside this module may get
+# it: get_chats and read_chat hand out copies. A file changed by anything else
+# no longer matches the stamp and is read again.
+_CHATS_DOC: tuple[tuple, dict] | None = None
+
+
+def _chats_doc() -> dict:
+    """The whole of chats.json, normalized. READ-ONLY: copy before changing."""
+    global _CHATS_DOC
+    with _FILE_LOCK:
+        try:
+            stamp = _file_stamp(CHATS_FILE)
+        except OSError:
+            stamp = None
+        if stamp is not None and _CHATS_DOC is not None and _CHATS_DOC[0] == stamp:
+            return _CHATS_DOC[1]
+        loaded = load_json(CHATS_FILE, None)
+        doc = _normalize_chats_data({"chats": {}, "order": []} if loaded is None else loaded)
+        # A read that failed (the file held for a moment by another program) is
+        # not remembered: the next look tries again.
+        _CHATS_DOC = None if stamp is None or loaded is None else (stamp, doc)
+        return doc
 
 
 def _save_chats_snapshot(snapshot: _ChatSnapshot) -> None:
@@ -130,16 +174,19 @@ def _save_chats_snapshot(snapshot: _ChatSnapshot) -> None:
     an active turn we retain both message histories when one is a prefix and
     otherwise keep the most recent snapshot while recording the conflict.
     """
+    global _CHATS_DOC
     with _CHATS_TX_LOCK, _FILE_LOCK:
-        current = _normalize_chats_data(load_json(CHATS_FILE, {"chats": {}, "order": []}))
-        merged = copy.deepcopy(current)
+        # `current` is the shared document: the merge replaces whole chats in new
+        # containers and never changes one in place.
+        current = _chats_doc()
+        merged = {**current, "chats": dict(current.get("chats", {}))}
         base_chats = getattr(snapshot, "_baseline_chats", {}) or {}
         snap_chats = snapshot.get("chats", {}) if isinstance(snapshot.get("chats"), dict) else {}
         current_chats = current.get("chats", {})
         merged_chats = merged.setdefault("chats", {})
         changed_ids = {
             cid for cid in set(base_chats) | set(snap_chats)
-            if _chat_payload_digest(base_chats.get(cid)) != _chat_payload_digest(snap_chats.get(cid))
+            if not _same_chat(base_chats.get(cid), snap_chats.get(cid))
         }
         conflicts = []
         for cid in changed_ids:
@@ -149,7 +196,7 @@ def _save_chats_snapshot(snapshot: _ChatSnapshot) -> None:
             before = base_chats.get(cid)
             proposed = snap_chats.get(cid)
             live = current_chats.get(cid)
-            live_changed = _chat_payload_digest(live) != _chat_payload_digest(before)
+            live_changed = not _same_chat(live, before)
             if proposed is None:
                 # A delete wins only when the chat did not gain new work after
                 # this snapshot was loaded. Otherwise preserve the live chat.
@@ -166,10 +213,8 @@ def _save_chats_snapshot(snapshot: _ChatSnapshot) -> None:
                 # an exact prefix. Same-chat generation is single-flight, so
                 # this mostly covers rename/pin/settings-style UI mutations.
                 if len(pmsgs) <= len(lmsgs) and pmsgs == lmsgs[:len(pmsgs)]:
-                    for key, val in chosen.items():
-                        if key != "messages":
-                            live[key] = copy.deepcopy(val)
-                    chosen = copy.deepcopy(live)
+                    chosen = copy.deepcopy(
+                        {**live, **{k: v for k, v in chosen.items() if k != "messages"}})
                 elif len(lmsgs) <= len(pmsgs) and lmsgs == pmsgs[:len(lmsgs)]:
                     # This snapshot extends the live history (a turn adding its
                     # messages). A field changed live while it was out (a project
@@ -190,7 +235,8 @@ def _save_chats_snapshot(snapshot: _ChatSnapshot) -> None:
                 int((live or {}).get("_rev", 0) or 0) if isinstance(live, dict) else 0,
                 int((before or {}).get("_rev", 0) or 0) if isinstance(before, dict) else 0,
             ) + 1
-            merged_chats[cid] = chosen
+            # Kept exactly as reading the file back would give it.
+            merged_chats[cid] = json.loads(json.dumps(chosen, ensure_ascii=False))
 
         base_order = getattr(snapshot, "_baseline_order", []) or []
         snap_order = snapshot.get("order", []) if isinstance(snapshot.get("order"), list) else []
@@ -215,7 +261,7 @@ def _save_chats_snapshot(snapshot: _ChatSnapshot) -> None:
                         fh.write(json.dumps({**row, "ts": int(time.time())}) + "\n")
             except Exception:
                 pass
-        _write_json_atomic_unlocked(CHATS_FILE, merged)
+        _CHATS_DOC = (_write_json_atomic_unlocked(CHATS_FILE, merged), merged)
         # A caller may save the same snapshot more than once (pre-turn fold,
         # mission seed, final persist). Advance its baseline after each save so
         # later writes contain only changes made since this successful commit.

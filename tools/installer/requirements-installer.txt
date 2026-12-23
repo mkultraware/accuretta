@@ -7,3 +7,4 @@ pyautogui>=0.9.54     # desktop screenshots, mouse and keyboard
 pygetwindow>=0.0.9    # window targeting
 uiautomation>=2.0.20  # Windows accessibility tree (CPU-only desktop control)
 psutil>=5.9           # process details for the approval rules
+cryptography>=41.0.0  # signs and encrypts lock screen notifications

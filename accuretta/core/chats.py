@@ -7,12 +7,11 @@ Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 from __future__ import annotations
 
 import contextvars
+import copy
 import threading
-from accuretta.core.paths import CHATS_FILE
 from accuretta.core.persistence import _CHATS_TX_LOCK
 from accuretta.core.persistence import _ChatSnapshot
-from accuretta.core.persistence import _normalize_chats_data
-from accuretta.core.persistence import load_json
+from accuretta.core.persistence import _chats_doc
 
 
 _current_chat_id: contextvars.ContextVar[str] = contextvars.ContextVar("_current_chat_id", default="")
@@ -31,9 +30,18 @@ _current_tool_call_id: contextvars.ContextVar[str] = contextvars.ContextVar(
 
 
 def get_chats() -> dict:
+    """Every chat, as a private copy to change and pass to save_json. To look at
+    one chat, use read_chat: it copies that chat only."""
     with _CHATS_TX_LOCK:
-        c = _normalize_chats_data(load_json(CHATS_FILE, {"chats": {}, "order": []}))
-        return _ChatSnapshot(c)
+        doc = _chats_doc()
+        return _ChatSnapshot(copy.deepcopy(doc), baseline=doc)
+
+
+def read_chat(chat_id: str) -> dict | None:
+    """One chat as a private copy, or None. For looking: a change made to it is
+    not saved."""
+    with _CHATS_TX_LOCK:
+        return copy.deepcopy((_chats_doc().get("chats") or {}).get(chat_id))
 
 
 # Per-turn context: chat_id and similar state reachable deep inside tool

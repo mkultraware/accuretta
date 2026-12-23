@@ -29,6 +29,9 @@ from accuretta.security.data_paths import is_data_path
 from accuretta.security.path_guards import DATA_PATH_ERROR
 from accuretta.security.path_guards import is_blocked_path
 from accuretta.security.path_guards import is_in_workspace
+from accuretta.security.report_files import REPORT_FACTS_ERROR
+from accuretta.security.report_files import is_own_report
+from accuretta.security.report_files import keeps_report_facts
 from accuretta.security.self_protect import is_bridge_self_path
 from accuretta.tools.code_edit import _note_web_derived_file
 from accuretta.tools.code_edit import _run_linter
@@ -150,7 +153,8 @@ def tool_write_file(args: dict) -> dict:
     source_meta: dict = {}
     if not path:
         return {"error": "missing path"}
-    if is_data_path(path, write=True):
+    own_report = is_own_report(path)
+    if is_data_path(path, write=True) and not own_report:
         return {"error": DATA_PATH_ERROR}
     if args.get("source"):
         if isinstance(content, str) and content.strip():
@@ -175,7 +179,7 @@ def tool_write_file(args: dict) -> dict:
     _cerr = _critical_path_gate(path, "write_file", "PROTECTED PATH - write under Windows/System32")
     if _cerr:
         return _cerr
-    if not is_in_workspace(path):
+    if not own_report and not is_in_workspace(path):
         return {"error": "path outside workspace. Add folder in Workspace panel."}
     if is_ignored(path):
         return {"error": f"path ignored by .accurettaignore: {path}"}
@@ -222,6 +226,8 @@ def tool_write_file(args: dict) -> dict:
             _old_for_diff = Path(path).read_text(encoding="utf-8", errors="replace")
     except Exception:
         _old_for_diff = ""
+    if own_report and not keeps_report_facts(_old_for_diff, _old_for_diff + content if append else content):
+        return {"error": REPORT_FACTS_ERROR, "path": path}
     _diff_rows, _adds, _dels = _diff_preview_rows(
         _old_for_diff, _old_for_diff + content if append else content)
     _note_web_derived_file(path, content)
@@ -300,12 +306,13 @@ def tool_edit_file(args: dict) -> dict:
         return {"error": "edits must be a non-empty list of {old_text, new_text}"}
     if is_bridge_self_path(path):
         return {"error": "refused: that file is the running Accuretta server's own code (bridge.py or the accuretta/ folder) — edit it from your real IDE, not from a chat tool call. Restart Accuretta afterward."}
-    if is_data_path(path, write=True):
+    own_report = is_own_report(path)
+    if is_data_path(path, write=True) and not own_report:
         return {"error": DATA_PATH_ERROR}
     _cerr = _critical_path_gate(path, "edit_file", "PROTECTED PATH - edit under Windows/System32")
     if _cerr:
         return _cerr
-    if not is_in_workspace(path):
+    if not own_report and not is_in_workspace(path):
         return {"error": "path outside workspace. Add folder in Workspace panel."}
     if is_ignored(path):
         return {"error": f"path ignored by .accurettaignore: {path}"}
@@ -377,6 +384,9 @@ def tool_edit_file(args: dict) -> dict:
             "failed": len(errors),
             "path": path,
         }
+
+    if own_report and not keeps_report_facts(text, modified):
+        return {"error": REPORT_FACTS_ERROR, "path": path}
 
     # approval: show a diff-like summary
     diff_lines = []

@@ -17,6 +17,7 @@ more" opens the site in the system browser instead.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import shutil
 import threading
@@ -31,6 +32,8 @@ from accuretta.core.events import broadcast_event
 from accuretta.core.settings import _offline_active
 from accuretta.core.settings import get_settings
 from accuretta.runtime.gpu_detect import detect_vram_gb
+from accuretta.runtime.llama_download import DownloadDamaged
+from accuretta.runtime.llama_download import download_reason
 from accuretta.runtime.settings_update import update_settings
 from accuretta.runtime.system_ram import _system_ram_info
 
@@ -39,6 +42,8 @@ from accuretta.runtime.system_ram import _system_ram_info
 # file's size (bytes) and sha256. Best first: the panel marks the first entry
 # that fits this PC. min_vram_gb / min_ram_gb are what the model needs to run
 # usefully (weights, a working context and runtime headroom), not just to load.
+# short is the setup screen's line (short_best when it's the one it picks); arch is what llama.cpp must know to load it
+# (from the file's own header), so an old build is noticed before the download.
 # Picks, by the Artificial Analysis small and tiny open-model rankings of
 # December 2026 and runs on an RTX 4090 with 32 GB of RAM:
 # - Muse Glimmer 1.5 30B: first among open models under 40B. Meta's own INT4
@@ -59,6 +64,10 @@ MODEL_CATALOG = [
         "maker": "Meta",
         "blurb": "The strongest open model that fits one 24 GB card. Comes with its drafter, "
                  "which writes code about four times faster, and its picture reader.",
+        "short": "Quick at code, reads pictures.",
+        "short_best": "The strongest that fits your card. Quick at code, reads pictures.",
+        "arch": {"general.architecture": "muse-glimmer", "tokenizer.ggml.model": "gpt2",
+                 "tokenizer.ggml.pre": "inkling2"},
         "repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
         "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa",
         "folder": "Muse-Glimmer-1.5-30B",
@@ -83,6 +92,10 @@ MODEL_CATALOG = [
         "blurb": "A strong all-rounder that also runs on 8 GB cards: what doesn't fit on the card "
                  "stays in RAM. Same quality as the usual 4-bit file in less space, with its "
                  "picture reader.",
+        "short": "A strong all-rounder, also reads pictures.",
+        "short_best": "The strongest that fits your card. A good all-rounder, also reads pictures.",
+        "arch": {"general.architecture": "qwen4exp", "tokenizer.ggml.model": "gpt2",
+                 "tokenizer.ggml.pre": "qwen4"},
         "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
         "revision": "38e9fe264223145a2c0b52e77d569da0a1161e9f",
         "folder": "Qwen4-35B-A3B-GSQ-RCO",
@@ -107,6 +120,9 @@ MODEL_CATALOG = [
         "name": "Nanbeige4.3 3B",
         "maker": "Nanbeige",
         "blurb": "The best small model. For 6 GB cards and laptops, and quick on anything bigger.",
+        "short": "Small and quick.",
+        "short_best": "The best small model, and the right size for your card.",
+        "arch": {"general.architecture": "nanbeige", "tokenizer.ggml.model": "llama"},
         "repo": "Nanbeige/Nanbeige4.3-3B-GGUF",
         "revision": "fe50591c889c2beeb957f0bc39a9bec23783846f",
         "folder": "Nanbeige4.3-3B",
@@ -222,7 +238,7 @@ def catalog_status() -> dict:
         installed = _installed(entry)
         if fits and not best:
             best = entry["id"]
-        public = {k: v for k, v in entry.items() if k != "files"}
+        public = {k: v for k, v in entry.items() if k not in {"files", "short", "short_best", "arch"}}
         entries.append({**public, "files": len(entry["files"]), "size": entry_size(entry),
                         "have": _have_bytes(entry), "installed": installed,
                         "fits": fits, "fits_vram": fits_vram, "fits_ram": fits_ram,
@@ -310,13 +326,17 @@ def _download_file(entry: dict, file: dict, done_before: int, total: int, index:
                         break
                     rate = got / max(time.monotonic() - started, 0.001)
                     _set(bytes_written=done_before + have, speed=_speed_text(rate))
+        if have < file["size"]:
+            # The connection ended early without an error. What arrived is fine
+            # and stays for the next try; it used to be deleted as a bad checksum.
+            raise ConnectionError(f"the connection closed after {have / 1e9:.1f} GB")
     if have != file["size"] or hasher.hexdigest() != file["sha256"]:
         try:
             part.unlink()
         except OSError:
             pass
-        raise RuntimeError(f"{dest.name} didn't match its checksum, so it was removed. "
-                           "Download it again.")
+        raise DownloadDamaged(f"{dest.name} didn't match its checksum, so it was removed. "
+                              "Download it again.")
     os.replace(part, dest)
 
 
@@ -343,11 +363,12 @@ def _run_download(entry: dict) -> None:
     except _Cancelled:
         _set(status="cancelled", speed="", finished_at=int(time.time()),
              message="Stopped. Download again to carry on where it stopped.")
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
-        _set(status="failed", speed="", finished_at=int(time.time()),
+    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
+        _set(status="failed", speed="", finished_at=int(time.time()), reason=download_reason(exc),
              error=f"Download stopped: {exc}. Download again to carry on where it stopped.")
     except Exception as exc:
-        _set(status="failed", speed="", finished_at=int(time.time()), error=str(exc))
+        _set(status="failed", speed="", finished_at=int(time.time()), error=str(exc),
+             reason=download_reason(exc))
     finally:
         CANCEL.clear()
         broadcast_event({"type": "catalog:download"})

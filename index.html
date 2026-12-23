@@ -26,18 +26,27 @@
     if (theme === 'kinetic') theme = 'aperture';
     if (/^(aurora|nebula|operator|velvet)$/.test(theme)) theme = 'opal';
     document.documentElement.setAttribute('data-theme', theme);
+    // The bridge adds this tag when the PC still needs setting up (http_handler),
+    // so the setup is there from the first paint, and never on a PC that's set up.
+    // Skipping it used to be remembered in this browser only.
+    if (document.querySelector('meta[name="accuretta-setup"]') && localStorage.getItem('accuretta:settings') !== '1') {
+      document.documentElement.setAttribute('data-setup', 'open');
+    }
   })();
 </script>
 <script src="/web/js/appearance.js?v=2"></script>
-<link rel="stylesheet" href="/web/css/app.css?v=110">
-  <link rel="stylesheet" href="/web/css/ui-refresh.css?v=6">
-  <link rel="stylesheet" href="/web/css/workspace-shell.css?v=11">
-<link rel="stylesheet" href="/web/css/research-ui.css?v=2">
-<link rel="stylesheet" href="/web/css/ui-pass.css?v=15">
-<link rel="stylesheet" href="/web/css/workbench.css?v=61">
+<link rel="stylesheet" href="/web/css/app.css?v=119">
+  <link rel="stylesheet" href="/web/css/ui-refresh.css?v=7">
+  <link rel="stylesheet" href="/web/css/workspace-shell.css?v=12">
+<link rel="stylesheet" href="/web/css/research-ui.css?v=3">
+<link rel="stylesheet" href="/web/css/ui-pass.css?v=16">
+<link rel="stylesheet" href="/web/css/workbench.css?v=66">
 <link rel="stylesheet" href="/web/css/opal.css?v=3">
-<link rel="stylesheet" href="/web/css/showcase.css?v=3">
-<link rel="stylesheet" href="/web/css/phone.css?v=5">
+<link rel="stylesheet" href="/web/css/showcase.css?v=4">
+<link rel="stylesheet" href="/web/css/setup.css?v=1">
+<link rel="stylesheet" href="/web/css/step-card.css?v=1">
+<link rel="stylesheet" href="/web/css/security.css?v=3">
+<link rel="stylesheet" href="/web/css/phone.css?v=8">
 <link rel="stylesheet" href="/assets/vendor/web/icons.css">
 <script src="/assets/vendor/html2canvas/dist/html2canvas.min.js" defer></script>
 <script src="/assets/vendor/jszip/dist/jszip.min.js" defer></script>
@@ -70,7 +79,7 @@
           </g>
         </svg>
         <span class="brand-title">Accuretta</span>
-        <span class="v" id="brand-v">v2.0.6</span>
+        <span class="v" id="brand-v">v2.0.7</span>
         <span class="grow"></span>
         <button class="iconbtn" id="btn-toggle-sidebar" title="Collapse sidebar"><i class="ph ph-sidebar-simple"></i></button>
       </div>
@@ -211,16 +220,8 @@
 
   <!-- ====== SECURITY ATTENTION POPUP ====== -->
   <div class="security-attention" id="security-attention" hidden role="alert" aria-live="polite">
-    <div class="security-attention-head">
-      <svg class="security-signal-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <path class="security-signal-frame" d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"></path>
-        <g class="security-signal-dots"><circle cx="9" cy="9" r="1"></circle><circle cx="12" cy="9" r="1"></circle><circle cx="15" cy="9" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="9" cy="15" r="1"></circle><circle cx="12" cy="15" r="1"></circle><circle cx="15" cy="15" r="1"></circle></g>
-        <circle class="security-signal-focus" cx="12" cy="12" r="2.15"></circle>
-      </svg>
-      <strong>An event on this computer may need your attention</strong>
-      <button class="security-attention-close" id="security-attention-close" type="button" aria-label="Dismiss"><i class="ph ph-x"></i></button>
-    </div>
-    <div class="security-attention-body" id="security-attention-body"></div>
+    <button class="sa-close" id="security-attention-close" type="button" aria-label="Close"><i class="ph ph-x" aria-hidden="true"></i></button>
+    <div id="security-attention-body"></div>
   </div>
 
   <!-- ====== CENTER ====== -->
@@ -633,196 +634,46 @@
 
 <!-- ====== SECURITY OVERVIEW PAGE ====== -->
 <section class="security-page" id="security-page" aria-hidden="true" aria-labelledby="security-title">
-  <header class="security-page-head">
-    <button class="security-back" id="btn-close-security" type="button" aria-label="Back to chat"><i class="ph ph-arrow-left"></i><span>Back</span></button>
-    <div>
-      <span class="security-eyebrow">Read-only local monitoring</span>
-      <h1 id="security-title">Security Overview</h1>
-    </div>
-    <button class="security-refresh" id="btn-refresh-security" type="button" title="Run a fresh local scan"><span>Scan now</span><i class="ph ph-arrow-clockwise"></i></button>
+  <header class="so-bar">
+    <button id="btn-close-security" type="button" aria-label="Back to chat"><i class="ph ph-arrow-left" aria-hidden="true"></i>Back</button>
+    <h1 id="security-title">Security overview</h1>
+    <button id="btn-refresh-security" type="button">Scan now</button>
   </header>
-
-  <section class="security-scan-intro" id="security-scan-intro" hidden aria-live="polite" aria-label="Local system scan in progress">
-    <canvas id="security-scan-canvas" aria-hidden="true"></canvas>
-    <div class="security-scan-intro-chrome">
-      <header>
-        <span class="security-intro-kicker">Local acquisition / first pass</span>
-        <span class="security-intro-controls"><span class="security-intro-clock" id="security-intro-clock">00:00.0</span><button type="button" id="btn-security-intro-skip">Continue in background</button></span>
-      </header>
-      <div class="security-intro-copy">
-        <span class="security-intro-index" id="security-intro-index">00 / 10</span>
-        <h2>Mapping this machine</h2>
-        <p id="security-intro-stage">Preparing local collectors</p>
+  <div class="so-scroll">
+    <div class="so-page">
+      <div class="so-board" aria-hidden="true"><canvas id="so-board"></canvas></div>
+      <p class="so-say" id="so-say" role="status"></p>
+      <p class="so-when" id="so-when"></p>
+      <div class="so-list" id="so-list"></div>
+      <p class="so-model" id="so-model" hidden></p>
+      <button type="button" class="so-more" id="btn-security-analyze" hidden>Sum it up with a model</button>
+      <div class="so-rows" id="so-rows" hidden>
+        <div class="so-row"><button type="button" class="so-head" id="so-known-head" aria-expanded="false" aria-controls="so-known"><span class="so-name">Known and fine</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-known"></div></div></div></div>
+        <div class="so-row"><button type="button" class="so-head" id="so-day-head" aria-expanded="false" aria-controls="so-day"><span class="so-name">Last 24 hours</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-day"></div></div></div></div>
+        <div class="so-row"><button type="button" class="so-head" id="so-watch-head" aria-expanded="false" aria-controls="so-watch"><span class="so-name">Watching</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-watch"></div></div></div></div>
+        <div class="so-row"><button type="button" class="so-head" id="so-checked-head" aria-expanded="false" aria-controls="so-checked"><span class="so-name">What was checked</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-checked"></div></div></div></div>
       </div>
-      <div class="security-intro-sources" aria-label="Scan sources">
-        <span data-security-source="network">Network</span>
-        <span data-security-source="system">System</span>
-        <span data-security-source="application">Application</span>
-        <span data-security-source="security">Security</span>
-        <span data-security-source="persistence">Persistence</span>
-        <span data-security-source="processes">Processes</span>
-        <span data-security-source="commands">Commands</span>
-        <span data-security-source="actions">Actions</span>
-        <span data-security-source="correlate">Correlate</span>
-        <span data-security-source="summary">Summary</span>
-      </div>
-      <footer>
-        <span>Read-only collectors</span>
-        <span class="security-intro-progress" aria-hidden="true"><i id="security-intro-progress"></i></span>
-        <strong id="security-intro-percent">4%</strong>
-      </footer>
-    </div>
-  </section>
-
-  <div class="security-page-scroll">
-    <div class="security-shell">
-      <section class="security-briefing" id="security-briefing" data-risk="quiet" aria-live="polite">
-        <div class="security-briefing-mark" aria-hidden="true">
-          <svg class="security-signal-mark" viewBox="0 0 24 24">
-            <path class="security-signal-frame" d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"></path>
-            <g class="security-signal-dots"><circle cx="9" cy="9" r="1"></circle><circle cx="12" cy="9" r="1"></circle><circle cx="15" cy="9" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="9" cy="15" r="1"></circle><circle cx="12" cy="15" r="1"></circle><circle cx="15" cy="15" r="1"></circle></g>
-            <circle class="security-signal-focus" cx="12" cy="12" r="2.15"></circle>
-          </svg>
-        </div>
-        <div class="security-briefing-copy">
-          <div class="security-briefing-meta">
-            <span id="security-risk-label">Waiting for first scan</span>
-            <span id="security-summary-source">Rules summary</span>
-          </div>
-          <h2 id="security-summary-headline">Security Overview is ready</h2>
-          <p id="security-summary-text">Run the first read-only scan to establish a local baseline.</p>
-          <div class="security-summary-foot">
-            <span id="security-coverage-note">No sources have been read yet.</span>
-            <button type="button" id="btn-security-analyze"><i class="ph ph-sparkle"></i>Update analysis</button>
-          </div>
-        </div>
-      </section>
-
-      <section class="security-scan-status" id="security-scan-status" hidden aria-live="polite">
-        <span class="security-dot-matrix" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </span>
-        <div><strong>Reading this machine</strong><span id="security-scan-stage">Preparing local collectors</span></div>
-        <span class="security-scan-track" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-      </section>
-
-      <section class="security-metrics" aria-label="Security metrics">
-        <article><span>Open alerts</span><strong id="security-metric-alerts">0</strong><small>after whitelist filtering</small></article>
-        <article><span>Windows events</span><strong id="security-metric-events">0</strong><small>high-signal records in 24 hours</small></article>
-        <article><span>Network</span><strong id="security-metric-network">0</strong><small>active TCP connections</small></article>
-        <article><span>Coverage</span><strong id="security-metric-coverage">0/0</strong><small>collectors available</small></article>
-      </section>
-
-      <div class="security-grid">
-        <section class="security-panel security-alerts-panel">
-          <header class="security-panel-head">
-            <div><span class="security-eyebrow">Triage queue</span><h3>Notable activity</h3></div>
-            <label class="security-filter"><input type="checkbox" id="security-show-whitelisted"><span>Show whitelisted</span></label>
-          </header>
-          <div class="security-alert-list" id="security-alert-list">
-            <div class="security-empty"><i class="ph ph-scan"></i><strong>No scan data yet</strong><span>Run a scan to inspect the current machine state.</span></div>
-          </div>
-        </section>
-
-        <aside class="security-panel security-coverage-panel">
-          <header class="security-panel-head"><div><span class="security-eyebrow">Visibility</span><h3>Coverage</h3></div></header>
-          <div class="security-coverage-list" id="security-coverage-list">
-            <div class="security-empty compact"><span>No collectors have reported yet.</span></div>
-          </div>
-        </aside>
-      </div>
-
-      <section class="security-panel security-timeline-panel">
-        <header class="security-panel-head">
-          <div><span class="security-eyebrow">Evidence trail</span><h3>Recent system activity</h3></div>
-          <span class="security-panel-note" id="security-updated-at">Never scanned</span>
-        </header>
-        <div class="security-timeline-viewport">
-          <div class="security-timeline" id="security-timeline">
-            <div class="security-empty compact"><span>No timeline entries yet.</span></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="security-panel security-whitelist-panel">
-        <header class="security-panel-head">
-          <div><span class="security-eyebrow">User trust</span><h3>Whitelist</h3></div>
-          <span class="security-panel-note">Trusted items stay recorded but stop routine noise.</span>
-        </header>
-        <div class="security-whitelist-list" id="security-whitelist-list">
-          <div class="security-empty compact"><span>No applications have been whitelisted.</span></div>
-        </div>
-      </section>
-
-      <section class="security-panel security-watchlist-panel">
-        <header class="security-panel-head">
-          <div><span class="security-eyebrow">Background watch</span><h3>Process watchlist</h3></div>
-          <button class="security-refresh sm" id="btn-watch-add" type="button" title="Watch a running process"><span>Add process</span><i class="ph ph-plus"></i></button>
-        </header>
-        <p class="security-watch-hint">Pick a process (like Task Manager) and Accuretta keeps an eye on it in the background while the app is open — alerting only on the conditions you set.</p>
-        <div class="security-whitelist-list" id="security-watchlist-list">
-          <div class="security-empty compact"><span>No processes are being watched.</span></div>
-        </div>
-      </section>
-
-      <details class="security-panel security-quieted-panel">
-        <summary>Quieted tool errors <span id="security-filter-count">0</span><i class="ph ph-caret-down"></i></summary>
-        <p>Dismissed occurrences and ignored repeats stay recorded. Restore a filter to show matching errors again.</p>
-        <div id="security-alert-filters" class="security-whitelist-list"></div>
-      </details>
-      <footer class="security-privacy"><i class="ph ph-lock-key"></i><span>Evidence, investigation context, and alert preferences stay on this machine. Scans are read-only.</span></footer>
+      <p class="so-foot">A scan only reads. What it finds is kept on this PC.</p>
     </div>
   </div>
-
-  <div class="security-dialog-scrim" id="security-whitelist-scrim" hidden>
-    <aside class="security-dialog" role="dialog" aria-modal="true" aria-labelledby="security-whitelist-title">
-      <button class="security-dialog-close" id="security-whitelist-close" type="button" aria-label="Close"><i class="ph ph-x"></i></button>
-      <span class="security-eyebrow">User trust decision</span>
-      <h2 id="security-whitelist-title">Whitelist this application?</h2>
-      <p id="security-whitelist-copy">Routine alerts for this application will be hidden. New behaviour can still bring it back for review.</p>
-      <label class="security-reason-label" for="security-whitelist-reason">Reason <span>optional</span></label>
-      <input id="security-whitelist-reason" class="security-reason-input" type="text" maxlength="300" placeholder="Mod, local build, experimental software..." autocomplete="off">
-      <div class="security-dialog-actions">
-        <button type="button" class="btn" id="security-whitelist-cancel">Cancel</button>
-        <button type="button" class="btn accent" id="security-whitelist-confirm">Whitelist</button>
-      </div>
+  <div class="so-note" id="so-note" role="status" aria-live="polite"></div>
+  <div class="so-ask" id="security-watch" hidden>
+    <aside class="so-card" role="dialog" aria-modal="true" aria-labelledby="security-watch-title">
+      <h2 id="security-watch-title">Watch a program</h2>
+      <p>Pick one that is running. Accuretta looks while it is open, which can slow other work a little.</p>
+      <input type="search" id="security-watch-search" placeholder="Search" aria-label="Search running programs" autocomplete="off" spellcheck="false">
+      <div class="so-pick" id="security-watch-list" role="radiogroup" aria-label="Running programs"></div>
+      <fieldset class="so-when-to">
+        <legend>Tell me when</legend>
+        <label><input type="checkbox" id="watch-running" checked>it runs at all</label>
+        <label><input type="checkbox" id="watch-network">it uses the network</label>
+        <label><input type="checkbox" id="watch-listener">it starts accepting connections</label>
+        <label><input type="checkbox" id="watch-unsigned">no known company signed it</label>
+        <label><input type="checkbox" id="watch-hours">it runs outside <input type="number" id="watch-from" min="0" max="23" value="7" aria-label="From hour"> to <input type="number" id="watch-to" min="0" max="23" value="23" aria-label="Until hour"></label>
+      </fieldset>
+      <div class="so-end"><button type="button" data-close>Cancel</button><button type="button" class="is-main" id="security-watch-confirm" disabled>Watch it</button></div>
     </aside>
   </div>
-
-  <div class="security-dialog-scrim" id="security-watch-scrim" hidden>
-    <aside class="security-dialog security-dialog-wide" role="dialog" aria-modal="true" aria-labelledby="security-watch-title">
-      <button class="security-dialog-close" id="security-watch-close" type="button" aria-label="Close"><i class="ph ph-x"></i></button>
-      <span class="security-eyebrow">Process watch</span>
-      <h2 id="security-watch-title">Watch a process</h2>
-      <p>Pick a running process, then choose what should raise an alert.</p>
-      <input id="security-watch-search" class="security-reason-input" type="text" placeholder="Search processes…" autocomplete="off" spellcheck="false">
-      <div class="security-watch-options" id="security-watch-options">
-        <div class="security-empty compact"><span>Loading running processes…</span></div>
-      </div>
-      <div class="security-watch-conditions">
-        <label class="security-watch-cond"><input type="checkbox" id="watch-cond-running" checked><span>Any time it runs</span></label>
-        <label class="security-watch-cond"><input type="checkbox" id="watch-cond-network"><span>When it has active network connections</span></label>
-        <label class="security-watch-cond"><input type="checkbox" id="watch-cond-listener"><span>When it opens a new UDP listener</span></label>
-        <label class="security-watch-cond"><input type="checkbox" id="watch-cond-unsigned"><span>When its binary is unsigned</span></label>
-        <label class="security-watch-cond"><input type="checkbox" id="watch-cond-hours"><span>Only when it runs outside hours</span>
-          <input type="number" id="watch-hours-start" min="0" max="23" value="23" aria-label="Allowed from hour">
-          <span>to</span>
-          <input type="number" id="watch-hours-end" min="0" max="23" value="7" aria-label="Allowed until hour">
-        </label>
-      </div>
-      <div class="security-watch-disclaimer">
-        <i class="ph ph-warning"></i>
-        <span>Background monitoring runs while Accuretta is open. Concurrent tasks (chats, scans, model loads) can become slower, and a heavy pass can momentarily tax this PC.</span>
-      </div>
-      <label class="security-watch-ack"><input type="checkbox" id="security-watch-ack"><span>I understand the performance impact</span></label>
-      <div class="security-dialog-actions">
-        <button type="button" class="btn" id="security-watch-cancel">Cancel</button>
-        <button type="button" class="btn accent" id="security-watch-confirm" disabled>Watch process</button>
-      </div>
-    </aside>
-  </div>
-
 </section>
 
 <!-- ====== SHUTDOWN MODAL ====== -->
@@ -1173,7 +1024,7 @@
             </details>
             <details class="faq-item">
               <summary><span>Does anything leave my computer?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Chat inference and local counters stay here. Data leaves only when you use something that connects out: web tools, external preview resources, GitHub, Discord, a paired device, MCP servers that call online services, or an agent you ask to contact one.</p></div>
+              <div><p>Chat inference and local counters stay here. Data leaves only when you use something that connects out: web tools, external preview resources, GitHub, Discord, a paired device, lock screen notifications (sent through the phone's maker, encrypted for that phone), MCP servers that call online services, or an agent you ask to contact one.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>Are usage stats telemetry?</span><i class="ph ph-plus"></i></summary>
@@ -1181,7 +1032,7 @@
             </details>
             <details class="faq-item">
               <summary><span>Can I use Accuretta from another device?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Yes, over Tailscale. Accuretta only accepts connections from this computer and from devices on your tailnet; other devices on your local network are refused. Some browser features, like the clipboard, need the HTTPS address from Tailscale Serve (Settings → Enable HTTPS address).</p></div>
+              <div><p>Yes, over Tailscale. Accuretta only accepts connections from this computer and from devices on your tailnet; other devices on your local network are refused. Some browser features, like the clipboard, need the HTTPS address from Tailscale Serve (Settings → Enable HTTPS address). Lock screen notifications need it too: turn them on in Settings on the phone, which walks you through it.</p></div>
             </details>
           </div>
         </section>
@@ -1356,12 +1207,7 @@
     <div class="form-row">
       <label>Max reply tokens · num_predict</label>
       <input type="number" id="set-predict" step="1">
-      <span class="hint">-1 = unlimited.</span>
-    </div>
-    <div class="form-row">
-      <label>Output cap · max_output_tokens <i class="ph ph-info" title="Harness-enforced ceiling per generation, even when num_predict is -1. Keeps runaway generations from overflowing the context window. Long replies past the cap auto-continue (up to 3x) — with num_predict set, that wins instead. -1 = truly unbounded."></i></label>
-      <input type="number" id="set-max-output" min="-1" step="256">
-      <span class="hint">8192 default. -1 = no cap.</span>
+      <span class="hint">-1 = no limit: the model writes until it is done.</span>
     </div>
     <div class="form-row">
       <label>KV cache quant · kv_cache_type <i class="ph ph-info" title="q4_0 saves ~50% VRAM vs q8_0 with tiny quality loss. f16 is best quality but uses full VRAM. Changing this restarts llama-server."></i></label>
@@ -1649,6 +1495,16 @@
       <label>Sound notifications</label>
       <div class="sw" id="sw-sound-notifications"></div>
     </div>
+    <div class="form-row phone-only">
+      <span class="hint" id="lock-notes-text" aria-live="polite"></span>
+    </div>
+    <div class="form-row inline phone-only">
+      <label id="lock-notes-label">Lock screen notifications</label>
+      <button class="sw" id="sw-lock-notes" type="button" role="switch" aria-checked="false" aria-labelledby="lock-notes-label" hidden></button>
+    </div>
+    <div class="form-row phone-only">
+      <button class="btn sm" id="btn-lock-notes" type="button" hidden></button>
+    </div>
 
     <div class="form-row desk-only">
       <span class="hint">a small always-on-top island at the top of the screen. shows what the agent is doing, gates approvals, and takes prompts while this window is minimized. press <b>Ctrl+Alt+N</b> (<b>⌃⌥N</b> on a Mac) to bring it down or tuck it away.</span>
@@ -1790,7 +1646,7 @@
       <span class="sandbox-chip" id="sandbox-chip" data-state="unknown">checking…</span>
     </div>
     <div class="form-row">
-      <span class="hint">a separate Ubuntu WSL2 guest (<code>accuretta-sbx</code>) for offensive tools and static inspection. It reduces exposure, but it is not malware-grade containment. Windows drives under <code>/mnt/…</code> are real host files, so never execute an unknown sample here. First-time setup lives in the <b>Setup Wizard</b>.</span>
+      <span class="hint">a separate Ubuntu WSL2 guest (<code>accuretta-sbx</code>) for offensive tools and static inspection. It reduces exposure, but it is not malware-grade containment. Windows drives under <code>/mnt/…</code> are real host files, so never execute an unknown sample here. For the first time too, press <b>Set up / repair</b>.</span>
     </div>
     <div class="form-row inline" id="sandbox-actions" style="gap:8px;flex-wrap:wrap;">
       <button class="btn sm" id="btn-sandbox-setup" type="button"><i class="ph ph-cube"></i>Set up / repair</button>
@@ -2062,61 +1918,52 @@
   </div>
 </aside>
 
-<!-- Setup wizard modal — shown on first load when settings are blank -->
-<div class="setup-overlay" id="setup-overlay">
-  <div class="setup-card">
-    <div class="setup-header">
-      <h2>Quick Setup</h2>
-      <p class="setup-sub">Select your llama-server and model to get started.</p>
-      
-      <div class="setup-scanner-card" id="setup-scanner-card">
-        <div class="header">
-          <i class="ph ph-spinner-gap pulse-icon spin" id="setup-scanner-icon" style="font-size: 20px; display: inline-block;"></i>
-          <div class="title" id="setup-scanner-title">Scanning System Specs &amp; Files…</div>
-        </div>
-        <div class="desc" id="setup-scanner-desc">
-          Checking GPU hardware and searching for local llama-server binaries to minimize setup friction.
-        </div>
-      </div>
-    </div>
-    <div class="setup-body">
-      <div class="setup-step" id="step-llama">
-        <label>llama-server.exe</label>
-        <select id="setup-llama-path"><option value="">— scanning… —</option></select>
-        <span class="hint">Auto-detected from common locations, or set manually in Settings later.</span>
-      </div>
-      <div class="setup-step" id="step-model">
-        <label>Chat model (.gguf)</label>
-        <select id="setup-model-path"><option value="">— no models found —</option></select>
-        <span class="hint">Pick a GGUF model from your models directory.</span>
-      </div>
-      <div class="setup-step" id="step-models-dir">
-        <label>Models directory</label>
-        <input type="text" id="setup-models-dir" placeholder="e.g. D:\\MODELS" />
-        <span class="hint">Where your .gguf files live. Leave blank to use the default.</span>
-      </div>
-      <div class="setup-step" id="step-sandbox">
-        <label>Sandbox <span class="hint" style="font-weight:normal;">(optional WSL2 guest)</span></label>
-        <div class="setup-scanner-card" id="sbx-wiz-card">
-          <div class="header">
-            <i class="ph ph-spinner-gap pulse-icon spin" id="sbx-wiz-icon" style="font-size:18px;display:inline-block;"></i>
-            <div class="title" id="sbx-wiz-title">Checking for WSL…</div>
+<!-- First-run setup (ui-setup.js, setup.css). Hidden unless <html> has data-setup. -->
+<div id="setup" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="su-h1">
+  <div class="su-page">
+    <div class="su-left">
+      <svg class="su-small-mark" viewBox="0 0 348 282" aria-hidden="true"><path d="M164 6 L226 6 Q240 6 233.7 18.5 L111.3 261.5 Q105 274 91 274 L24 274 Q10 274 16.5 261.6 L143.5 18.4 Q150 6 164 6 Z"/><path d="M225 135 L260 135 Q272 135 277.2 145.8 L332.8 261.2 Q338 272 326 272 L269 272 Q257 272 253.3 260.6 L216.7 146.4 Q213 135 225 135 Z"/></svg>
+      <h1 id="su-h1" aria-live="polite">Set up Accuretta</h1>
+      <p class="su-lede" id="su-lede">Looking at this PC…</p>
+      <div class="su-rows" id="su-rows">
+        <section class="su-row" id="su-engine" aria-label="Engine">
+          <div class="su-name">Engine</div>
+          <div class="su-item"><div><div class="su-t" id="su-en-t"></div><div class="su-s" id="su-en-s"></div></div><div class="su-m" id="su-en-m"></div></div>
+          <div class="su-line"></div>
+        </section>
+        <section class="su-row" id="su-model" aria-label="Model">
+          <div class="su-name">Model</div>
+          <div>
+            <div class="su-choices" id="su-choices" role="radiogroup" aria-label="Model"></div>
+            <div class="su-folder"><div id="su-folder"></div></div>
           </div>
-          <div class="desc" id="sbx-wiz-desc">Runs tools in a separate Ubuntu WSL2 guest. This reduces exposure, but Windows drives mounted under <code>/mnt</code> remain host files. Do not execute unknown samples.</div>
-        </div>
+          <div class="su-line"></div>
+        </section>
+        <section class="su-row" id="su-sandbox" aria-label="Sandbox">
+          <div class="su-name">Sandbox</div>
+          <div class="su-item"><div><div class="su-t" id="su-sb-t"></div><div class="su-s" id="su-sb-s"></div></div><div class="su-m" id="su-sb-m"></div></div>
+          <div class="su-line"></div>
+        </section>
       </div>
+      <div class="su-foot" id="su-foot"></div>
     </div>
-    <div class="setup-footer">
-      <button class="btn accent sm" id="setup-save">Save &amp; Start</button>
-      <button class="btn sm" id="setup-skip">Skip — I'll configure later</button>
+    <div class="su-right" aria-hidden="true">
+      <div class="su-mark">
+        <svg viewBox="0 0 348 282">
+          <defs>
+            <linearGradient id="su-g1" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="280" y2="0"><stop class="su-slab" offset="0"/><stop class="su-ghost" offset="0"/></linearGradient>
+            <linearGradient id="su-g2" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="278" y2="129"><stop class="su-piece" offset="0"/><stop class="su-ghost" offset="0"/></linearGradient>
+          </defs>
+          <path d="M164 6 L226 6 Q240 6 233.7 18.5 L111.3 261.5 Q105 274 91 274 L24 274 Q10 274 16.5 261.6 L143.5 18.4 Q150 6 164 6 Z" fill="url(#su-g1)"/>
+          <path d="M225 135 L260 135 Q272 135 277.2 145.8 L332.8 261.2 Q338 272 326 272 L269 272 Q257 272 253.3 260.6 L216.7 146.4 Q213 135 225 135 Z" fill="url(#su-g2)"/>
+        </svg>
+      </div>
     </div>
   </div>
 </div>
 
 <script src="/assets/vendor/highlight.js/highlight.min.js"></script>
-  <script src="/web/js/security-scan-field.js?v=7"></script>
-  <script src="/web/js/rt-visuals.js?v=1"></script>
-<script src="/web/js/research-ui.js?v=2"></script>
+<script src="/web/js/research-ui.js?v=3"></script>
 <script src="/web/js/dropdown-menus.js?v=1"></script>
 <script src="/web/js/agent-orb.js?v=6"></script>
 <script src="/web/js/showcase-field.js?v=2" defer></script>
@@ -2143,447 +1990,76 @@
 <script src="/web/ui/ui-mention-menu.js?v=1"></script>
 <script src="/web/ui/ui-event-wiring.js?v=1"></script>
 <script src="/web/ui/ui-mobile-tabs.js?v=1"></script>
-<script src="/web/ui/ui-model-menu.js?v=2"></script>
-<script src="/web/ui/ui-mobile-preview.js?v=1"></script>
+<script src="/web/ui/ui-model-menu.js?v=3"></script>
+<script src="/web/ui/ui-mobile-preview.js?v=3"></script>
 <script src="/web/ui/ui-usage-stats.js?v=1"></script>
 <script src="/web/ui/ui-savings-card.js?v=1"></script>
 <script src="/web/ui/ui-savings-widget.js?v=1"></script>
-<script src="/web/ui/ui-shell-tab.js?v=3"></script>
-<script src="/web/ui/ui-draft-picker.js?v=1"></script>
+<script src="/web/ui/ui-shell-tab.js?v=4"></script>
+<script src="/web/ui/ui-draft-picker.js?v=2"></script>
 <script src="/web/ui/ui-cmd-history.js?v=1"></script>
 <script src="/web/ui/ui-sandbox.js?v=1"></script>
-<script src="/web/ui/ui-file-tree.js?v=6"></script>
+<script src="/web/ui/ui-file-tree.js?v=10"></script>
 <script src="/web/ui/ui-preview-tools.js?v=1"></script>
 <script src="/web/ui/ui-console-forwarder.js?v=1"></script>
 <script src="/web/ui/ui-multi-file.js?v=1"></script>
 <script src="/web/ui/ui-versions.js?v=1"></script>
-<script src="/web/ui/ui-security-overview.js?v=1"></script>
+<script src="/web/ui/ui-dot-scenes.js?v=1"></script>
+<script src="/web/ui/ui-dot-board.js?v=1"></script>
+<script src="/web/ui/ui-security-overview.js?v=4"></script>
 <script src="/web/ui/ui-task-progress.js?v=4"></script>
-<script src="/web/ui/ui-change-rollup.js?v=3"></script>
-<script src="/web/ui/ui-streaming-fade.js?v=2"></script>
+<script src="/web/ui/ui-change-rollup.js?v=4"></script>
+<script src="/web/ui/ui-work-note.js?v=2"></script>
+<script src="/web/ui/ui-streaming-fade.js?v=8"></script>
 <script src="/web/ui/ui-finish-batch.js?v=1"></script>
-<script src="/web/ui/ui-reveal-pacing.js?v=2"></script>
+<script src="/web/ui/ui-reveal-pacing.js?v=3"></script>
 <script src="/web/ui/ui-paint-pipeline.js?v=1"></script>
-<script src="/web/ui/ui-osint-card.js?v=1"></script>
+<script src="/web/ui/ui-step-card.js?v=1"></script>
+<script src="/web/ui/ui-osint-card.js?v=2"></script>
 <script src="/web/ui/ui-mcp-connect.js?v=2"></script>
-<script src="/web/ui/ui-recon-exploit.js?v=1"></script>
-<script src="/web/ui/ui-exposure-rail.js?v=1"></script>
-<script src="/web/ui/ui-assessment-progress.js?v=1"></script>
-<script src="/web/ui/ui-send-stream.js?v=2"></script>
+<script src="/web/ui/ui-recon-exploit.js?v=2"></script>
+<script src="/web/ui/ui-exposure-rail.js?v=2"></script>
+<script src="/web/ui/ui-assessment-progress.js?v=2"></script>
+<script src="/web/ui/ui-send-stream.js?v=3"></script>
 <script src="/web/ui/ui-attachments.js?v=1"></script>
 <script src="/web/ui/ui-desktop-kill-switch.js?v=1"></script>
-<script src="/web/ui/ui-chat.js?v=2"></script>
-<script src="/web/ui/ui-data-loading.js?v=1"></script>
-<script src="/web/ui/ui-bootstrap.js?v=1"></script>
+<script src="/web/ui/ui-chat.js?v=4"></script>
+<script src="/web/ui/ui-data-loading.js?v=2"></script>
+<script src="/web/ui/ui-bootstrap.js?v=2"></script>
 <script src="/web/ui/ui-hover-popover.js?v=1"></script>
 <script src="/web/ui/ui-autolinker.js?v=1"></script>
 <script src="/web/ui/ui-markdown.js?v=1"></script>
 <script src="/web/ui/ui-stream-helpers.js?v=1"></script>
-<script src="/web/ui/ui-email-cards.js?v=1"></script>
+<script src="/web/ui/ui-email-cards.js?v=2"></script>
 <script src="/web/ui/ui-diff-render.js?v=1"></script>
 <script src="/web/ui/ui-highlighter.js?v=1"></script>
-<script src="/web/ui/ui-tool-card.js?v=5"></script>
+<script src="/web/ui/ui-tool-card.js?v=6"></script>
 <script src="/web/ui/ui-tool-labels.js?v=1"></script>
 <script src="/web/ui/ui-tool-icons.js?v=2"></script>
 <script src="/web/ui/ui-presence.js?v=1"></script>
-<script src="/web/ui/ui-render-helpers.js?v=2"></script>
-<script src="/web/ui/ui-llama-update.js?v=1"></script>
+<script src="/web/ui/ui-render-helpers.js?v=3"></script>
+<script src="/web/ui/ui-llama-update.js?v=2"></script>
 <script src="/web/ui/ui-maya-install.js?v=2"></script>
-<script src="/web/ui/ui-get-a-model.js?v=3"></script>
-<script src="/web/ui/ui-effort-stream.js?v=1"></script>
+<script src="/web/ui/ui-get-a-model.js?v=4"></script>
+<script src="/web/ui/ui-setup.js?v=1"></script>
+<script src="/web/ui/ui-lock-notes.js?v=1"></script>
+<script src="/web/ui/ui-effort-stream.js?v=2"></script>
 <script src="/web/ui/ui-ctx-breakdown.js?v=1"></script>
-<script src="/web/ui/ui-live-events.js?v=2"></script>
-<script src="/web/ui/ui-notifications.js?v=1"></script>
-<script src="/web/ui/ui-utilities.js?v=1"></script>
-<script src="/web/ui/ui-state.js?v=1"></script>
+<script src="/web/ui/ui-live-events.js?v=5"></script>
+<script src="/web/ui/ui-notifications.js?v=2"></script>
+<script src="/web/ui/ui-utilities.js?v=2"></script>
+<script src="/web/ui/ui-state.js?v=2"></script>
 <script src="/web/ui/ui-viewport-presets.js?v=1"></script>
 <script src="/web/ui/ui-mcp-servers.js?v=2"></script>
 <script src="/web/ui/ui-backend-log.js?v=1"></script>
 <script src="/web/ui/ui-memories-panel.js?v=1"></script>
 <script src="/web/ui/ui-vram-tune.js?v=1"></script>
-<script src="/web/ui/ui-settings.js?v=2"></script>
-<script src="/web/ui/ui-file-actions.js?v=1"></script>
+<script src="/web/ui/ui-settings.js?v=3"></script>
+<script src="/web/ui/ui-file-actions.js?v=2"></script>
 <script src="/web/ui/ui-github-activity.js?v=1"></script>
-<script src="/web/ui/ui-command-palette.js?v=5"></script>
+<script src="/web/ui/ui-command-palette.js?v=8"></script>
 <script src="/web/ui/ui-cost-widget-init.js?v=1"></script>
-<script src="/web/ui/ui-turn-changes.js?v=1"></script>
-<script src="/web/js/app.js?v=2026122102"></script>
-<script>
-  // Setup wizard — auto-detect llama-server and models on load.
-  (function () {
-    var overlay = document.getElementById('setup-overlay');
-    if (!overlay) return;
-
-    // Hide immediately if already skipped or completed in this session
-    if (localStorage.getItem('accuretta:settings') === '1') {
-      overlay.style.display = 'none';
-    }
-
-    var llamaSel = document.getElementById('setup-llama-path');
-    var modelSel = document.getElementById('setup-model-path');
-    var mdirInput = document.getElementById('setup-models-dir');
-    var scannerCard = document.getElementById('setup-scanner-card');
-    var scannerIcon = document.getElementById('setup-scanner-icon');
-    var scannerTitle = document.getElementById('setup-scanner-title');
-    var scannerDesc = document.getElementById('setup-scanner-desc');
-
-    var sysinfo = { gpu_name: "Generic CPU", recommended_build: "CPU" };
-    var downloadInterval = null;
-
-    // 1. Fetch system info
-    fetch('/api/setup/sysinfo')
-      .then(function(r) { return r.json(); })
-      .then(function(info) {
-        sysinfo = info;
-        runDetection();
-      })
-      .catch(function() {
-        runDetection();
-      });
-
-    // --- Optional WSL sandbox card (independent of Save & Start) -------------
-    var sbxPoll = null;
-    function sbxEl(id) { return document.getElementById(id); }
-    function escSbx(s) { return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); }
-    var SBX_BUSY = ['downloading','extracting','importing','provisioning'];
-
-    function initSandboxWizard() {
-      fetch('/api/sandbox/status').then(function(r){ return r.json(); }).then(function(st){
-        var p = st.provision || {};
-        if (SBX_BUSY.indexOf(p.status) >= 0) { renderSbxProgress(p); if (!sbxPoll) sbxPoll = setInterval(pollSbx, 700); }
-        else renderSbx(st);
-      }).catch(function(){
-        var t = sbxEl('sbx-wiz-title'); if (t) t.textContent = 'Sandbox status unavailable';
-        var ic = sbxEl('sbx-wiz-icon'); if (ic) { ic.className = 'ph ph-warning'; }
-      });
-    }
-
-    function renderSbx(st) {
-      var card = sbxEl('sbx-wiz-card'), icon = sbxEl('sbx-wiz-icon'),
-          title = sbxEl('sbx-wiz-title'), desc = sbxEl('sbx-wiz-desc');
-      if (!card) return;
-      card.className = 'setup-scanner-card';
-      if (icon) icon.classList.remove('spin');
-      if (st.state === 'ready') {
-        card.className = 'setup-scanner-card success';
-        icon.className = 'ph ph-check-circle success-icon';
-        title.textContent = 'Sandbox ready';
-        desc.innerHTML = 'WSL2 guest <code>' + escSbx(st.sandbox_distro) + '</code> is provisioned. Mounted Windows files remain host files. Manage it in Settings &rarr; Sandbox.';
-      } else if (st.state === 'no_wsl') {
-        icon.className = 'ph ph-warning pulse-icon';
-        title.textContent = 'WSL not installed (one-time)';
-        desc.innerHTML = 'The sandbox needs WSL2. In an <strong>elevated PowerShell</strong> run <code>wsl --install</code>, reboot once, then reopen this wizard — everything after is automatic. This step is optional; you can start using accuretta without it.';
-      } else if (st.state === 'needs_hardening') {
-        icon.className = 'ph ph-shield-warning';
-        title.textContent = 'WSL guest security update required';
-        desc.innerHTML = 'Commands are disabled until Windows executable interop is turned off for this guest. The update restarts only <code>' + escSbx(st.sandbox_distro) + '</code>.' +
-          '<div style="margin-top:10px;"><button class="btn-installer-download" id="sbx-wiz-btn"><i class="ph ph-shield-check"></i> Apply security update</button></div>';
-        var b = sbxEl('sbx-wiz-btn'); if (b) b.addEventListener('click', startSbx);
-      } else {
-        icon.className = 'ph ph-cube';
-        title.textContent = (st.state === 'present_unprovisioned')
-          ? 'WSL detected — sandbox needs provisioning'
-          : 'WSL detected — sandbox not set up';
-        desc.innerHTML = 'One click builds a separate Ubuntu WSL2 guest and installs the toolset (~230&nbsp;MB download, a few minutes). It is not malware-grade containment.' +
-          '<div style="margin-top:10px;"><button class="btn-installer-download" id="sbx-wiz-btn"><i class="ph ph-download-simple"></i> Set up sandbox</button></div>';
-        var b = sbxEl('sbx-wiz-btn'); if (b) b.addEventListener('click', startSbx);
-      }
-    }
-
-    function renderSbxProgress(p) {
-      var card = sbxEl('sbx-wiz-card'), icon = sbxEl('sbx-wiz-icon'),
-          title = sbxEl('sbx-wiz-title'), desc = sbxEl('sbx-wiz-desc');
-      if (!card) return;
-      card.className = 'setup-scanner-card downloading';
-      icon.className = 'ph ph-spinner-gap pulse-icon spin';
-      title.textContent = p.step || 'Setting up sandbox…';
-      var pct = (typeof p.pct === 'number') ? p.pct : 0;
-      var last = (p.log && p.log.length) ? p.log[p.log.length - 1] : '';
-      desc.innerHTML =
-        '<div class="setup-download-container"><div class="setup-download-bar">' +
-        '<div class="setup-download-fill" style="width:' + pct + '%;"></div></div>' +
-        '<div class="setup-download-meta"><span>' + escSbx(p.status || '') + '</span><span>' + pct + '%</span></div></div>' +
-        (last ? '<div class="sandbox-lastline">' + escSbx(last) + '</div>' : '');
-    }
-
-    function startSbx() {
-      fetch('/api/sandbox/setup', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' })
-        .then(function(r){ return r.json(); }).then(function(){
-          if (sbxPoll) clearInterval(sbxPoll);
-          sbxPoll = setInterval(pollSbx, 700);
-        });
-    }
-
-    function pollSbx() {
-      fetch('/api/sandbox/status').then(function(r){ return r.json(); }).then(function(st){
-        var p = st.provision || {};
-        if (SBX_BUSY.indexOf(p.status) >= 0) { renderSbxProgress(p); }
-        else { if (sbxPoll) { clearInterval(sbxPoll); sbxPoll = null; } renderSbx(st); }
-      }).catch(function(){});
-    }
-
-    initSandboxWizard();
-
-    // 2. Fetch and run scanner detection
-    function runDetection() {
-      fetch('/api/setup/detect')
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          // If backend settings are already configured, auto-hide setup wizard
-          var hasBin = data.settings && data.settings.llama_bin && data.settings.llama_bin.trim() !== "";
-          var hasDir = data.settings && data.settings.models_dir && data.settings.models_dir.trim() !== "";
-          if (hasBin && hasDir && localStorage.getItem('accuretta:settings') !== 'force') {
-            overlay.style.display = 'none';
-            return;
-          }
-
-          // Populate llama-server paths dropdown
-          llamaSel.innerHTML = '';
-          if (data.llama_paths && data.llama_paths.length) {
-            data.llama_paths.forEach(function(p) {
-              var opt = document.createElement('option');
-              opt.value = p.path;
-              opt.textContent = p.label + ' (' + p.path.split(/[\\/]/).pop() + ')';
-              llamaSel.appendChild(opt);
-            });
-
-            // Transition scanning card to success state
-            scannerCard.className = 'setup-scanner-card success';
-            scannerIcon.className = 'ph ph-check-circle success-icon';
-            scannerIcon.classList.remove('spin');
-            scannerTitle.textContent = 'System Ready: llama-server detected';
-            scannerDesc.innerHTML = 'We\'ve automatically detected a working <code>llama-server.exe</code> on your computer.<br><strong>Build Mode:</strong> ' + escSbx(sysinfo.gpu_name);
-          } else {
-            // No llama-server detected - show one-click installer card
-            llamaSel.innerHTML = '<option value="">No local llama-server configured</option>';
-            
-            scannerCard.className = 'setup-scanner-card';
-            scannerIcon.className = 'ph ph-warning pulse-icon';
-            scannerIcon.classList.remove('spin');
-            scannerTitle.textContent = 'Action Required: Missing llama-server';
-            
-            scannerDesc.innerHTML = 'We couldn\'t locate a local <code>llama-server.exe</code>. To run models locally, you need Llama.cpp.<br>' +
-              '<div style="margin-top: 8px;"><strong>Detected Hardware:</strong> <span class="setup-wizard-badge success">' + escSbx(sysinfo.gpu_name) + '</span></div>' +
-              '<button class="btn-installer-download" id="btn-setup-download" style="margin-top: 12px;">' +
-                '<i class="ph ph-download-simple"></i> Install Recommended ' + sysinfo.recommended_build + ' Build (1-Click)' +
-              '</button>';
-
-            document.getElementById('btn-setup-download').addEventListener('click', startDownload);
-          }
-
-          // Populate models dropdown
-          modelSel.innerHTML = '';
-          if (data.models && data.models.length) {
-            data.models.forEach(function(m) {
-              var opt = document.createElement('option');
-              opt.value = m.path;
-              opt.textContent = m.name + ' (' + (m.size / (1024*1024)).toFixed(0) + ' MB)';
-              modelSel.appendChild(opt);
-            });
-          } else {
-            modelSel.innerHTML = '<option value="">No GGUF models found — place in models folder</option>';
-          }
-
-          // Pre-fill models directory
-          if (data.models_dir) mdirInput.value = data.models_dir;
-        })
-        .catch(function() {
-          llamaSel.innerHTML = '<option value="">Error detecting environment</option>';
-        });
-    }
-
-    // 3. One-Click Downloader Trigger
-    function startDownload() {
-      fetch('/api/setup/download-llama', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ build_type: sysinfo.recommended_build })
-      })
-      .then(function(r) { return r.json(); })
-      .then(function(res) {
-        if (res.success) {
-          // Switch UI state to downloading
-          scannerCard.className = 'setup-scanner-card downloading';
-          scannerIcon.className = 'ph ph-spinner-gap pulse-icon spin';
-          scannerTitle.textContent = 'Installing llama-server…';
-          scannerDesc.innerHTML = 'Fetching official pre-compiled package for <code>' + escSbx(sysinfo.gpu_name) + '</code>. Please wait.' +
-            '<div class="setup-download-container" id="download-progress-container">' +
-              '<div class="setup-download-bar">' +
-                '<div class="setup-download-fill" id="download-progress-fill" style="width: 0%;"></div>' +
-              '</div>' +
-              '<div class="setup-download-meta">' +
-                '<span id="download-progress-percent">0%</span>' +
-                '<span id="download-progress-speed">0 KB/s</span>' +
-              '</div>' +
-            '</div>';
-
-          // Begin polling status
-          if (downloadInterval) clearInterval(downloadInterval);
-          downloadInterval = setInterval(pollDownloadStatus, 400);
-        }
-      });
-    }
-
-    // 4. Poll Download Status
-    function pollDownloadStatus() {
-      fetch('/api/setup/download-status')
-        .then(function(r) { return r.json(); })
-        .then(function(status) {
-          var fill = document.getElementById('download-progress-fill');
-          var percent = document.getElementById('download-progress-percent');
-          var speed = document.getElementById('download-progress-speed');
-
-          if (status.status === 'resolving') {
-            if (fill) fill.style.width = '3%';
-            if (percent) percent.textContent = 'Finding the newest complete release…';
-            if (speed) speed.textContent = 'Checking official llama.cpp packages';
-          } else if (status.status === 'downloading') {
-            var pct = 0;
-            if (status.bytes_total > 0) {
-              pct = Math.round((status.bytes_written / status.bytes_total) * 100);
-            }
-            if (fill) fill.style.width = pct + '%';
-            if (percent) percent.textContent = pct + '% (' + (status.bytes_written / (1024*1024)).toFixed(1) + 'MB of ' + (status.bytes_total / (1024*1024)).toFixed(1) + 'MB)';
-            if (speed) speed.textContent = status.speed;
-          } else if (status.status === 'extracting') {
-            if (fill) fill.style.width = '95%';
-            if (percent) percent.textContent = 'Extracting binaries…';
-            if (speed) speed.textContent = 'Decompressing zip';
-          } else if (status.status === 'done') {
-            clearInterval(downloadInterval);
-            
-            scannerCard.className = 'setup-scanner-card success';
-            scannerIcon.className = 'ph ph-check-circle success-icon';
-            scannerIcon.classList.remove('spin');
-            scannerTitle.textContent = 'Installation Complete!';
-            scannerDesc.innerHTML = 'The recommended <code>llama-server.exe</code> has been successfully configured locally inside <code>./bin/llama/</code>.<br>Click <strong>Save &amp; Start</strong> to launch!';
-            
-            // Refresh selections to load the brand new binary
-            runDetection();
-          } else if (status.status === 'failed') {
-            clearInterval(downloadInterval);
-            scannerCard.className = 'setup-scanner-card';
-            scannerIcon.className = 'ph ph-warning-circle';
-            scannerTitle.textContent = 'Installation Failed';
-            scannerDesc.innerHTML = 'An error occurred during installation: <code style="color: var(--danger);">' + escSbx(status.error_msg || 'unknown error') + '</code><br>' +
-              '<button class="btn-installer-download" id="btn-setup-download" style="margin-top: 12px;">' +
-                '<i class="ph ph-arrow-counter-clockwise"></i> Try Again' +
-              '</button>';
-            document.getElementById('btn-setup-download').addEventListener('click', startDownload);
-          }
-        });
-    }
-
-    // Save button - performs dynamic auto-tuning on the chosen model before storing settings
-    document.getElementById('setup-save').addEventListener('click', function() {
-      var saveBtn = document.getElementById('setup-save');
-      var originalText = saveBtn.textContent;
-      
-      // Visual feedback: disable to prevent double clicks and show loading state
-      saveBtn.disabled = true;
-      saveBtn.textContent = 'Auto-tuning & Saving...';
-
-      var settings = {};
-      var modelPath = modelSel.value;
-      
-      // Store basic user choices
-      if (llamaSel.value) settings.llama_bin = llamaSel.value;
-      if (modelPath) { 
-        settings.model_path = modelPath;
-        // Strip path and extension to get a friendly model identifier for chat APIs
-        settings.model = modelPath.split(/[\\/]/).pop().replace(/\.gguf$/i, "");
-      }
-      if (mdirInput.value) settings.models_dir = mdirInput.value;
-
-      // Start by fetching suggested optimal settings from the auto-tune system
-      var tunePromise = Promise.resolve({});
-      if (modelPath) {
-        tunePromise = fetch('/api/llama/auto-tune', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ model_path: modelPath, vram_gb: 0 }) // vram_gb = 0 triggers automatic GPU/CPU VRAM detection
-        })
-        .then(function(res) {
-          if (!res.ok) throw new Error('Auto-tune response not ok');
-          return res.json();
-        })
-        .then(function(data) {
-          return data.suggested || {};
-        })
-        .catch(function(err) {
-          console.warn("Auto-tune in onboarding failed:", err);
-          return {}; // Graceful fallback: continue with native defaults
-        });
-      }
-
-      // Chain the settings storage and model load operations
-      tunePromise.then(function(suggested) {
-        // Merge suggested hardware settings into target settings payload
-        if (suggested.num_ctx != null) settings.num_ctx = Number(suggested.num_ctx);
-        if (suggested.num_gpu != null) settings.num_gpu = Number(suggested.num_gpu);
-        if (suggested.num_batch != null) settings.num_batch = Number(suggested.num_batch);
-        if (suggested.kv_cache_type) settings.kv_cache_type = suggested.kv_cache_type;
-        if (suggested.n_cpu_moe != null) settings.n_cpu_moe = Number(suggested.n_cpu_moe);
-        if (suggested.n_ubatch != null) settings.n_ubatch = Number(suggested.n_ubatch);
-        if (suggested.flash_attn != null) settings.flash_attn = !!suggested.flash_attn;
-        if (suggested.spec_strategy) settings.spec_strategy = String(suggested.spec_strategy);
-        if (suggested.no_warmup != null) settings.no_warmup = !!suggested.no_warmup;
-        if (suggested.enable_metrics != null) settings.enable_metrics = !!suggested.enable_metrics;
-
-        // Persist the combined settings via the API
-        return fetch('/api/settings', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(settings)
-        });
-      })
-      .then(function() {
-        if (modelPath) {
-          // Trigger model load to spawn llama-server with the new settings
-          return fetch('/api/models/load', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ path: modelPath })
-          }).then(function(res) {
-            return res.json().then(function(data) {
-              if (!res.ok || !data.ok || !data.ready) {
-                throw new Error(data.error || 'The model did not become ready.');
-              }
-              return data;
-            });
-          });
-        }
-      })
-      .then(function() {
-        // Close setup overlay and transition user to the main chat interface
-        overlay.style.display = 'none';
-        localStorage.setItem('accuretta:settings', '1');
-        location.reload();
-      })
-      .catch(function(err) {
-        console.error("Save & Start failed:", err);
-        // Reset UI state in case of unexpected errors so user can try again
-        saveBtn.disabled = false;
-        saveBtn.textContent = originalText;
-        location.reload();
-      });
-    });
-
-    // Skip button
-    document.getElementById('setup-skip').addEventListener('click', function() {
-      overlay.style.display = 'none';
-      localStorage.setItem('accuretta:settings', '1');
-    });
-
-    // Run Setup Wizard button from Settings
-    var runSetupBtn = document.getElementById('btn-run-setup-wizard');
-    if (runSetupBtn) {
-      runSetupBtn.addEventListener('click', function() {
-        localStorage.setItem('accuretta:settings', 'force');
-        location.reload();
-      });
-    }
-  })();
-</script>
+<script src="/web/ui/ui-turn-changes.js?v=2"></script>
+<script src="/web/js/app.js?v=2026122306"></script>
 </body>
 </html>

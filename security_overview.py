@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Local, read-only security overview service.
+"""Local security overview service.
 
-The service owns persistence, deterministic triage, whitelisting, bounded
-investigations, the scheduled scan loop, the process watchlist, and the
-notable-alert notification ledger. Host collection and model inference are
-injected by bridge.py so this module never imports the agent runtime or gains
-access to its tools.
+It owns the saved scans, what has been seen before, what the user allowed, bounded
+investigations, the scheduled scan loop, the process watchlist and the ledger of
+notifications. accuretta/security/overview_rules.py judges the findings. Reading the
+PC, stopping a server and the language model are injected by the bridge, so this
+module never gains access to the agent runtime or its tools.
 """
 
 from __future__ import annotations
@@ -22,48 +22,31 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
+from accuretta.security import overview_rules as rules
+
 
 _SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
-_RISK_COPY = {
-    "quiet": ("No immediate threat detected", "No unwhitelisted activity currently needs attention."),
-    "review": ("A few items are worth reviewing", "Accuretta found low-confidence changes that deserve a quick look."),
-    "elevated": ("Security activity needs review", "One or more evidence-backed changes may require investigation."),
-    "critical": ("High-risk activity detected", "Accuretta found strongly suspicious or high-impact activity."),
-}
+_RISK_STATES = ("quiet", "review", "elevated", "critical")
 
-# Deterministic pre-filter for agent-command review: candidates that match any
-# of these reach the (injected) model for a confidence-scored verdict, which is
-# the "deeper than regex" layer. The pre-filter exists only to bound model
-# usage — its misses never hide anything from the LLM review of *later* scans,
-# and every recorded command stays visible in source_counts.
-_CMD_SUSPICION_PATTERNS = tuple(compiled for compiled in (
-    re.compile(pattern, re.I) for pattern in (
-        r"\b(?:invoke-expression|iex|invoke-command)\b",
-        r"(?:^|\s)-enc(?:odedcommand)?\b",
-        r"(?:^|\s)-(?:w|windowstyle)\s+(?:hidden|h)\b",
-        r"\b(?:certutil|bitsadmin)\b.*\b(?:urlcache|transfer|download)\b",
-        r"(?:invoke-webrequest|invoke-restmethod|\bcurl\b|\bwget\b)[^\n]{0,200}\|\s*(?:iex|invoke-expression)",
-        r"\bfrombase64string\b",
-        r"\brundll32\b[^\n]{0,120}\b(?:shell32|url\.dll|javascript|mshtml)\b",
-        r"\breg(?:\.exe)?\s+add\b[^\n]{0,200}currentversion\\run",
-        r"\bschtasks\b[^\n|]{0,200}\b/create\b",
-        r"\bnetsh\b[^\n]{0,120}\bportproxy\b",
-        r"discord(?:app)?\.com/api/webhooks",
-        r"\bstart-process\b[^\n]{0,120}-verb\s+runas\b",
-        r"\b(?:vssadmin|wbadmin|bcdedit)\b[^\n]{0,120}\b(?:delete|shadow|recovery)\b",
-        r"\bset-mppreference\b[^\n]{0,160}\b(?:disable|exclusion)\b",
-        r"\bmshta\b|\bcsc\.exe\b|\binstallutil\b",
-        r"\bnet(?:.exe)?\s+(?:user|localgroup)\b[^\n]{0,80}\b/add\b",
-        r"\bwevtutil\b[^\n]{0,80}\bcl\b",
-        r"\btaskkill\b[^\n]{0,80}(?:/f|/im)",
-        r"\bbcdedit\b[^\n]{0,80}bootstatuspolicy",
-        r"\bmd5sum\b|\bsha256sum\b",
-    )
-))
+# Bump when the rules change what a saved scan means: an older scan is not shown,
+# the next one replaces it.
+_RULES_VERSION = 2
 
-# Lowest model confidence that becomes a user-visible alert (0-100).
-_CMD_ALERT_MIN_CONFIDENCE = 65
 _WATCH_WHEN_VALUES = {"running", "network", "new_listener", "unsigned", "outside_hours"}
+
+# What each source is called while it is read and in the list of what was checked.
+_SOURCES = {
+    "protection": ("Virus protection and firewall", "PROTECTION"),
+    "servers": ("Programs that accept connections", "SERVERS"),
+    "network": ("Network connections", "NETWORK"),
+    "system": ("Windows events", "EVENTS"),
+    "application": ("Crashes", "CRASHES"),
+    "security": ("Sign-ins", "SIGN-INS"),
+    "persistence": ("What starts with Windows", "STARTUP"),
+    "processes": ("Running programs", "PROGRAMS"),
+    "commands": ("What models ran", "COMMANDS"),
+    "actions": ("Accuretta's own log", "LOG"),
+}
 
 
 def _now() -> int:
@@ -87,21 +70,27 @@ def _normalize_entity(value: Any) -> str:
     return re.sub(r"/+", r"\\", text).lower()[:500]
 
 
-def _path_from_text(value: Any) -> str:
-    text = str(value or "")
-    match = re.search(r"(?i)([a-z]:\\[^\r\n\"]+?\.(?:exe|dll|com|bat|cmd|ps1))(?=\s|$|\"|')", text)
-    return match.group(1).strip() if match else ""
+class _Ledger:
+    """What earlier scans saw, and since when. Everything the first scan finds counts
+    as there from the start, so a new install doesn't call the whole PC new."""
 
+    def __init__(self, rows: dict[str, tuple[int, bool]], now: int) -> None:
+        self._rows, self._now = dict(rows), now
+        self._first_scan: dict[str, bool] = {}
+        self.touched: dict[str, tuple[int, bool]] = {}
 
-def _risky_path(value: Any) -> bool:
-    text = str(value or "").lower()
-    return any(part in text for part in (
-        "\\temp\\", "\\downloads\\", "\\desktop\\", "$recycle.bin", "\\windows\\temp\\",
-    ))
+    def note(self, key: str) -> dict:
+        area = key.split("|", 1)[0]
+        first_scan = self._first_scan.setdefault(area, f"area|{area}" not in self._rows)
+        key = _normalize_entity(key)
+        known = self.touched.get(key) or self._rows.get(key) or (self._now, first_scan)
+        self.touched[key] = known
+        self.touched[f"area|{area}"] = self._rows.get(f"area|{area}") or (self._now, True)
+        return {"first": known[0], "baseline": known[1]}
 
 
 class SecurityOverviewService:
-    """Thread-safe facade for manual security scans and saved investigations."""
+    """Thread-safe facade for security scans, what they found and what was done about it."""
 
     def __init__(
         self,
@@ -109,17 +98,21 @@ class SecurityOverviewService:
         collectors: dict[str, Callable[[], dict]],
         summarizer: Callable[[str, dict], dict | None] | None = None,
         model_busy: Callable[[], bool] | None = None,
+        model_ready: Callable[[], bool] | None = None,
         emit: Callable[[dict], None] | None = None,
         notifier: Callable[[dict], None] | None = None,
         env_info: Callable[[], dict] | None = None,
+        server_stopper: Callable[[int, int], dict] | None = None,
     ) -> None:
         self.db_path = Path(db_path)
         self.collectors = dict(collectors)
         self.summarizer = summarizer
         self.model_busy = model_busy or (lambda: False)
+        self.model_ready = model_ready or (lambda: True)
         self.emit = emit or (lambda _event: None)
         self.notifier = notifier
         self.env_info = env_info or (lambda: {})
+        self.server_stopper = server_stopper
         self._notify_threshold = "medium"
         self._state_lock = threading.RLock()
         self._scan_thread: threading.Thread | None = None
@@ -196,11 +189,57 @@ class SecurityOverviewService:
                     alert_id TEXT NOT NULL UNIQUE,
                     created_at INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS seen (
+                    entity TEXT PRIMARY KEY,
+                    first_seen INTEGER NOT NULL,
+                    last_seen INTEGER NOT NULL,
+                    baseline INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS opinions (
+                    id TEXT PRIMARY KEY,
+                    created_at INTEGER NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
                 """
             )
             columns = {row[1] for row in db.execute("PRAGMA table_info(whitelist)").fetchall()}
             if "behaviors_json" not in columns:
                 db.execute("ALTER TABLE whitelist ADD COLUMN behaviors_json TEXT NOT NULL DEFAULT '[]'")
+            if not db.execute("SELECT 1 FROM seen LIMIT 1").fetchone():
+                self._seed_seen(db)
+
+    @staticmethod
+    def _seed_seen(db: sqlite3.Connection) -> None:
+        """Take "since when" from the scans saved before there was a ledger."""
+        areas = {"persistence": "startup", "system": "installed", "security": "installed"}
+        first: dict[str, tuple[int, int]] = {}
+        for row in db.execute("SELECT created_at, payload_json FROM scans ORDER BY id").fetchall():
+            try:
+                alerts = json.loads(row["payload_json"]).get("alerts_all") or []
+            except Exception:
+                continue
+            for alert in alerts:
+                area, entity = areas.get(str(alert.get("source"))), str(alert.get("entity_key") or "")
+                if not area or not entity:
+                    continue
+                if area == "installed":
+                    entity = entity.removeprefix("path:")
+                key = _normalize_entity(f"{area}|{entity}")
+                first[key] = (first.get(key, (row["created_at"], 0))[0], row["created_at"])
+        db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?, 0)",
+                       [(key, since, last) for key, (since, last) in first.items()])
+
+    def _ledger(self, now: int) -> _Ledger:
+        with self._db() as db:
+            rows = db.execute("SELECT entity, first_seen, baseline FROM seen").fetchall()
+        return _Ledger({r["entity"]: (r["first_seen"], bool(r["baseline"])) for r in rows}, now)
+
+    def _save_ledger(self, ledger: _Ledger, now: int) -> None:
+        with self._db() as db:
+            db.executemany(
+                "INSERT INTO seen VALUES (?, ?, ?, ?) ON CONFLICT(entity) DO UPDATE SET last_seen=excluded.last_seen",
+                [(key, first, now, int(baseline)) for key, (first, baseline) in ledger.touched.items()])
+            db.execute("DELETE FROM seen WHERE last_seen < ? AND entity NOT LIKE 'area|%'", (now - 120 * rules.DAY,))
 
     def _latest_raw(self) -> dict | None:
         with self._db() as db:
@@ -211,7 +250,7 @@ class SecurityOverviewService:
             return None
         try:
             payload = json.loads(row["payload_json"])
-            return payload if isinstance(payload, dict) else None
+            return payload if isinstance(payload, dict) and payload.get("rules") == _RULES_VERSION else None
         except Exception:
             return None
 
@@ -287,17 +326,19 @@ class SecurityOverviewService:
 
     def scan_state(self) -> dict:
         with self._state_lock:
-            return dict(self._scan_state)
+            return copy.deepcopy(self._scan_state)
 
     def refresh(self) -> dict:
         with self._state_lock:
-            if self._scan_thread and self._scan_thread.is_alive():
+            if self._scan_state["status"] == "scanning" and self._scan_thread and self._scan_thread.is_alive():
                 return {"started": False, **self._scan_state}
             self._scan_state = {
                 "status": "scanning",
-                "stage": "Preparing local collectors",
+                "stage": "Getting ready",
                 "started_at": _now(),
                 "error": "",
+                "done": [],
+                "total": len(self.collectors),
             }
             self._scan_thread = threading.Thread(
                 target=self._scan_worker,
@@ -308,10 +349,20 @@ class SecurityOverviewService:
         self.emit({"type": "security:update", "status": "scanning"})
         return {"started": True, **self.scan_state()}
 
-    def _set_stage(self, stage: str) -> None:
+    def _set_stage(self, stage: str, word: str = "") -> None:
         with self._state_lock:
-            self._scan_state["stage"] = stage
+            self._scan_state["stage"], self._scan_state["word"] = stage, word
         self.emit({"type": "security:update", "status": "scanning", "stage": stage})
+
+    @staticmethod
+    def _found(name: str, value: dict) -> int:
+        """How many things a source had to look through, for the count on the page."""
+        if name == "network":
+            return int(value.get("tcp_count") or 0)
+        for key in ("servers", "events", "all_entries", "processes", "entries", "antivirus"):
+            if isinstance(value.get(key), list):
+                return len(value[key])
+        return 0
 
     # ---- scheduled scans ---------------------------------------------------
 
@@ -367,19 +418,11 @@ class SecurityOverviewService:
 
     def _scan_worker(self) -> None:
         sources: dict[str, dict] = {}
+        saved = False
         try:
-            labels = {
-                "network": "Reading network state",
-                "system": "Reading system events",
-                "application": "Reading application events",
-                "security": "Checking security events",
-                "persistence": "Checking startup and persistence",
-                "processes": "Checking watched processes",
-                "commands": "Reviewing recent agent commands",
-                "actions": "Reading Accuretta action history",
-            }
             for name, collector in self.collectors.items():
-                self._set_stage(labels.get(name, f"Reading {name}"))
+                label, word = _SOURCES.get(name, (name.capitalize(), name.upper()))
+                self._set_stage(label, word)
                 started = time.monotonic()
                 try:
                     value = collector()
@@ -389,25 +432,26 @@ class SecurityOverviewService:
                     value = {"error": _bounded(exc, 300)}
                 value["duration_ms"] = int((time.monotonic() - started) * 1000)
                 sources[name] = value
+                with self._state_lock:
+                    self._scan_state["done"].append(
+                        {"source": name, "label": label, "word": word, "ok": not value.get("error"), "found": self._found(name, value)})
 
-            self._set_stage("Correlating evidence")
+            self._set_stage("Putting it together", "CHECKING")
             snapshot = self._build_snapshot(sources)
-
-            if self.summarizer and not self.model_busy() and self._command_candidates(sources):
-                self._set_stage("Scoring recent agent commands")
-                command_alerts = self._score_commands(sources)
-                if command_alerts:
-                    snapshot["alerts_all"] = self._dedupe_alerts(
-                        [*snapshot.get("alerts_all", []), *command_alerts])
+            self._add_opinions(snapshot["alerts_all"])
 
             public = self._public_snapshot(snapshot)
-            if self.summarizer and not self.model_busy():
-                self._set_stage("Writing situation summary")
+            before = self._latest_raw() or {}
+            if public["alerts"] and before.get("model_summary") and before.get("summary_hash") == public["evidence_hash"]:
+                snapshot["model_summary"] = before["model_summary"]      # nothing changed: same words
+                snapshot["summary_hash"] = public["evidence_hash"]
+            elif public["alerts"] and self.summarizer and not self.model_busy():
+                self._set_stage("Writing it up", "CHECKING")
                 summary = self.summarizer("overview", self._summary_digest(public))
                 if isinstance(summary, dict):
                     snapshot["model_summary"] = self._clean_summary(summary)
                     snapshot["summary_hash"] = public["evidence_hash"]
-            elif self.model_busy():
+            elif public["alerts"] and self.model_busy():
                 snapshot["summary_deferred"] = True
 
             with self._db() as db:
@@ -418,19 +462,30 @@ class SecurityOverviewService:
                 db.execute(
                     "DELETE FROM scans WHERE id NOT IN (SELECT id FROM scans ORDER BY id DESC LIMIT 120)"
                 )
+            # Recompute after the model summary landed so the attention payload
+            # carries the LLM's final overview, not the fallback summary.
+            public = self._public_snapshot(snapshot)
+            fresh = self._notify_notable(public)
             with self._state_lock:
+                # "done" stays, so the page can show the last sources it had not come to yet
                 self._scan_state = {
                     "status": "idle",
                     "stage": "",
                     "started_at": None,
                     "error": "",
+                    "done": self._scan_state.get("done") or [],
+                    "total": self._scan_state.get("total") or 0,
                 }
+            saved = True
             self.emit({"type": "security:update", "status": "ready"})
-            # Recompute after the model summary landed so the attention payload
-            # carries the LLM's final overview, not the fallback summary.
-            public = self._public_snapshot(snapshot)
-            self._notify_notable(public)
+            if fresh:
+                self.emit({"type": "security:attention", "status": "attention"})
+                if self.notifier:
+                    self.notifier({"alerts": fresh, "summary": public.get("summary") or {},
+                                   "risk": public.get("risk") or {}})
         except Exception as exc:
+            if saved:
+                return                                  # only telling Discord failed; a new scan may be on
             with self._state_lock:
                 self._scan_state = {
                     "status": "error",
@@ -451,9 +506,10 @@ class SecurityOverviewService:
         entity_label: str,
         evidence: list[dict] | None = None,
         first_seen: str = "",
+        stable: str = "",
     ) -> dict:
         evidence = list(evidence or [])[:12]
-        stable = _fingerprint(source, kind, entity_key, title)
+        stable = _fingerprint(source, kind, entity_key, stable or title)
         normalized_entity = _normalize_entity(entity_key) or f"alert:{stable}"
         return {
             "id": f"sec-{stable}",
@@ -464,10 +520,19 @@ class SecurityOverviewService:
             "detail": _bounded(detail, 700),
             "entity_key": normalized_entity,
             "entity_label": _bounded(entity_label or title, 180),
-            "whitelistable": normalized_entity.startswith(("path:", "process:", "persistence:")),
+            "whitelistable": normalized_entity.startswith(("path:", "process:", "persistence:", "server:")),
             "first_seen": _bounded(first_seen, 40),
             "evidence": evidence,
         }
+
+    def _from_finding(self, item: dict) -> dict:
+        row = self._alert(item["source"], item["kind"], item["severity"], item["title"], item["detail"],
+                          item["entity_key"], item["entity_label"], item["evidence"], item["first_seen"], item["stable"])
+        row["reason"] = _bounded(item.get("reason"), 240)
+        for key in ("chat_id", "chat_title", "server", "command"):
+            if item.get(key):
+                row[key] = item[key]
+        return row
 
     @staticmethod
     def _dedupe_alerts(alerts: list[dict]) -> list[dict]:
@@ -652,18 +717,14 @@ class SecurityOverviewService:
             ))
         return alerts
 
-    # ---- LLM-scored agent command review --------------------------------------
-
-    @staticmethod
-    def _command_looks_suspicious(text: str) -> bool:
-        value = str(text or "")
-        return any(pattern.search(value) for pattern in _CMD_SUSPICION_PATTERNS)
+    # ---- a second opinion on commands -----------------------------------------
 
     @staticmethod
     def _confidence_score(value: Any) -> int:
-        """Map a model-provided confidence to 0-100."""
+        """Map a model-provided confidence (0.85, 85 or "high") to 0-100."""
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return max(0, min(100, int(float(value) if float(value) <= 100 else float(value) / 10)))
+            number = float(value) * 100 if 0 < float(value) <= 1 else float(value)
+            return max(0, min(100, round(number)))
         word = str(value or "").strip().lower()
         if word in {"high", "certain", "very_likely"}:
             return 85
@@ -673,68 +734,44 @@ class SecurityOverviewService:
             return 35
         return 0
 
-    def _command_candidates(self, sources: dict) -> list[dict]:
-        entries = (sources.get("commands") or {}).get("entries") or []
-        return [entry for entry in entries if self._command_looks_suspicious(entry.get("command"))][:6]
-
-    def _score_commands(self, sources: dict) -> list[dict]:
-        """Ask the injected summarizer to verdict suspicious agent commands.
-
-        Returns alerts with a numeric `confidence` plus an `injection` flag —
-        the model review is the deeper-than-regex layer; the deterministic
-        pre-filter only decides who gets reviewed.
-        """
-        if not self.summarizer or self.model_busy():
-            return []
-        candidates = self._command_candidates(sources)
-        if not candidates:
-            return []
-        digest = [
-            {
-                "id": f"cmd-{index:02d}",
-                "tool": str(candidate.get("tool") or "")[:60],
-                "command": str(candidate.get("command") or "")[:420],
-            }
-            for index, candidate in enumerate(candidates)
-        ]
-        value = self.summarizer("command_review", {"window_hours": 24, "commands": digest})
+    def _add_opinions(self, alerts: list[dict]) -> None:
+        """Let the local model add a line to the commands the rules already flagged. Its
+        word changes no severity: it reads text an attacker may have written. An opinion
+        is kept, so the same command isn't read again at every scan."""
+        rows = [a for a in alerts if a.get("source") == "commands"
+                and a.get("severity") in ("low", "medium", "high")][:6]
+        if not rows:
+            return
+        with self._db() as db:
+            for row in rows:
+                saved = db.execute("SELECT payload_json FROM opinions WHERE id = ?", (row["id"],)).fetchone()
+                if saved:
+                    row.update(json.loads(saved["payload_json"]))
+        open_rows = [row for row in rows if "opinion" not in row]
+        if not open_rows or not self.summarizer or self.model_busy():
+            return
+        self._set_stage("Asking the model about a command", "COMMANDS")
+        value = self.summarizer("command_review", {"window_hours": 24, "commands": [
+            {"id": f"cmd-{index:02d}", "command": str(row.get("command") or "")[:420]}
+            for index, row in enumerate(open_rows)]})
         verdicts = value.get("verdicts") if isinstance(value, dict) else None
         if not isinstance(verdicts, list):
-            return []
-        alerts: list[dict] = []
-        for index, verdict in enumerate(verdicts[:6]):
-            if not isinstance(verdict, dict) or index >= len(candidates):
-                continue
-            score = self._confidence_score(verdict.get("confidence"))
-            if score < _CMD_ALERT_MIN_CONFIDENCE:
-                continue
-            malicious = verdict.get("malicious") is True or str(
-                verdict.get("verdict") or "").lower() in {"suspicious", "malicious", "critical"}
-            injection = verdict.get("injection") is True
-            if not (malicious or injection):
-                continue
-            reason = str(verdict.get("reason") or verdict.get("summary")
-                         or "The local model judged this command worth review.")[:400]
-            command_text = str(candidates[index].get("command") or "")[:360]
-            alert = self._alert(
-                "commands", "malicious_command",
-                "high" if score >= 80 else "medium",
-                f"Agent command flagged ({score}% confidence)",
-                f"{reason} Command: {command_text}",
-                f"command:{_fingerprint(command_text)}",
-                f"agent command cmd-{index:02d}",
-                [{
-                    "id": digest[index]["id"],
-                    "confidence": score,
-                    "injection": injection,
-                    "command": command_text[:280],
-                }],
-                time.strftime("%Y-%m-%d %H:%M:%S"),
-            )
-            alert["confidence"] = score
-            alert["injection"] = injection
-            alerts.append(alert)
-        return alerts
+            return
+        by_id = {str(v.get("id")): v for v in verdicts if isinstance(v, dict)}
+        with self._db() as db:
+            for index, row in enumerate(open_rows):
+                verdict = by_id.get(f"cmd-{index:02d}")
+                if not verdict:
+                    continue
+                opinion = {
+                    "opinion": _bounded(verdict.get("reason") or verdict.get("summary"), 300),
+                    "confidence": self._confidence_score(verdict.get("confidence")),
+                    "injection": verdict.get("injection") is True,
+                }
+                row.update(opinion)
+                db.execute("INSERT OR REPLACE INTO opinions VALUES (?, ?, ?)",
+                           (row["id"], _now(), json.dumps(opinion, ensure_ascii=False)))
+            db.execute("DELETE FROM opinions WHERE created_at < ?", (_now() - 30 * rules.DAY,))
 
     # ---- notable-alert notifications -------------------------------------------
 
@@ -763,19 +800,28 @@ class SecurityOverviewService:
             self.emit({"type": "security:update", "status": "ready"})
         return {"ok": True, "overview": self.get_overview()}
 
-    def _notify_notable(self, public: dict) -> None:
-        """Persist + route NEW alerts that cross the notification threshold.
+    def _notify_notable(self, public: dict) -> list[dict]:
+        """The NEW alerts that cross the notification threshold; they go in the popup.
 
-        Deduped by alert id in the notifications ledger so re-scans never
-        spam the user about the same finding twice.
+        Deduped by alert id in the notifications ledger so re-scans never spam the
+        user about the same finding twice. One that was gone for a day counts as new
+        when it comes back. A finding that is no longer open leaves the popup.
         """
+        still_open = {item.get("id") for item in public.get("alerts", [])}
+        with self._state_lock:
+            shown = self._attention.get("alerts") or []
+            self._attention["alerts"] = [item for item in shown if item.get("id") in still_open]
+        with self._db() as db:
+            db.executemany("UPDATE notifications SET created_at = ? WHERE alert_id = ?",
+                           [(_now(), alert_id) for alert_id in still_open])
+            db.execute("DELETE FROM notifications WHERE created_at < ?", (_now() - rules.DAY,))
         threshold = _SEVERITY_RANK.get(str(self._notify_threshold or "medium").lower(), 2)
         notable = [
             item for item in public.get("alerts", [])
             if _SEVERITY_RANK.get(item.get("severity"), 0) >= threshold
         ]
         if not notable:
-            return
+            return []
         fresh: list[dict] = []
         with self._db() as db:
             for alert in notable:
@@ -789,175 +835,110 @@ class SecurityOverviewService:
                     )
                     fresh.append(alert)
             db.execute("DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT 500)")
-        if not fresh:
-            return
-        with self._state_lock:
-            self._attention = {
-                "updated": _now(),
-                "alerts": [self._attention_view(alert) for alert in fresh[:6]],
-            }
-        self.emit({"type": "security:attention", "status": "attention"})
-        if self.notifier:
-            try:
-                self.notifier({"alerts": fresh, "summary": public.get("summary") or {}, "risk": public.get("risk") or {}})
-            except Exception:
-                pass
+        if fresh:
+            with self._state_lock:
+                self._attention = {
+                    "updated": _now(),
+                    "alerts": [self._attention_view(alert) for alert in fresh[:6]],
+                }
+        return fresh
 
     def set_notify_threshold(self, value: str) -> None:
         word = str(value or "").strip().lower()
         self._notify_threshold = word if word in _SEVERITY_RANK else "medium"
 
-    def _build_snapshot(self, sources: dict[str, dict]) -> dict:
-        alerts: list[dict] = []
-        timeline: list[dict] = []
-        coverage: list[dict] = []
-
+    @staticmethod
+    def _coverage(sources: dict[str, dict]) -> list[dict]:
+        out: list[dict] = []
         for name, data in sources.items():
             access = str(data.get("access") or "").lower()
             if data.get("error"):
                 state, note = "error", _bounded(data.get("error"), 220)
-            elif access in {"denied", "error"}:
-                state = "limited"
-                note = "Additional Windows access is required." if access == "denied" else "The source could not be read."
+            elif access == "denied":
+                state, note = "limited", "Windows only shows this to an administrator."
+            elif access == "error":
+                state, note = "limited", "Windows could not read it."
             else:
-                state, note = "available", "Collector completed successfully."
-            coverage.append({
-                "source": name,
-                "state": state,
-                "note": note,
-                "duration_ms": int(data.get("duration_ms") or 0),
-            })
+                state, note = "available", ""
+            out.append({"source": name, "label": _SOURCES.get(name, (name.capitalize(), ""))[0], "state": state,
+                        "note": note, "duration_ms": int(data.get("duration_ms") or 0)})
+        return out
 
-        event_labels = {
-            4624: "Successful logon",
-            4625: "Failed logon",
-            4688: "Process created",
-            4698: "Scheduled task created",
-            7045: "Service installed",
-            1074: "Shutdown or restart requested",
-            6005: "Event log service started",
-            6006: "Event log service stopped",
-            1001: "Application crash",
-        }
+    @staticmethod
+    def _model_moments(sources: dict[str, dict], judged: list[dict]) -> list[dict]:
+        """What models and Accuretta itself did, for the list of the last 24 hours."""
+        out: list[dict] = []
+        commands = sources.get("commands") or {}
+
+        def stamp(ms: Any) -> str:
+            return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(ms or 0) / 1000))
+
+        words = {"files": "A model started a file server", "app": "A model started a web app",
+                 "tunnel": "A model opened a way in from the internet"}
+        for entry in commands.get("entries") or []:
+            if isinstance(entry, dict) and entry.get("starts") in words and entry.get("ok") is not False:
+                port = int(entry.get("port") or 0)
+                out.append({"label": words[entry["starts"]] + (f" on port {port}" if port else ""),
+                            "time": stamp(entry.get("ts")), "chat_id": entry.get("chat_id"),
+                            "chat_title": entry.get("chat_title")})
+        for row in commands.get("blocked") or []:
+            if isinstance(row, dict):
+                out.append({"label": f"Accuretta stopped a command that {row.get('why') or 'looked dangerous'}",
+                            "time": stamp(int(row.get("t") or 0) * 1000), "chat_id": row.get("chat_id"),
+                            "chat_title": row.get("chat_title")})
+        for item in judged:
+            if item["source"] == "commands" and item["severity"] == "known" and item.get("reason") == "You approved it.":
+                out.append({"label": item["title"].replace("A model ran", "You approved", 1), "time": item["first_seen"],
+                            "detail": item.get("command") or "", "chat_id": item.get("chat_id"),
+                            "chat_title": item.get("chat_title")})
+        for row in (sources.get("protection") or {}).get("detections") or []:
+            if isinstance(row, dict) and row.get("handled") is not False:
+                out.append({"label": f"Windows Defender stopped {row.get('name') or 'a threat'}",
+                            "time": str(row.get("time") or ""), "source": "protection"})
+        return out
+
+    def _build_snapshot(self, sources: dict[str, dict]) -> dict:
+        now = _now()
         events: list[dict] = []
         for log_name in ("system", "application", "security"):
             for event in sources.get(log_name, {}).get("events") or []:
-                if not isinstance(event, dict):
-                    continue
-                event_id = int(event.get("event_id") or 0)
-                row = {
-                    "source": log_name,
-                    "event_id": event_id,
-                    "label": _bounded(event.get("label") or event_labels.get(event_id, "Windows event"), 100),
-                    "time": _bounded(event.get("time"), 40),
-                    "provider": _bounded(event.get("provider"), 120),
-                    "details": _bounded(event.get("details"), 900),
-                }
-                events.append(row)
-                if event_id in {4698, 7045, 1074, 1001}:
-                    timeline.append({
-                        "time": row["time"],
-                        "source": log_name,
-                        "label": event_labels.get(event_id, row["label"]),
-                        "detail": row["details"][:240],
+                if isinstance(event, dict):
+                    events.append({
+                        "source": log_name, "event_id": int(event.get("event_id") or 0),
+                        "time": _bounded(event.get("time"), 40), "provider": _bounded(event.get("provider"), 120),
+                        "details": _bounded(event.get("details"), 900),
                     })
 
-        failed = [event for event in events if event["event_id"] == 4625]
-        if len(failed) >= 10:
-            severity = "high" if len(failed) >= 50 else "medium"
-            alerts.append(self._alert(
-                "security", "failed_logons", severity,
-                f"{len(failed)} failed logons in the scan window",
-                "Repeated authentication failures can be a mistyped password, a stale service credential, or an attempted login.",
-                "windows-event:4625", "Windows failed logons", failed[:8],
-                failed[-1].get("time", ""),
-            ))
+        ledger = self._ledger(now)
+        network, persistence = sources.get("network", {}), sources.get("persistence", {})
+        identity = {str(p.get("path") or "").lower(): p for p in network.get("process_details") or [] if p.get("path")}
+        for row in (sources.get("servers") or {}).get("servers") or []:
+            about = identity.get(str(row.get("path") or "").lower()[:160]) or {}
+            row.setdefault("signed", about.get("signed"))
+            row.setdefault("label", about.get("description") or "")
+        judged = [
+            *rules.judge_protection(sources.get("protection") or {}),
+            *rules.judge_servers(sources.get("servers") or {}, ledger.note, now),
+            *rules.judge_commands((sources.get("commands") or {}).get("entries") or [], now),
+            *rules.judge_startup(persistence, ledger.note, now),
+            *rules.judge_programs(network, ledger.note, now),
+            *rules.judge_events(events, ledger.note, now),
+        ]
+        self._save_ledger(ledger, now)
 
-        for event in [item for item in events if item["event_id"] in {4698, 7045}][:12]:
-            event_id = event["event_id"]
-            path = _path_from_text(event.get("details"))
-            if not path or not _risky_path(path):
-                continue
-            kind = "scheduled_task" if event_id == 4698 else "service_install"
-            title = "A scheduled task was created" if event_id == 4698 else "A Windows service was installed"
-            alerts.append(self._alert(
-                event["source"], kind, "medium", title,
-                event.get("details") or "Windows recorded a persistence-capable system change.",
-                f"path:{path}" if path else f"event:{event_id}:{_fingerprint(event.get('details'))}",
-                path or title, [event], event.get("time", ""),
-            ))
-
-        persistence = sources.get("persistence", {})
-        for item in (persistence.get("flagged") or [])[:30]:
-            if not isinstance(item, dict):
-                continue
-            category = str(item.get("category") or "persistence")
-            value = str(item.get("value") or "")
-            consumer_payload = str(item.get("consumer_payload") or "")
-            path = _path_from_text(consumer_payload) or _path_from_text(value)
-            label = str(item.get("name") or item.get("location") or path or category)
-            score = int(item.get("evidence_score") or 0)
-            if score < 2:
-                continue
-            severity = "high" if score >= 4 else "medium" if category in {"wmi_subscription", "service", "scheduled_task"} else "low"
-            detail = consumer_payload or value or str(item.get("location") or "Persistence entry needs review.")
-            alerts.append(self._alert(
-                "persistence", category, severity,
-                f"{label} appears in {category.replace('_', ' ')}",
-                detail,
-                f"path:{path}" if path else f"persistence:{category}:{label}",
-                path or label, [item],
-            ))
-
-        network = sources.get("network", {})
-        comparison = network.get("comparison") or {}
-        added_processes = set(str(value).lower() for value in comparison.get("added_processes") or [])
-        for process in (network.get("process_details") or [])[:40]:
-            if not isinstance(process, dict) or process.get("signed") is not False:
-                continue
-            path = str(process.get("path") or "")
-            lower_path = path.lower()
-            risky_location = _risky_path(lower_path)
-            newly_seen = str(process.get("process") or "").lower() in added_processes
-            if not risky_location and not newly_seen:
-                continue
-            severity = "medium" if risky_location and newly_seen else "low"
-            alerts.append(self._alert(
-                "network", "unsigned_process", severity,
-                f"Unsigned network process: {process.get('process') or 'unknown'}",
-                f"The process has {int(process.get('connections') or 0)} active connection(s) and no valid signature was found.",
-                f"path:{path}" if path else f"process:{process.get('process')}",
-                path or str(process.get("process") or "Unknown process"), [process],
-            ))
-
-        for signature in (comparison.get("added_udp") or [])[:12]:
-            parts = str(signature).split("|")
-            process = parts[0] if parts else "Unknown process"
-            alerts.append(self._alert(
-                "network", "new_listener", "low",
-                f"New UDP listener: {process}",
-                str(signature), f"process:{process}", process,
-                [{"signature": str(signature)}],
-            ))
-
-        # Agent tool failures (run_powershell "did not complete", etc.) are
-        # agent-health telemetry, not system security — they used to be emitted
-        # here as source="accuretta"/kind="action_failures" alerts and drowned
-        # the overview (2026-09). They stay out by design; the collected action
-        # records still feed source_counts, and the LLM-scored
-        # "command looked malicious" alert kind reads recent agent commands.
-
+        # Agent tool failures are agent health, not system security: they stay out.
+        alerts = [self._from_finding(item) for item in judged if item["severity"] != "known"]
         alerts.extend(self._watchlist_alerts(sources))
-
-        alerts = self._dedupe_alerts(alerts)
-        timeline = sorted(timeline, key=lambda item: item.get("time", ""), reverse=True)[:80]
+        known = {row["id"]: row for row in (self._from_finding(i) for i in judged if i["severity"] == "known")}
         return {
-            "generated_at": _now(),
+            "rules": _RULES_VERSION,
+            "generated_at": now,
             "window_hours": 24,
             "platform": "windows" if any(name in sources for name in ("system", "network")) else "unknown",
-            "coverage": coverage,
-            "alerts_all": alerts[:100],
-            "timeline": timeline,
+            "coverage": self._coverage(sources),
+            "alerts_all": self._dedupe_alerts(alerts)[:100],
+            "known": list(known.values())[:60],
+            "timeline": rules.build_timeline(events, self._model_moments(sources, judged), now),
             "source_counts": {
                 "windows_events": len(events),
                 "tcp_connections": int(network.get("tcp_count") or 0),
@@ -969,18 +950,10 @@ class SecurityOverviewService:
             },
         }
 
-    def _risk_for(self, alerts: list[dict]) -> dict:
+    def _risk_for(self, alerts: list[dict], known: list[dict] | None = None) -> dict:
         highest = max((_SEVERITY_RANK.get(item.get("severity"), 0) for item in alerts), default=0)
-        if highest >= 4:
-            state = "critical"
-        elif highest >= 2:
-            state = "elevated"
-        elif highest >= 1:
-            state = "review"
-        else:
-            state = "quiet"
-        headline, detail = _RISK_COPY[state]
-        return {"state": state, "headline": headline, "detail": detail, "highest_rank": highest}
+        headline, detail = rules.situation(alerts, known or [])
+        return {"state": _RISK_STATES[min(highest, 3)], "headline": headline, "detail": detail, "highest_rank": highest}
 
     def _public_snapshot(self, raw: dict) -> dict:
         public = copy.deepcopy(raw)
@@ -1002,7 +975,8 @@ class SecurityOverviewService:
         public["alerts"] = alerts
         public["whitelisted_activity"] = hidden
         public["whitelist"] = whitelist
-        public["risk"] = self._risk_for(alerts)
+        public.setdefault("known", [])
+        public["risk"] = self._risk_for(alerts, public["known"])
         public["metrics"] = {
             "open_alerts": len(alerts),
             "hidden_alerts": len(hidden),
@@ -1011,7 +985,7 @@ class SecurityOverviewService:
             **public.get("source_counts", {}),
         }
         digest_source = [
-            (item.get("id"), item.get("severity"), item.get("detail")) for item in alerts
+            (item.get("id"), item.get("severity")) for item in alerts
         ] + [(item.get("source"), item.get("state")) for item in public.get("coverage", [])]
         public["evidence_hash"] = _fingerprint(json.dumps(digest_source, sort_keys=True))
         if public.get("summary_hash") != public["evidence_hash"]:
@@ -1032,14 +1006,15 @@ class SecurityOverviewService:
 
     def _fallback_summary(self, public: dict) -> dict:
         risk = public.get("risk") or self._risk_for(public.get("alerts") or [])
-        limited = [item["source"] for item in public.get("coverage", []) if item.get("state") != "available"]
+        limited = [item.get("label") or item["source"]
+                   for item in public.get("coverage", []) if item.get("state") != "available"]
         notable = [
             {"alert_id": item["id"], "explanation": item["title"]}
             for item in (public.get("alerts") or [])[:3]
         ]
         coverage_note = (
-            "Limited visibility: " + ", ".join(limited) + "."
-            if limited else "All configured sources were available during the scan."
+            "Not checked: " + ", ".join(limited) + "."
+            if limited else "Everything could be checked."
         )
         return {
             "headline": risk["headline"],
@@ -1091,9 +1066,10 @@ class SecurityOverviewService:
         }
 
     def get_overview(self) -> dict:
+        scan = self.scan_state()            # first: "idle" must not come with the scan before
         raw = self._latest_raw()
         if raw:
-            return self._public_snapshot(raw)
+            return {**self._public_snapshot(raw), "scan": scan}
         try:
             environment = dict(self.env_info() or {})
         except Exception:
@@ -1106,6 +1082,7 @@ class SecurityOverviewService:
             "coverage": [],
             "timeline": [],
             "alerts": [],
+            "known": [],
             "whitelisted_activity": [],
             "whitelist": self._whitelist_rows(),
             "alert_filters": self._alert_filters(),
@@ -1114,17 +1091,17 @@ class SecurityOverviewService:
             "attention": attention,
             "environment": environment,
             "metrics": {"open_alerts": 0, "hidden_alerts": 0, "coverage_available": 0, "coverage_total": 0},
-            "risk": {"state": "quiet", "headline": "No scan has run yet", "detail": "Run a local scan to establish the current situation."},
+            "risk": {"state": "quiet", "headline": "Not checked yet", "detail": "Scan now to see how this PC is doing."},
             "summary": {
-                "headline": "Security Overview is ready",
-                "situation": "Run the first read-only scan to establish a local baseline.",
+                "headline": "Not checked yet",
+                "situation": "Scan now to see how this PC is doing.",
                 "confidence": "low",
-                "coverage_note": "No sources have been read yet.",
+                "coverage_note": "",
                 "notable": [],
                 "recommended_checks": [],
                 "source": "rules",
             },
-            "scan": self.scan_state(),
+            "scan": scan,
         }
 
     def summarize_now(self) -> dict:
@@ -1135,10 +1112,12 @@ class SecurityOverviewService:
             return {"ok": False, "error": "No local summarizer is available."}
         if self.model_busy():
             return {"ok": False, "busy": True, "error": "The local model is busy with a chat. Try again when it is idle."}
+        if not self.model_ready():
+            return {"ok": False, "error": "No model is running. Start one and try again."}
         public = self._public_snapshot(raw)
         summary = self.summarizer("overview", self._summary_digest(public))
         if not isinstance(summary, dict):
-            return {"ok": False, "error": "The local model did not return a usable summary."}
+            return {"ok": False, "error": "The model gave no usable summary. Try again."}
         raw["model_summary"] = self._clean_summary(summary)
         raw["summary_hash"] = public["evidence_hash"]
         raw["summary_deferred"] = False
@@ -1156,10 +1135,10 @@ class SecurityOverviewService:
         if not alert:
             return {"ok": False, "error": "Alert not found in the latest scan."}
         if not alert.get("whitelistable"):
-            return {"ok": False, "error": "This alert is a system condition, not a stable application identity."}
+            return {"ok": False, "error": "This is about the PC itself, so it can't be allowed."}
         entity_key = str(alert.get("entity_key") or "").strip()
         if not entity_key:
-            return {"ok": False, "error": "This alert has no stable application identity."}
+            return {"ok": False, "error": "This is about the PC itself, so it can't be allowed."}
         whitelist_id = f"allow-{_fingerprint(entity_key)}"
         now = _now()
         with self._db() as db:
@@ -1194,6 +1173,29 @@ class SecurityOverviewService:
             cursor = db.execute("DELETE FROM whitelist WHERE id = ?", (str(whitelist_id),))
         if not cursor.rowcount:
             return {"ok": False, "error": "Whitelist entry not found."}
+        self.emit({"type": "security:update", "status": "ready"})
+        return {"ok": True, "overview": self.get_overview()}
+
+    def stop_server(self, finding_id: str) -> dict:
+        """Stop a server a model started. The stopper checks again, on the live PC, that
+        it is the same program and that a model started it."""
+        raw = self._latest_raw()
+        rows = [*(raw or {}).get("alerts_all", []), *(raw or {}).get("known", [])]
+        row = next((item for item in rows if item.get("id") == finding_id and item.get("server")), None)
+        if not row or not self.server_stopper:
+            return {"ok": False, "error": "That server is not in the latest scan. Scan again."}
+        result = self.server_stopper(int(row["server"].get("port") or 0), int(row["server"].get("pid") or 0))
+        if not result.get("ok"):
+            return {"ok": False, "error": result.get("error") or "It could not be stopped."}
+        for key in ("alerts_all", "known"):
+            raw[key] = [item for item in raw.get(key, []) if item.get("id") != finding_id]
+        with self._db() as db:
+            db.execute("INSERT INTO scans(created_at, payload_json) VALUES (?, ?)",
+                       (_now(), json.dumps(raw, ensure_ascii=False)))
+            # started again after this, it is news again
+            db.execute("DELETE FROM notifications WHERE alert_id = ?", (finding_id,))
+        with self._state_lock:
+            self._attention["alerts"] = [a for a in self._attention.get("alerts") or [] if a.get("id") != finding_id]
         self.emit({"type": "security:update", "status": "ready"})
         return {"ok": True, "overview": self.get_overview()}
 
@@ -1234,6 +1236,7 @@ class SecurityOverviewService:
             "title": _bounded(alert.get("title"), 220),
             "detail": _bounded(alert.get("detail"), 700),
             "entity": _bounded(alert.get("entity_label"), 240),
+            "started_in_chat": _bounded(alert.get("chat_title"), 160),
             "first_seen": alert.get("first_seen"),
             "evidence": evidence,
             "coverage_gaps": coverage_gaps,

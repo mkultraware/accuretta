@@ -4,9 +4,9 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["bootstrap"] = ({
-  $, api, applyTheme, checkModelAdvisor, initAppUpdateCheck, initCostWidget,
+  $, api, applyTheme, checkModelAdvisor, initAppUpdateCheck, initCostWidget, initLockNotes,
   initWorkbench, initWorkflowUI, isMobile, loadChats, loadClientContext, loadModels, loadSettings,
-  loadWorkspace, newChat, openRequestedChat, renderChatList, renderModelPill,
+  loadWorkspace, newChat, openRequestedChat, renderChatList, renderLockNotes, renderModelPill,
   renderStatus, renderWorkspace, selectChat, startApprovalSync, state,
   subscribeSSE, syncCompactShell, wireEvents,
 }) => {
@@ -47,7 +47,8 @@ window.Acc.sections["bootstrap"] = ({
     startApprovalSync();
     initCostWidget();
     initAppUpdateCheck();
-    loadClientContext().catch(() => {});
+    initLockNotes();
+    loadClientContext().catch(() => {}).then(renderLockNotes);   // it knows the secure address
     setTimeout(() => checkModelAdvisor({ notify: true }).catch(() => {}), 1200);
 
     // Belt-and-braces chat sync: an SSE reconnect or missed chat_start could hide

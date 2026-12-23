@@ -295,8 +295,8 @@ def _process_stop_concerns(name: str, args: list[str], lits: list[str], code: st
                 return
             if re.match(r"\$(?:_|psitem)\b", tok, re.IGNORECASE) and "owningprocess" not in tok.lower():
                 piped = True
-            elif re.match(r"\$(\w+)", tok) and re.search(
-                    rf"\${re.escape(re.match(r'[$](\w+)', tok).group(1))}\s*=\s*(?:get-process|gps)\b", code,
+            elif (var := re.match(r"\$(\w+)", tok)) and re.search(
+                    rf"\${re.escape(var.group(1))}\s*=\s*(?:get-process|gps)\b", code,
                     re.IGNORECASE):
                 piped = True
             elif _stop_var_ok(tok, code, ports):

@@ -4,9 +4,23 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["turn-changes"] = ({
-  _commonDirOf, confirmModal, esc, loadWorkspace, openTaskFile, renderWorkspace, reviewTaskChanges,
-  scheduleFinishBatch, state, taskFileAction, toast,
+  _commonDirOf, confirmModal, esc, injectMobilePreviewCard, loadWorkspace, openTaskFile,
+  renderWorkspace, reviewTaskChanges, scheduleFinishBatch, state, taskFileAction,
+  taskFileLocation, toast, wsFileUrl,
 }) => {
+  // Phones have no preview pane: a reply that made a page gets one card to open it,
+  // once the reply is done. (It was one per write_file call, so a page written in
+  // seven parts got seven cards, each of a half-written file.) A site with several
+  // pages opens on its index; the others open from the list of changed files.
+  function renderTurnPageCard(evt) {
+    if (!evt || evt.undone) return;
+    const pages = (evt.files || []).filter(f => !f.removed && /\.html?$/i.test(f.name || "") && taskFileLocation(f));
+    const page = pages.find(f => /^index\.html?$/i.test(f.name)) || pages[0];
+    if (!page) return;
+    const { root, rel } = taskFileLocation(page);
+    injectMobilePreviewCard({ filename: page.name, size: page.after_size || 0, url: wsFileUrl(root, rel) });
+  }
+
   function renderTurnChanges(row, evt) {
     if (!row || !evt || !Array.isArray(evt.files) || !evt.files.length) return;
     const col = row.querySelector(".bubble-col");
@@ -67,6 +81,7 @@ window.Acc.sections["turn-changes"] = ({
       col.querySelector(".turn-changes")?.remove();
       col.appendChild(bar);
       requestAnimationFrame(syncFade);
+      if (row.parentElement?.id === "chat-inner") renderTurnPageCard(evt);
     });
     bar.querySelector(".tc-review").onclick = () => reviewTaskChanges(evt, chatId);
     bar.querySelectorAll(".tc-file-open").forEach(button => button.addEventListener("click", async () => {
@@ -143,5 +158,5 @@ window.Acc.sections["turn-changes"] = ({
     // No explicit scroll here: the finish-batch flush scrolls once (follow-
     // respecting) after the card lands, instead of chasing it a frame later.
   }
-  return { renderTurnChanges };
+  return { renderTurnChanges, renderTurnPageCard };
 };

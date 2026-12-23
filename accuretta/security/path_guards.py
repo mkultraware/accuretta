@@ -34,8 +34,9 @@ def is_blocked_path(p: str) -> bool:
 
 # Accuretta's own data folder holds settings (with tokens), credentials,
 # chats and memories. File tools refuse it whatever the workspace says, even
-# with no workspace folders (open access). The agent may still read, never
-# change, the red-team reports and the evidence files they cite.
+# with no workspace folders (open access). The agent may still read the red-team
+# reports and the evidence files they cite, and add its own sections to a report
+# (report_files.py).
 # The MCP config sits in the app folder, not in DATA, but holds the MCP
 # servers' API keys, so it is refused the same way (read and write alike).
 DATA_PATH_ERROR = "path blocked (Accuretta's private data: settings, keys and chats)"

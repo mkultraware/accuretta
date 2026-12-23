@@ -122,7 +122,7 @@ class PhoneStylesheet(unittest.TestCase):
         for needle in (".wv-project-head {", ".wv-project > .wv-recent { padding-left: 27px; }", ".wv-recent.is-needs .wv-row-m { color: var(--warning); }"):
             self.assertIn(needle, self.flat, needle)
         self.assertIn("#app .chat.is-welcome #chat-inner .welcome-v2 { display: none !important; }", self.flat)
-        self.assertIn(":root[data-theme] body.m-now #app .composer-wrap > .composer-projects { display: none !important; }", self.flat)
+        self.assertIn(":root[data-theme] body.m-now #app .composer-wrap > .composer-projects:not(:has(.strip-front.notifications)) { display: none !important; }", self.flat)
         for needle in (".wv-card", ".wv-bar", ".wv-wait", ".wv-recent-p"):
             self.assertIn(needle, self.flat, needle)
 
@@ -173,7 +173,7 @@ class PhoneStylesheet(unittest.TestCase):
         self.assertIn("-webkit-line-clamp: 1;", self.flat)
         self.assertIn("-webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 140px), transparent 100%);", self.flat)
         self.assertIn("mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 140px), transparent 100%);", self.flat)
-        self.assertIn('body.m-now:not(.m-asking) #app .composer-wrap::before { content: "New chat";', self.flat)
+        self.assertIn('body.m-now:not(.m-asking) #app .composer-wrap:not(:has(> .composer-projects .strip-front.notifications))::before { content: "New chat";', self.flat)
         self.assertIn("composer.is-launching::before {", self.flat)
 
     def test_inline_mobile_plan_card(self):
@@ -362,8 +362,8 @@ class ChatPreview(unittest.TestCase):
 
 
 class FromThisPc(unittest.TestCase):
-    """A phone through Tailscale Serve connects from localhost too; only its
-    login header tells it apart. Things that open on the PC check this."""
+    """A phone through Tailscale Serve connects from localhost too; its headers
+    and the name it asked for tell it apart. What only the PC may do checks this."""
 
     def _check(self, address, headers):
         from accuretta.server.http_handler import Handler
@@ -375,9 +375,19 @@ class FromThisPc(unittest.TestCase):
 
     def test_the_pc_itself(self):
         self.assertTrue(self._check("127.0.0.1", {}))
+        for host in ("127.0.0.1:8787", "localhost:8787", "[::1]:8787"):
+            self.assertTrue(self._check("127.0.0.1", {"Host": host}))
 
     def test_a_phone_through_tailscale_serve(self):
         self.assertFalse(self._check("127.0.0.1", {"Tailscale-User-Login": "someone@example.com"}))
+        # a tagged device has no login header
+        self.assertFalse(self._check("127.0.0.1", {"Host": "my-pc.tail1234.ts.net"}))
+        self.assertFalse(self._check("127.0.0.1", {"Host": "127.0.0.1:8787", "X-Forwarded-For": "100.64.0.9"}))
+
+    def test_nothing_settles_for_a_local_connection(self):
+        # servers, the mail account and stored data stay the PC's
+        source = (bridge.ROOT / "accuretta/server/http_handler.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count("_peer_is_loopback()"), 1)
 
     def test_another_device(self):
         self.assertFalse(self._check("100.101.102.103", {}))

@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The progress card (web/ui/ui-step-card.js): security assessment, passive intelligence,
+   frontend audit, deep research. Above the message box while a run is going (workbench.css
+   places it there), in the chat once it is over. */
+.step-card {
+  --soft: color-mix(in oklab, var(--fg-muted) 60%, var(--fg));
+  --hot: color-mix(in oklab, var(--danger) 55%, var(--fg));
+  --warm: color-mix(in oklab, var(--warning) 38%, var(--fg));
+  position: relative; box-sizing: border-box; color: var(--fg);
+  font: 400 13px/18px var(--font-sans); letter-spacing: 0; text-align: left;
+}
+/* small words need more ink where the theme's own red and amber sit close to the ground */
+:is([data-theme="dim"], [data-theme="retro"]) .step-card {
+  --hot: color-mix(in oklab, var(--danger) 20%, var(--fg)); --warm: color-mix(in oklab, var(--warning) 14%, var(--fg));
+}
+:is([data-theme="neumorphic"], [data-theme="soft"], [data-theme="pastel"]) .step-card {
+  --hot: color-mix(in oklab, var(--danger) 40%, var(--fg)); --warm: color-mix(in oklab, var(--warning) 20%, var(--fg));
+}
+#app .strip-stack .step-card.strip-card.strip-shown { padding: 14px 16px; }
+/* in the chat */
+.step-card:not(.revealer-card) {
+  width: 100%; margin: 10px 0; padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--fg) 13%, transparent); border-radius: 14px;
+  background: color-mix(in srgb, var(--fg) 2.5%, var(--bg-raised));
+}
+
+.sc-top { display: flex; align-items: baseline; gap: 8px; }
+.sc-who {
+  min-width: 0; overflow: hidden; color: var(--fg); font-size: 14.5px; font-weight: 600; line-height: 20px;
+  letter-spacing: -.005em; text-overflow: ellipsis; white-space: nowrap;
+}
+.sc-kind { flex: 0 0 auto; color: var(--soft); }
+.revealer-card .sc-kind { display: none; }     /* the strip line under the card names it */
+.sc-sum { flex: 0 0 auto; margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; word-spacing: .12em; }
+.sc-time { flex: 0 0 auto; margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+.sc-sum:not(:empty) + .sc-time { margin-left: 6px; }
+.sc-sum:empty, .sc-time:empty { display: none; }
+
+/* Three rows, the newest last, so the card never changes size while it runs. */
+.sc-steps { position: relative; height: 72px; margin-top: 9px; overflow: hidden; }
+.step-card.is-single .sc-steps { height: 24px; }
+.sc-list { position: absolute; top: 0; right: 0; left: 0; }
+.sc-list.is-rolling { top: auto; bottom: 0; }
+.sc-step { display: flex; align-items: center; gap: 16px; min-height: 24px; color: var(--soft); }
+.sc-what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-what.is-mono { font: 400 12px/18px var(--font-mono); }
+.sc-res { flex: 0 0 auto; max-width: 55%; font-variant-numeric: tabular-nums; }
+.sc-step:last-child .sc-what { color: var(--fg); }
+.sc-step.is-strong .sc-what { color: var(--fg); font-weight: 600; }
+.sc-res.is-hot, .sc-sum.is-hot { color: var(--hot); }
+.sc-res.is-warm, .sc-sum.is-warm { color: var(--warm); }
+
+/* Over: every row shows, and a long finding wraps instead of being cut. */
+.step-card:not(.revealer-card) .sc-who {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal;
+}
+.step-card.is-done .sc-steps { height: auto; }
+.step-card.is-done .sc-list { position: static; }
+.step-card.is-done .sc-step { align-items: baseline; box-sizing: border-box; padding: 3px 0; }
+.step-card.is-done .sc-what { overflow-wrap: anywhere; white-space: normal; }
+.step-card.is-done .sc-res { text-align: right; }
+
+.sc-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.sc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.step-card .sc-actions button {
+  min-height: 32px; margin: 0; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); border-radius: 9px;
+  background: transparent; box-shadow: none; color: var(--fg); font: 500 13px/1 var(--font-sans); letter-spacing: 0; cursor: pointer;
+}
+.step-card .sc-actions button.primary { border-color: transparent; background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.step-card .sc-actions button:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.step-card .sc-actions button.primary:hover { background: color-mix(in srgb, var(--fg) 15%, transparent); }
+.step-card .sc-actions button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  .step-card:not(.revealer-card) .sc-top:has(.sc-sum:not(:empty)) .sc-kind { display: none; }
+  .step-card .sc-actions button { min-height: 40px; padding: 0 14px; }
+}

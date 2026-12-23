@@ -6,7 +6,7 @@ window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["chat"] = ({
   $, api, app, applyMobileTab, autoResize, closeSecurityOverview, confirmModal, esc,
   foldBoundaryVisibleIdx, isCompactViewport, isMobile, isRenderedMessage, leaveWelcome, loadChats,
-  loadVersions, refreshSessionDesktopState, renderBubble, renderChatList, renderCostWidget,
+  loadVersions, placeApprovals, refreshSessionDesktopState, renderBubble, renderChatList, renderCostWidget,
   renderEditBanner, renderMessageQueue, renderMessages, renderSkillPill, renderStatus,
   renderTokTotal, renderWorkspace, renderWorkspaceIdentity, scheduleMessageQueueDrain,
   scrollToBottom, setComposerMode, setGoalModeUI, state, toast, wbNorm, wbOnChatSelected,
@@ -678,7 +678,7 @@ window.Acc.sections["chat"] = ({
         if (Number.isFinite(pt) && pt > 0) { state._lastMsgPromptTokens = pt; state._ctxSource = "live"; break; }
       }
     }
-    state.totalGenDuration = 0;
+    state._lastTps = 0;
     state._streamOutEstimate = 0;
     state._streamPromptEstimate = 0;
     renderTokTotal();
@@ -705,6 +705,7 @@ window.Acc.sections["chat"] = ({
         inner.appendChild(state.liveTurn.row);
       }
       if (state.liveTurn.row._research) window.AccurettaResearch?.update(state.liveTurn.row, state.liveTurn.row._research);
+      placeApprovals();
       scrollToBottom(true);
     }
     state._versionsExpanded = false;

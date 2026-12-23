@@ -15,7 +15,7 @@ from accuretta.agent.execution_target import _execution_target_allows_tool
 from accuretta.agent.execution_target import _ready_remote_machines
 from accuretta.agent.execution_target import _selected_execution_target
 from accuretta.agent.research_runs import _research_context
-from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 from accuretta.core.optional_imports import _HAVE_CAPSTONE
 from accuretta.core.optional_imports import _HAVE_DPKT
 from accuretta.core.optional_imports import _HAVE_EVTX_PY
@@ -41,6 +41,7 @@ from accuretta.redteam.network_scope import _RT_PASSIVE_TOOL_NAMES
 from accuretta.runtime.llama_process import _llama_props_ctx
 from accuretta.runtime.model_presets import _model_features
 from accuretta.runtime.sandbox_state import _sandbox_ready_cached
+from accuretta.runtime.vision_ready import _model_sees_pictures
 from accuretta.runtime.vision_ready import _vision_observation_available
 from accuretta.tools.apk import _resolve_jadx_bin
 from accuretta.tools.remote_machines import _load_remote_machines
@@ -236,7 +237,7 @@ def _base_core_tool_names(chat_id: str = "") -> set[str]:
     try:
         mode = ""
         if chat_id:
-            chat = (get_chats().get("chats", {}) or {}).get(chat_id)
+            chat = read_chat(chat_id)
             if isinstance(chat, dict) and chat.get("last_mode"):
                 mode = _normalize_composer_mode(chat.get("last_mode"))
         if not mode:
@@ -261,6 +262,10 @@ def _unavailable_runtime_tools() -> dict[str, str]:
         # screenshot only saves a file now; looking at it is what needs vision.
         for n in ("describe_screen", "view_image"):
             missing[n] = "no vision backend is loaded; use desktop_snapshot"
+    if not _model_sees_pictures():
+        # These two only work through the loaded model's own projector.
+        for n in ("web_view_image", "web_watch_video"):
+            missing[n] = "the loaded model can't see pictures (no vision projector loaded)"
     if not _HAVE_PIL:
         missing["view_image"] = "image viewing requires Pillow"
     if not _HAVE_PGW:
@@ -307,7 +312,7 @@ def _excluded_tools(include_exploit: bool = True, chat_id: str = "") -> set[str]
         chat = None
         if chat_id:
             try:
-                chat = (get_chats().get("chats", {}) or {}).get(chat_id)
+                chat = read_chat(chat_id)
             except Exception:
                 chat = None
         # The global toggle makes the capability available; a fresh per-chat
@@ -363,7 +368,7 @@ def _visible_tool_names(include_exploit: bool = True, chat_id: str = "") -> set[
     if subagents.SPAWN_TOOL not in excluded:
         visible.add(subagents.SPAWN_TOOL)
     if get_settings().get("red_team_enabled") and chat_id:
-        if _rt_authorized_mission((get_chats().get("chats", {}) or {}).get(chat_id)):
+        if _rt_authorized_mission(read_chat(chat_id)):
             visible |= _SECURITY_REVIEW_TOOLS
             # Findings ledger is RT-only in lean mode; auto-load so missions
             # never lose record_finding to the lazy bundle.
@@ -371,7 +376,7 @@ def _visible_tool_names(include_exploit: bool = True, chat_id: str = "") -> set[
     active_rt = False
     if chat_id:
         try:
-            _chat = (get_chats().get("chats", {}) or {}).get(chat_id)
+            _chat = read_chat(chat_id)
         except Exception:
             _chat = None
         # An authorized gate launch is itself the request to use the suite:

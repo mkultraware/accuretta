@@ -246,16 +246,12 @@ window.Acc.sections["shell-tab"] = ({
     `;
     return ensureStatusDOM(statusLine);
   }
+  // The engine's own figure: live while it writes, then the finished reply's, the
+  // same number as under the reply. It used to divide every token in the chat by
+  // the seconds since it was opened, so a reopened chat read 945 for a real 70.
   function statusSpeedText(speed, isStreaming) {
-    if (isStreaming) {
-      if (speed && speed > 0) return `${Number(speed).toFixed(1)} tok/s`;
-      if (state._lastTps && state._lastTps > 0) return `${Number(state._lastTps).toFixed(1)} tok/s`;
-      return "- tok/s";
-    }
-    if (state.totalGenDuration && state.totalGenDuration > 0 && state.tokTotal && state.tokTotal > 0) {
-      return `${(state.tokTotal / state.totalGenDuration).toFixed(1)} tok/s`;
-    }
-    return "- tok/s";
+    const tps = (isStreaming && Number(speed) > 0) ? Number(speed) : Number(state._lastTps);
+    return tps > 0 ? `${tps.toFixed(1)} tok/s` : "- tok/s";
   }
   function renderStatus(speed, stateStr, opts) {
     wbRenderStatusbar(speed, stateStr);

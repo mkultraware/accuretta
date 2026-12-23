@@ -61,7 +61,7 @@ flake8>=7.3.0             # Fast local python linter for the auto-healing loop
 # ------------------------------------------------------------------------------
 evtx>=0.8.0                # Fast Rust-based Windows EVTX event log parser
 dpkt>=1.9.8                # Lightweight PCAP/PCAPNG packet capture parser
-cryptography>=41.0.0       # Certificate parsing for the authorized recon TLS audit (self-signed / unverified chains)
+cryptography>=41.0.0       # Certificate parsing for the authorized recon TLS audit (self-signed / unverified chains); lock screen notifications for phones
 
 # ------------------------------------------------------------------------------
 # Desktop app + Notch overlay (Optional)

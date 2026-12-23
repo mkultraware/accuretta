@@ -47,6 +47,7 @@ from accuretta.security.child_env import _child_env
 from accuretta.server.chat_purge import sweep_deleted_chats
 from accuretta.server.http_handler import AccurettaHTTPServer
 from accuretta.server.http_handler import Handler
+from accuretta.server.phone_push import start_phone_push
 from accuretta.tools.github_account import _github_forget_saved_keys
 from accuretta.tools.security_watch import _security_apply_schedule
 from accuretta.tools.security_watch import _security_boot_scan
@@ -139,6 +140,8 @@ def _main_owned(httpd):
     if _jr.get("recovered") or _jr.get("stale") or _jr.get("invalid"):
         print(f"  recovery: {_jr['recovered']} interrupted turn(s), "
               f"{_jr['entries']} tool entries; {_jr['stale']} stale, {_jr['invalid']} invalid")
+
+    start_phone_push()   # only if a phone has asked for notifications
 
     # Leftovers of chats deleted earlier (commands, undo copies, log lines,
     # pictures). After journal recovery, which may still add to a chat.

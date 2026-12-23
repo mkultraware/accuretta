@@ -48,7 +48,7 @@ window.Acc.sections["state"] = ({ $, wbChordText }) => {
     consoleLogs: [],         // [{level, text, t}]
     tokTotal: 0,             // cumulative generated tokens for this session (client-side)
     tokPromptTotal: 0,       // cumulative prompt tokens this session (for cost calc)
-    totalGenDuration: 0,     // cumulative generation duration (seconds) across session
+    _lastTps: 0,             // writing speed of the last measured reply, as shown under it
     _streamOutEstimate: 0,   // live output token estimate during streaming (chars/4)
     _streamPromptEstimate: 0,// live prompt token estimate during streaming
     costProvider: "openai",  // selected provider for cost widget

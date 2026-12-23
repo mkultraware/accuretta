@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from accuretta.core.chats import _current_chat_id
 from accuretta.core.chats import _get_current_chat
-from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 from accuretta.core.paths import DATA
 from accuretta.redteam.mission_logs import ACTION_AUDIT_FILE
 from accuretta.redteam.mission_logs import _ACTION_AUDIT_LOCK
@@ -117,8 +117,7 @@ def _record_action_audit(name: str, args: dict, result: Any) -> None:
             "result_sha256": hashlib.sha256(encoded_result).hexdigest(),
         }
         try:
-            chat = ((get_chats().get("chats", {}) or {}).get(chat_id)
-                    if chat_id else None)
+            chat = read_chat(chat_id) if chat_id else None
             mission = chat.get("mission") if isinstance(chat, dict) else None
             if isinstance(mission, dict) and mission.get("authorization_id"):
                 entry["authorization_id"] = str(mission["authorization_id"])[:100]

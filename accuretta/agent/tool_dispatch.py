@@ -65,6 +65,7 @@ from accuretta.redteam.network_scope import _rt_incl_exploit_for
 from accuretta.redteam.network_scope import _rt_scope_block
 from accuretta.redteam.playbook import _rt_next_step
 from agent_reliability import feedback
+from accuretta.runtime.vision_ready import _vision_observation_available
 from agent_reliability import verification_advice
 from deep_research import RESEARCH_TOOLS
 from typing import Any
@@ -131,7 +132,9 @@ def invoke_tool(name: str, args: dict) -> dict:
                                   and any(t in _hint for t in _RT_AUTOMATED_TOOL_NAMES)):
                     result.setdefault("next_step", _hint)
         if isinstance(result, dict) and canon in _WRITE_CAPABLE_TOOLS and not result.get("error"):
-            result["verification_next_step"] = verification_advice(str(result.get("path") or args.get("path") or ""))
+            result["verification_next_step"] = verification_advice(
+                str(result.get("path") or args.get("path") or ""),
+                sees_pictures=_vision_observation_available())
         return result
     selected_target = _selected_execution_target()
     if selected_target == "host" and canon in _REMOTE_TOOL_NAMES:

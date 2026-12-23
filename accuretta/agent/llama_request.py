@@ -91,15 +91,20 @@ def _no_think_prefill(tpl_kwargs: dict) -> dict | None:
             # This turn's own system block and messages, then the template's
             # own no-think start of the reply.
             want = on[:on_user + len(u)] + off[off_user + len(u):]
+            # llama.cpp b13489 drops a last message whose content is "", but keeps the
+            # same empty text sent as a content part.
             for cand in ({"role": "assistant", "content": ""},
+                         {"role": "assistant", "content": [{"type": "text", "text": ""}]},
                          {"role": "assistant", "content": off[empty_think.start():]}):
                 got = render({"messages": msgs + [cand], "chat_template_kwargs": on_kwargs,
                               "continue_final_message": "content", "add_generation_prompt": False})
                 if got == want:
                     found = cand
                     break
+    except urllib.error.HTTPError:
+        found = None                # the template refuses one of these prompts
     except Exception:
-        found = None
+        return None                 # no answer this time: look again next time
     _no_think_prefill_cache[key] = dict(found) if found else {}
     return dict(found) if found else None
 
@@ -231,15 +236,7 @@ def llama_options(settings: dict) -> dict:
     np = int(settings.get("num_predict") or -1)
     if np > 0:
         opt["max_tokens"] = np
-    else:
-        # num_predict unset means "no limit" to llama-server, letting a runaway
-        # generation roll to n_ctx. Default to max_output_tokens; run_chat_turn also
-        # clamps it to the reserved output headroom.
-        try:
-            _mo = int(settings.get("max_output_tokens") or 8192)
-        except (ValueError, TypeError):
-            _mo = 8192
-        if _mo <= 0:
-            return opt  # user explicitly disabled the cap
-        opt["max_tokens"] = max(256, _mo)
+    # No max_tokens otherwise: the reply ends when the model is done or the context is
+    # full. (A saved max_output_tokens from older versions is ignored: it was written
+    # with its 8,192 default by every settings save.)
     return opt

@@ -13,7 +13,7 @@ from accuretta.agent.tool_sets import _unavailable_runtime_tools
 from accuretta.agent.tool_sets import _visible_tool_names
 from accuretta.core.chats import _current_chat_id
 from accuretta.core.chats import _get_current_chat
-from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 from accuretta.core.optional_imports import _HAVE_ANDROGUARD
 from accuretta.core.optional_imports import _HAVE_CAPSTONE
 from accuretta.core.optional_imports import _HAVE_DPKT
@@ -81,7 +81,7 @@ def _capability_health(chat_id: str = "") -> dict:
         "java": shutil.which("java") or "",
     }
     try:
-        chat = (get_chats().get("chats", {}) or {}).get(chat_id) if chat_id else None
+        chat = read_chat(chat_id) if chat_id else None
     except Exception:
         chat = None
     visible = _visible_tool_names(_rt_incl_exploit_for(chat, settings), chat_id)

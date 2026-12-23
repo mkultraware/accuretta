@@ -96,7 +96,7 @@
     resetSoundSlot, playCue, notifyApproval, notifyCompletion, notifyFailure,
   } = Acc.sections["notifications"](
     {
-      state,
+      isMobile, state,
     }
   );
 
@@ -124,6 +124,7 @@
   const {
     tcardSync, tcardSetOpen, finalizeToolGroup, startToolActivity, findToolActivity,
     setToolActivityLabel, finishToolActivity, updateToolGroupHead, toolLabel, toolResultLabel,
+    showToolDraft, dropToolDrafts,
   } = Acc.sections["tool-card"](
     {
       $, TOOL_ICON_MAP, TOOL_SVG, WRENCH_SVG,
@@ -150,7 +151,7 @@
 
   // ---------- email cards (```email fences) ----------
   const {
-    renderEmailCard, STEP_BREAK, STEP_BREAK_RE, renderWorkingNotesBlock,
+    renderEmailCard, STEP_BREAK,
   } = Acc.sections["email-cards"](
     {
       esc,
@@ -194,7 +195,9 @@
       $, api, applyAutoTune: (...args) => applyAutoTune(...args),
       applyTheme: (...args) => applyTheme(...args),
       checkModelAdvisor: (...args) => checkModelAdvisor(...args), initAppUpdateCheck,
-      initCostWidget: (...args) => initCostWidget(...args), initWorkbench,
+      initCostWidget: (...args) => initCostWidget(...args),
+      initLockNotes: (...args) => initLockNotes(...args),
+      renderLockNotes: (...args) => renderLockNotes(...args), initWorkbench,
       initWorkflowUI: (...args) => initWorkflowUI(...args), isMobile,
       loadChats: (...args) => loadChats(...args),
       loadClientContext: (...args) => loadClientContext(...args),
@@ -246,6 +249,7 @@
       isCompactViewport, isMobile, isRenderedMessage,
       leaveWelcome: (...args) => leaveWelcome(...args), loadChats,
       loadVersions: (...args) => loadVersions(...args),
+      placeApprovals: (...args) => placeApprovals(...args),
       refreshSessionDesktopState: (...args) => refreshSessionDesktopState(...args),
       renderBubble: (...args) => renderBubble(...args),
       renderChatList: (...args) => renderChatList(...args),
@@ -292,11 +296,13 @@
       highlightMentionsInBubble: (...args) => highlightMentionsInBubble(...args), loadChats,
       modelSwitchPoints, newChat, nextTheme: (...args) => nextTheme(...args),
       noteOwnTurnEnded: (...args) => noteOwnTurnEnded(...args), notifyCompletion, notifyFailure,
-      openSettings: (...args) => openSettings(...args), projectScopeMatches, relTime,
+      openSettings: (...args) => openSettings(...args),
+      placeApprovals: (...args) => placeApprovals(...args), projectScopeMatches, relTime,
       removeProjectGroup, renderMarkdown, renderPlanPanel: (...args) => renderPlanPanel(...args),
       renderStoppedTurn: (...args) => renderStoppedTurn(...args),
       renderTaskHandoff: (...args) => renderTaskHandoff(...args),
       renderTurnChanges: (...args) => renderTurnChanges(...args),
+      renderTurnPageCard: (...args) => renderTurnPageCard(...args),
       revealSettingsControl: (...args) => revealSettingsControl(...args), saveSettings,
       saveSnapshot: (...args) => saveSnapshot(...args),
       sbFillEmptySections: (...args) => sbFillEmptySections(...args),
@@ -379,14 +385,17 @@
       withMentionRefs: (...args) => withMentionRefs(...args),
     }
   );
+  // ---------- progress card (last steps, then the result) ----------
+  const stepCard = Acc.sections["step-card"]();
+
   // ---------- security assessment progress ----------
   const {
-    isAttackRailEnabled, ensureAttackRail, renderRail, attackRailToolStart, attackRailToolResult,
-    attackRailMission, attackRailFinalize, attackRailBreach,
+    isAttackRailEnabled, attackRailToolStart, attackRailToolResult,
+    attackRailMission, attackRailFinalize, attackRailBreach, attackRailNote,
   } = Acc.sections["assessment-progress"](
     {
-      esc, isFrontendSecretAudit: (...args) => isFrontendSecretAudit(...args),
-      isPassiveOsint: (...args) => isPassiveOsint(...args), state,
+      isFrontendSecretAudit: (...args) => isFrontendSecretAudit(...args),
+      isPassiveOsint: (...args) => isPassiveOsint(...args), stepCard,
     }
   );
 
@@ -396,7 +405,7 @@
     secretRailFinalize,
   } = Acc.sections["exposure-rail"](
     {
-      esc,
+      stepCard,
     }
   );
 
@@ -405,7 +414,7 @@
     rtPhaseMarker,
   } = Acc.sections["recon-exploit"](
     {
-      appendAgentLog: (...args) => appendAgentLog(...args), ensureAttackRail, renderRail,
+      appendAgentLog: (...args) => appendAgentLog(...args), attackRailNote,
     }
   );
 
@@ -414,7 +423,7 @@
     isPassiveOsint, osintCardToolStart, osintCardToolResult, osintCardFinalize, passiveIntelMission,
   } = Acc.sections["osint-card"](
     {
-      esc,
+      stepCard,
     }
   );
 
@@ -453,12 +462,17 @@
     }
   );
 
+  // ---------- one-line note under the tool box ----------
+  const {
+    stepIsNote, paintWorkNote, endWorkNote, resetWorkNote,
+  } = Acc.sections["work-note"]({ esc });
+
   // ---------- streaming fade ----------
   const {
     paintStreamDelta, handleEvent,
   } = Acc.sections["streaming-fade"](
     {
-      $, STEP_BREAK, STEP_BREAK_RE, STREAM_PACE_PASSTHROUGH,
+      $, STEP_BREAK, STREAM_PACE_PASSTHROUGH,
       _applySavings: (...args) => _applySavings(...args),
       appendAgentLog: (...args) => appendAgentLog(...args),
       appendExecutionText: (...args) => appendExecutionText(...args),
@@ -472,8 +486,8 @@
       findToolActivity, finishSkillSaveRow, finishToolActivity,
       fmtToolDuration: (...args) => fmtToolDuration(...args),
       folderLeafName: (...args) => folderLeafName(...args),
-      injectMobilePreviewCard: (...args) => injectMobilePreviewCard(...args), isAttackRailEnabled,
-      isLikelyLiveWorkingNotes, isMobile, messageQueue, orbPhaseForTool, osintCardToolResult,
+      isAttackRailEnabled,
+      isLikelyLiveWorkingNotes, messageQueue, orbPhaseForTool, osintCardToolResult,
       osintCardToolStart, pacedBuf, mcpConnectToolStart, mcpConnectToolResult, mcpCardsFromRow,
       parseMultiFileBlocks: (...args) => parseMultiFileBlocks(...args), passiveIntelMission,
       receiveApproval: (...args) => receiveApproval(...args), renderBubble, renderChatList,
@@ -485,24 +499,24 @@
       renderStatusFast: (...args) => renderStatusFast(...args), renderStoppedTurn,
       renderTokTotal: (...args) => renderTokTotal(...args), renderTopbarContext,
       renderTurnChanges: (...args) => renderTurnChanges(...args),
-      renderVersions: (...args) => renderVersions(...args), renderWorkingNotesBlock,
+      renderVersions: (...args) => renderVersions(...args),
       renderWorkspace: (...args) => renderWorkspace(...args), rtPhaseMarker, scanOpenFenceState,
       scheduleFinishBatch, scheduleStreamPaint, scrollToBottom, secretRailMission,
       secretRailToolResult, secretRailToolStart,
       setActiveVersion: (...args) => setActiveVersion(...args), setGoalModeUI, setToolActivityLabel,
       shouldPromoteAnswer, shownImagesHtml: (...args) => shownImagesHtml(...args), splitCascade,
-      splitThinking, splitThinkingMemo, startToolActivity, state, streamPaceArrival,
+      showToolDraft, dropToolDrafts, splitThinking, splitThinkingMemo, startToolActivity, state, streamPaceArrival,
       streamPaceFlush, streamPaceReset, surfaceShell: (...args) => surfaceShell(...args),
       thinkingLabel, toast, toolLabel, toolProgressLabel, toolResultFailed, toolResultLabel,
       updateThinkLine, updateToolGroupHead, wbFinishLiveRow: (...args) => wbFinishLiveRow(...args),
-      wsFileUrl: (...args) => wsFileUrl(...args),
+      stepIsNote, paintWorkNote, endWorkNote, resetWorkNote,
     }
   );
 
   // ---------- per-turn change rollup + one-click Undo ----------
   const {
     _commonDirOf, taskFileAction, openTaskFile, renderWorkspaceIdentity, initWorkflowUI,
-    controlFeedback, renderTaskHandoff, reviewTaskChanges,
+    controlFeedback, renderTaskHandoff, reviewTaskChanges, taskFileLocation,
   } = Acc.sections["change-rollup"](
     {
       $, api, app, autoResize: (...args) => autoResize(...args), copyText, esc, humanBytes,
@@ -516,12 +530,14 @@
 
   // ---------- turn change card (files a reply changed) ----------
   const {
-    renderTurnChanges,
+    renderTurnChanges, renderTurnPageCard,
   } = Acc.sections["turn-changes"](
     {
-      _commonDirOf, confirmModal, esc, loadWorkspace, openTaskFile,
+      _commonDirOf, confirmModal, esc,
+      injectMobilePreviewCard: (...args) => injectMobilePreviewCard(...args), loadWorkspace, openTaskFile,
       renderWorkspace: (...args) => renderWorkspace(...args), reviewTaskChanges,
-      scheduleFinishBatch, state, taskFileAction, toast,
+      scheduleFinishBatch, state, taskFileAction, taskFileLocation, toast,
+      wsFileUrl: (...args) => wsFileUrl(...args),
     }
   );
 
@@ -544,17 +560,16 @@
   );
 
   // ---------- Security Overview ----------
+  const { createDotBoard } = Acc.sections["dot-board"]({ scenes: Acc.sections["dot-scenes"]() });
   const {
-    hideSecurityScanIntro, renderSecurityAlerts, ackSecurityAttention, closeSecurityWatchDialog,
-    syncSecurityWatchConfirm, renderSecurityWatchOptions, openSecurityWatchDialog,
-    submitSecurityWatch, loadSecurityOverview, refreshSecurityOverview, updateSecurityAnalysis,
-    closeSecurityWhitelist, confirmSecurityWhitelist, openSecurityOverview, closeSecurityOverview,
-    filterFaq, syncFaqNav, openFaq, openFaqAt, closeFaq, refreshGitHubStatus, collapseWorkBlock,
+    onAttentionClick, loadSecurityOverview, refreshSecurityOverview, openSecurityOverview,
+    closeSecurityOverview, escapeSecurityOverview, filterFaq, syncFaqNav, openFaq, openFaqAt,
+    closeFaq, refreshGitHubStatus, collapseWorkBlock,
   } = Acc.sections["security-overview"](
     {
       $, $$, api, autoResize: (...args) => autoResize(...args),
-      closeSettings: (...args) => closeSettings(...args), closeUsageStats, esc, loadChats,
-      selectChat, toast,
+      closeSettings: (...args) => closeSettings(...args), closeUsageStats, createDotBoard, esc,
+      loadChats, selectChat, toast,
     }
   );
 
@@ -601,6 +616,7 @@
     {
       $, SOURCE_VIEW_LANGS, SVG_BOOK, SVG_EYE, SVG_PYCHECK, buildPreviewHtml, clearPreview, esc,
       fileExt: (...args) => fileExt(...args), highlightCode, highlightHTML, isMobile,
+      openPhonePreview: (...args) => openPhonePreview(...args),
       renderMarkdown, splitHighlightedLines, state,
       wbFormatBytes: (...args) => wbFormatBytes(...args),
       wbViewerBannerHtml: (...args) => wbViewerBannerHtml(...args),
@@ -624,7 +640,7 @@
     fileIconFor, folderLeafName, fetchFolderListing, fileExt, relPathFromRoot, renderTreeNode,
     renderWorkspace, addWorkspaceFolder, fmtToolDuration, executionTarget, executionActivity,
     appendExecutionText, buildWritesCardHtml, buildCommandsCardHtml, buildMcpCardHtml,
-    reflectApprovalInLiveTurn, renderApprovals, decidedApprovals, receiveApproval, decideApproval,
+    reflectApprovalInLiveTurn, renderApprovals, placeApprovals, decidedApprovals, receiveApproval, decideApproval,
     loadApprovals, startApprovalSync,
   } = Acc.sections["file-tree"](
     {
@@ -696,6 +712,11 @@
       wbShortcutBlocked: (...args) => wbShortcutBlocked(...args),
       wbShowKeycap: (...args) => wbShowKeycap(...args),
     }
+  );
+
+  // ---------- lock screen notifications (phones) ----------
+  const { initLockNotes, renderLockNotes } = Acc.sections["lock-notes"](
+    { $, api, loadClientContext, openRequestedChat, openSettingsAt, state }
   );
 
   // ---------- Sandbox (WSL) ----------
@@ -819,7 +840,7 @@
 
   // ---------- mobile preview card ----------
   const {
-    injectMobilePreviewCard, shortenModelName, renderModelPill, COMPOSER_MODES, setComposerMode,
+    openPhonePreview, injectMobilePreviewCard, shortenModelName, renderModelPill, COMPOSER_MODES, setComposerMode,
     wireComposerMode, effortLevels, effortLabel, syncThinkingBudgetControl, setReasoningEffort,
     renderReasoningEffort, wireReasoningEffort,
   } = Acc.sections["mobile-preview"](
@@ -913,33 +934,33 @@
     withMentionRefs, stripMentionRefs, highlightMentionsInBubble, wireOverflow, wireEvents,
   } = Acc.sections["render-helpers"](
     {
-      $, $$, _MENTION_RE, ackSecurityAttention, activateTerminalTab, addClientFiles, addImageFiles,
+      $, $$, _MENTION_RE, activateTerminalTab, addClientFiles, addImageFiles,
       addMemoryFromInput, addWorkspaceFolder, api, app, appearanceDraft, applyAutoTune,
       applyMobileTab, applyTheme, applyViewport, autoResize, clearCmdHistory, clearConsole,
-      closeCmdHistory, closeFaq, closePalette, closeSecurityOverview, closeSecurityWatchDialog,
-      closeSecurityWhitelist, closeSettings, closeUsageStats, collectAndSaveSettings, confirmModal,
-      confirmSecurityWhitelist, copyText, ctxPopoverOpen, drawUsageMark, fillAppearanceColors,
+      closeCmdHistory, closeFaq, closePalette, closeSecurityOverview, escapeSecurityOverview,
+      onAttentionClick, closeSettings, closeUsageStats, collectAndSaveSettings, confirmModal,
+      copyText, ctxPopoverOpen, drawUsageMark, fillAppearanceColors,
       filterFaq, getCodeText, ghActivityClose, ghActivityOpen, handleShortcutKeydown,
-      hideMentionMenu, hideSecurityScanIntro, initChatJumpButton, initEmailSettings,
+      hideMentionMenu, initChatJumpButton, initEmailSettings,
       initProjectPicker, initProjectScope, isMobile, loadClientContext, loadCmdHistory,
       loadMemories, loadModelByPath, loadModelHealth, loadSettings, loadUsageStats,
       loadWorkspaceFiles, markLoadControlTouched, mentionMenuKeydown, newChat, nextTheme,
       openCmdHistory, openFaq, openFaqAt, openPalette, openSecurityOverview,
-      openSecurityWatchDialog, openSettings, openUsageStats, paletteCommit, paletteMove,
+      openSettings, openUsageStats, paletteCommit, paletteMove,
       persistUiPreference, pickedPath, playCue, previewAppearanceColors, previewWorkspaceHtml,
       previewWorkspaceMarkdown, previewWorkspaceSource, reflectIdeToggles, refreshDesktopStatus,
       refreshGitHubStatus, refreshModels, refreshPaletteList, refreshSandboxStatus,
       refreshSecurityOverview, refreshShellOutput, refreshSpecDrafts, renderCtxBreakdown,
-      renderCtxGauge, renderImageTray, renderModelPill, renderPreview, renderSecurityAlerts,
-      renderSecurityWatchOptions, renderShortcutSettings, renderStatus, renderWorkspacePreview,
+      renderCtxGauge, renderImageTray, renderModelPill, renderPreview,
+      renderShortcutSettings, renderStatus, renderWorkspacePreview,
       requestModelLoad, rescanSystemContext, resetSoundSlot, resolveMentionToken, reviewUiAttach,
       runAutoTune, runPythonCheck, saveSettings, saveSystemContext, saveToWorkspace,
       selectShellSession, send, setPermsChipIcon, setPlanBtn, setShortcutRecording, shellKill,
       shellSend, specDraftKind, specStrategyWantsDraft, state, stepTheme, stopStreaming,
-      submitSecurityWatch, syncCompactShell, syncComposerMirrorStyle, syncFaqNav, syncMmprojModeUi,
-      syncSecurityWatchConfirm, syncSpecDraftSelection, tcardSetOpen, toast, toggleConsolePane,
+      syncCompactShell, syncComposerMirrorStyle, syncFaqNav, syncMmprojModeUi,
+      syncSpecDraftSelection, tcardSetOpen, toast, toggleConsolePane,
       toggleSessionDesktop, turnGoalOff, updateComposerMirror, updateMentionMenu,
-      updateSecurityAnalysis, wbMcpClose: (...args) => wbMcpClose(...args),
+      wbMcpClose: (...args) => wbMcpClose(...args),
       wbRefreshShortcutHints: (...args) => wbRefreshShortcutHints(...args), wireComposerMode,
       wireLoadControlTracking, wireModelMenu, wireReasoningEffort, wsFileUrl,
     }
@@ -1335,6 +1356,20 @@
       renderCtxGauge();
     }
   }, 3000);
+
+  // ---- first-run setup ----
+  Acc.sections["setup"]({
+    $, api, closeSettings, esc, newChat,
+    // It may have changed the model, the engine and the models folder.
+    afterSetup: async () => {
+      state._ctxCapacity = 0;
+      await loadSettings();
+      renderStatus();
+      // The model list can take seconds (it looks through the drives): don't wait for it.
+      refreshModels().catch(() => {});
+      Promise.all([refreshContextStats(), wbPollStatus()]).then(() => renderStatus()).catch(() => {});
+    },
+  });
 
   // kick off
   loadApprovals();

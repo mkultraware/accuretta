@@ -358,6 +358,9 @@ class SwitchDropsManualProjectorTests(unittest.TestCase):
                     "num_gpu": 99, "vision_gpu_mb": int(round(vision_gpu_mb or 0))}
 
         class FakeLlama:
+            def engine(self):
+                return "llama.cpp"
+
             def loaded_model(self):
                 return ""
 

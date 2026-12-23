@@ -983,7 +983,7 @@
 }
 
 /* --- display headings across pages (FAQ / Usage / Security) ----- */
-[data-theme="atelier"] :is(.faq-title, #usage-title, #security-title, .drawer-head h3, .modal-head h3) {
+[data-theme="atelier"] :is(.faq-title, #usage-title, .drawer-head h3, .modal-head h3) {
   font-family: var(--font-display);
   font-weight: 480;
   letter-spacing: -0.01em;

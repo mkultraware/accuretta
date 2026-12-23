@@ -355,13 +355,14 @@ window.Acc.sections["effort-stream"] = ({
     // Surface the backend output so the model-load progress is visible live.
     try { toggleConsolePane(true); activateTerminalTab("backend"); } catch {}
     state._reloading = true;
+    state._loadingPath = modelPath;
     renderStatus();
     renderModelPill();
     // Loading indicator in the revealer deck: a keyed card with the deck's live
     // dot. The completion/failure toasts reuse the "model-load" key, so the card
     // morphs into the result; the long duration covers the whole blocking load.
-    const loadingName = modelPath.split(/[\\/]/).pop().replace(/\.gguf$/i, "");
-    toast(`Loading ${loadingName} into llama-server…`, "info", 600000, "model-load");
+    const loadingName = entry?.display_name || modelPath.split(/[\\/]/).pop().replace(/\.gguf$/i, "");
+    toast(`Loading ${loadingName}…`, "info", 600000, "model-load");
     try {
       // Persist just the model selection; the load restores or tunes its flags.
       const persistPayload = {
@@ -382,6 +383,7 @@ window.Acc.sections["effort-stream"] = ({
       return false;
     } finally {
       state._reloading = false;
+      state._loadingPath = "";
       renderStatus();
       renderModelPill();
     }

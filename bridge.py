@@ -481,6 +481,7 @@ from accuretta.core.chats import (  # noqa: F401  re-export: moved 2026-11-23
     _current_tool_name,
     _current_tool_call_id,
     get_chats,
+    read_chat,
     _chat_ctx,
     _chat_cv,
     _get_current_chat,
@@ -824,6 +825,9 @@ from accuretta.agent.token_budget import (  # noqa: F401  re-export: moved 2026-
     _STATE_NOTE_REFRESH_EVERY,
     _STATE_NOTE_FULL_EVERY,
     _STATE_NOTE_KEEP_TOKENS,
+    _state_note_hard_limit,
+    _live_speed,
+    _note_reply_counts,
     _CARRIED_STATE_NOTES,
     _note_anchor_digest,
     _StateNotes,
@@ -3265,10 +3269,20 @@ from accuretta.redteam.report import (  # noqa: F401  re-export: moved 2026-11-2
 from accuretta.tools.security_watch import (  # noqa: F401  re-export: moved 2026-11-24
     _security_collect_actions,
     _security_collect_processes,
-    _security_collect_commands,
     _is_admin,
     _security_notify_alerts,
     _security_overview,
+)
+
+
+from accuretta.tools.security_facts import (  # noqa: F401  re-export
+    _read_protection,
+    _security_collect_commands,
+    _security_collect_network,
+    _security_collect_protection,
+    _security_collect_servers,
+    _security_collect_startup,
+    _security_stop_server,
 )
 
 

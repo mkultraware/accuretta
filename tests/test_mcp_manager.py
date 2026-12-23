@@ -136,11 +136,11 @@ class McpManagerTests(unittest.TestCase):
 
 
 class McpRouteTests(unittest.TestCase):
-    def test_only_loopback_may_edit(self):
+    def test_only_the_pc_itself_may_edit(self):
         src = app_source()
         post = src[src.index("    def _handle_api_post(self, p: str, parsed):"):]
         post = post[:post.index('if p == "/api/security/refresh"')]
-        self.assertIn("if not self._peer_is_loopback():", post)
+        self.assertIn("if not self._from_this_pc():", post)
         for route in ("/api/mcp/servers", "/api/mcp/servers/delete", "/api/mcp/servers/restart", "/api/mcp/import"):
             self.assertIn(route, post)
 

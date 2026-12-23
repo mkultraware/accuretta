@@ -392,6 +392,7 @@ window.Acc.sections["send-stream"] = ({
   }
 
   function setStreamingUI(on, outcome = "completed") {
+    if (on) state._lastTps = 0;   // the last reply's speed says nothing about this one
     renderChatList();
     $("#revealer-deck")?.classList.toggle("is-streaming", on);
     const sendButton = $("#btn-send");

@@ -41,6 +41,7 @@ from accuretta.agent.history_fold import _maybe_roll_summary
 from accuretta.agent.history_fold import _summary_failure_backoff_active
 from accuretta.agent.history_fold import _summary_failure_seq_by_chat
 from accuretta.agent.history_fold import _summary_trigger_limit
+from accuretta.agent.kept_result import result_above
 from accuretta.agent.history_fold import list_inflight_folds
 from accuretta.agent.html_extract import extract_html
 from accuretta.agent.mcp_servers import _mcp_delete_server
@@ -160,17 +161,19 @@ from accuretta.runtime.auto_tune import auto_tune
 from accuretta.runtime.command_kill import _kill_current_command
 from accuretta.runtime.command_kill import cancel_chat
 from accuretta.server.chat_purge import purge_deleted_chat
-from accuretta.runtime.gguf import read_gguf_metadata
-from accuretta.runtime.gguf_split import gguf_split_parts
-from accuretta.runtime.gguf_split import is_secondary_split
-from accuretta.runtime.gpu_detect import detect_hardware_specs
+from accuretta.server.model_load import load_model
+from accuretta.server.model_load import load_status
+from accuretta.server.phone_push import add_phone
+from accuretta.server.phone_push import note_page
+from accuretta.server.phone_push import push_info
+from accuretta.server.phone_push import remove_phone
+from accuretta.server.phone_push import send_test
+from accuretta.server.setup_run import setup_progress
+from accuretta.server.setup_run import start_setup
+from accuretta.server.setup_run import stop_setup
 from accuretta.runtime.gpu_detect import detect_vram_gb
-from accuretta.runtime.llama_bin import find_llama_bin
 from accuretta.runtime.llama_bin import llama_knows_arch
 from accuretta.runtime.llama_bin import llama_lacks
-from accuretta.runtime.llama_download import DOWNLOAD_LOCK
-from accuretta.runtime.llama_download import DOWNLOAD_STATE
-from accuretta.runtime.llama_download import download_and_extract_llama
 from accuretta.runtime.llama_update import llama_update_status
 from accuretta.runtime.llama_update import start_llama_update
 from accuretta.runtime.maya_install import maya_install_status
@@ -191,9 +194,7 @@ from accuretta.runtime.maya import _maya_drafter_for
 from accuretta.runtime.maya_find import _maya_engine_for
 from accuretta.runtime.maya_find import _maya_only_model
 from accuretta.runtime.maya_find import find_maya_engine
-from accuretta.runtime.maya_sizing import maya_needed_message
 from accuretta.runtime.model_config import MODELS_CONFIG_FILE
-from accuretta.runtime.model_config import _MODEL_PROJECTOR_KEYS
 from accuretta.runtime.model_config import _MODEL_TUNE_KEYS
 from accuretta.runtime.model_config import _models_config
 from accuretta.runtime.model_config import _proven_cfg
@@ -201,24 +202,17 @@ from accuretta.runtime.model_config import _save_model_config
 from accuretta.runtime.model_display import model_display_info_for
 from accuretta.runtime.model_files import _is_mmproj_name
 from accuretta.runtime.model_files import _spec_fingerprint
-from accuretta.runtime.model_files import find_all_gguf_files
 from accuretta.runtime.model_files import find_mmproj_for
 from accuretta.runtime.model_files import find_spec_draft_for
 from accuretta.runtime.model_files import list_spec_drafts
 from accuretta.runtime.model_files import scan_gguf_dir
 from accuretta.runtime.model_files import spec_draft_match
-from accuretta.runtime.model_folders import suggest_models_dir
 from accuretta.runtime.model_health import _model_health_action
 from accuretta.runtime.model_health_report import _public_model_health
 from accuretta.runtime.model_inspect import inspect_model
 from accuretta.runtime.model_observation import _client_context_by_chat
-from accuretta.runtime.model_sampling import _SWITCH_RESTORE_KEYS
-from accuretta.runtime.model_sampling import _apply_model_sampling
-from accuretta.runtime.model_sampling import _auto_tune_for_load
 from accuretta.runtime.model_sampling import _preserve_manual_model_spec
-from accuretta.runtime.model_sampling import _retune_if_projector_moved
 from accuretta.runtime.model_sampling import draft_match_payload
-from accuretta.runtime.model_sampling import llama_too_old_message
 from accuretta.runtime.notch_process import notch_sync
 from accuretta.runtime.reasoning_capability import _reasoning_capability
 from accuretta.agent.shutdown_summary import summarize_session
@@ -227,11 +221,12 @@ from accuretta.runtime.sandbox_setup import sandbox_selftest
 from accuretta.runtime.sandbox_setup import start_sandbox_setup
 from accuretta.runtime.sandbox_state import SANDBOX_STATE_FILE
 from accuretta.runtime.sandbox_state import wsl_probe
-from accuretta.runtime.settings_update import _SETTINGS_LOCK
 from accuretta.runtime.settings_update import update_settings
+from accuretta.runtime.setup_scan import setup_scan
+from accuretta.runtime.setup_state import mark_setup
+from accuretta.runtime.setup_state import setup_needed
 from accuretta.runtime.vision_ready import _separate_vision_server_ready
 from accuretta.runtime.vision_ready import _vision_observation_available
-from accuretta.runtime.vision_server import _start_vision_fallback_if_needed
 from accuretta.runtime.vision_server import _vision_llama
 from accuretta.runtime.wsl_sandbox import SANDBOX_DISTRO
 from accuretta.runtime.wsl_sandbox import _wsl_run
@@ -402,13 +397,17 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-console-forwarder.js",
     "web/ui/ui-multi-file.js",
     "web/ui/ui-versions.js",
+    "web/ui/ui-dot-scenes.js",
+    "web/ui/ui-dot-board.js",
     "web/ui/ui-security-overview.js",
     "web/ui/ui-task-progress.js",
     "web/ui/ui-change-rollup.js",
     "web/ui/ui-streaming-fade.js",
+    "web/ui/ui-work-note.js",
     "web/ui/ui-finish-batch.js",
     "web/ui/ui-reveal-pacing.js",
     "web/ui/ui-paint-pipeline.js",
+    "web/ui/ui-step-card.js",
     "web/ui/ui-osint-card.js",
     "web/ui/ui-mcp-connect.js",
     "web/ui/ui-recon-exploit.js",
@@ -435,6 +434,8 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-llama-update.js",
     "web/ui/ui-maya-install.js",
     "web/ui/ui-get-a-model.js",
+    "web/ui/ui-setup.js",
+    "web/ui/ui-lock-notes.js",
     "web/ui/ui-effort-stream.js",
     "web/ui/ui-ctx-breakdown.js",
     "web/ui/ui-live-events.js",
@@ -461,10 +462,12 @@ STATIC_WHITELIST = {
     "index.html", "web/js/app.js", "web/js/appearance.js", "web/css/app.css",
     "web/css/workspace-shell.css", "web/css/colors_and_type.css", "web/js/glyph-field.js",
     "web/js/research-ui.js", "web/css/research-ui.css", "web/js/dropdown-menus.js",
-    "web/js/security-scan-field.js", "web/js/rt-visuals.js", "web/js/agent-orb.js",
+    "web/js/agent-orb.js",
     "web/css/ui-refresh.css", "web/css/ui-pass.css",
     "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/opal.css",
     "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js", "web/css/phone.css",
+    "web/css/setup.css", "web/css/step-card.css", "web/css/security.css",
+    "web/js/push-worker.js",
     # notch overlay: the island UI (served unchanged) + its bridge wiring
     "accuretta-notch.html", "web/js/notch-wire.js", "web/js/notch-markdown.js",
     # brand assets — see index.html <link rel="..."> tags
@@ -571,9 +574,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _from_this_pc(self) -> bool:
         """The person is at this PC. Tailscale Serve (how a phone reaches the
-        app) connects from localhost too, but adds its login header; a header
-        sent by anyone else only makes the request look remote, never local."""
-        return self._peer_is_loopback() and not (self.headers.get("Tailscale-User-Login") or "").strip()
+        app) connects from localhost too, but it adds its own headers and keeps
+        the ….ts.net name the phone asked for (a tagged device has no login
+        header, so that one alone isn't enough). A header sent by anyone else
+        only makes the request look remote, never local."""
+        if not self._peer_is_loopback():
+            return False
+        if any((self.headers.get(name) or "").strip() for name in ("Tailscale-User-Login", "X-Forwarded-For")):
+            return False
+        return not (self.headers.get("Host") or "").strip().lower().split(":", 1)[0].endswith(".ts.net")
 
     def _request_ok(self) -> bool:
         if not (self._peer_ok() and self._host_ok()):
@@ -584,6 +593,14 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         fetch_site = self.headers.get("Sec-Fetch-Site", "")
         if self.command == "GET" and (preview or path.startswith("/assets/vendor/") or path == "/web/js/preview-runtime.js"):
+            return True
+        if (self.command == "GET" and path == "/" and not origin
+                and self.headers.get("Sec-Fetch-Mode") == "navigate"
+                and self.headers.get("Sec-Fetch-Dest") == "document"):
+            # Opening the app itself from a link: the phone goes from the plain
+            # address to the secure one that way, and to a browser those are two
+            # sites. The page fills the tab; the site with the link can't read it,
+            # and one that puts the app in a frame isn't a "document".
             return True
         if fetch_site in {"cross-site", "same-site"}:
             return False
@@ -788,20 +805,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(404, {"error": f"missing: {name}"})
         stat = full.stat()
         source_etag = f'{stat.st_mtime_ns:x}-{stat.st_size:x}'
+        # Whether the setup opens by itself is decided here, before the page is
+        # drawn, so it never shows for a moment on a PC that is set up. It's in the
+        # ETag too: a page kept from before would carry the old answer.
+        setup_open = name == "index.html" and setup_needed()
         if name == "index.html":
-            source_etag += _REQUEST_TOKEN
+            source_etag += _REQUEST_TOKEN + ("-setup" if setup_open else "")
         live_ui_asset = name in UI_SECTION_FILES or name in {
             "index.html", "web/js/app.js", "web/js/appearance.js", "web/css/app.css",
             "web/css/workspace-shell.css", "web/css/colors_and_type.css",
             "web/js/research-ui.js", "web/css/research-ui.css", "web/js/dropdown-menus.js",
-            "web/js/glyph-field.js", "web/js/security-scan-field.js", "web/js/rt-visuals.js",
-            "web/js/agent-orb.js", "web/css/ui-refresh.css", "web/css/ui-pass.css",
+            "web/js/glyph-field.js", "web/js/agent-orb.js", "web/css/ui-refresh.css", "web/css/ui-pass.css",
             "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/opal.css",
             "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js", "web/css/phone.css",
+            "web/css/setup.css", "web/css/step-card.css", "web/css/security.css",
             "accuretta-notch.html", "web/js/notch-wire.js", "web/js/notch-markdown.js",
             # The request-token wrapper: a stale cached copy can't recover a
             # page from a bridge restart.
             "web/js/bridge-client.js",
+            "web/js/push-worker.js",
         }
         cache_control = ("no-cache, must-revalidate" if live_ui_asset
                          else ("public, max-age=31536000, immutable" if versioned
@@ -809,7 +831,8 @@ class Handler(BaseHTTPRequestHandler):
         data = full.read_bytes()
         if name == "index.html":
             bootstrap = (f'<meta name="accuretta-request-token" content="{_REQUEST_TOKEN}">'
-                         '<script src="/web/js/bridge-client.js"></script>')
+                         '<script src="/web/js/bridge-client.js"></script>'
+                         + ('<meta name="accuretta-setup" content="open">' if setup_open else ""))
             data = data.replace(b"<head>", b"<head>" + bootstrap.encode("ascii"), 1)
         ctype = MIME.get(full.suffix, "application/octet-stream")
         accepts_gzip = "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
@@ -821,6 +844,8 @@ class Handler(BaseHTTPRequestHandler):
             data = gzip.compress(data, compresslevel=6)
         etag = f'"{source_etag}{"-gz" if encoded else ""}"'
         headers = {"Cache-Control": cache_control, "ETag": etag, "Vary": "Accept-Encoding"}
+        if name == "web/js/push-worker.js":
+            headers["Service-Worker-Allowed"] = "/"   # it lives in web/js but opens the app's page
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304)
             for key, value in headers.items():
@@ -923,7 +948,7 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_api_get(self, p: str, parsed):
         if p == "/api/mcp/servers":
             out = _mcp_list_servers()
-            out["can_edit"] = self._peer_is_loopback()
+            out["can_edit"] = self._from_this_pc()
             return self._send_json(200, out)
         if p == "/api/health":
             return self._send_json(200, {
@@ -983,6 +1008,9 @@ class Handler(BaseHTTPRequestHandler):
             out, offset = s.read_since(since)
             return self._send_json(200, {"output": out, "offset": offset, "alive": s.alive(),
                                          "exit_code": s.exit_code(), "command": s.command})
+        if p == "/api/models/load":
+            # How the latest model load is going (ui-utilities.js followModelLoad).
+            return self._send_json(200, load_status())
         if p == "/api/models":
             # List .gguf files under settings.models_dir. Each entry includes a
             # `loaded` flag so the UI can highlight the active model.
@@ -1038,12 +1066,13 @@ class Handler(BaseHTTPRequestHandler):
                 "vision_capable": _llama.is_vision_capable(),
                 "loaded_mmproj": _llama.loaded_mmproj(),
                 "reasoning_capability": reasoning_capability,
+                "load": load_status(),
                 "models": files,
             })
         if p == "/api/storage":
             return self._send_json(200, storage_report())
         if p == "/api/email":
-            return self._send_json(200, {**email_settings(), "can_edit": self._peer_is_loopback()})
+            return self._send_json(200, {**email_settings(), "can_edit": self._from_this_pc()})
         if p == "/api/models/spec-drafts":
             # Draft GGUFs (DFlash/DSpark) available for the selected model,
             # best metadata-validated match first. `paired` is what auto-tune
@@ -1112,6 +1141,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, recommended_settings(name))
         if p == "/api/settings":
             return self._send_json(200, get_settings())
+        if p == "/api/phone-push":
+            return self._send_json(200, push_info())
         if p == "/api/client-context":
             qs = urllib.parse.parse_qs(parsed.query)
             hint = {
@@ -1432,67 +1463,15 @@ class Handler(BaseHTTPRequestHandler):
             except PermissionError:
                 return self._send_json(403, {"error": "permission denied"})
             return self._send_json(200, {"path": str(target_resolved), "entries": entries})
-        if p == "/api/setup/sysinfo":
-            info = detect_hardware_specs()
-            return self._send_json(200, info)
-        if p == "/api/setup/download-status":
-            with DOWNLOAD_LOCK:
-                return self._send_json(200, DOWNLOAD_STATE)
+        if p == "/api/setup/scan":
+            # What the setup screen shows: the card and RAM, llama.cpp, the models
+            # here or worth downloading. The folder scan can take a few seconds.
+            return self._send_json(200, {**setup_scan(), "run": setup_progress(),
+                                         "at_pc": self._from_this_pc()})
+        if p == "/api/setup/progress":
+            return self._send_json(200, setup_progress())
         if p == "/api/sandbox/status":
             return self._send_json(200, wsl_probe())
-        if p == "/api/setup/detect":
-            # Scan common locations for llama-server.exe and list available models for
-            # the first-run setup wizard.
-            s = get_settings()
-            mdir = (s.get("models_dir") or "").strip()
-            
-            # Detect llama-server paths
-            llama_paths = []
-            explicit = (s.get("llama_bin") or "").strip()
-            if explicit and safe_exists(explicit):
-                llama_paths.append({"path": explicit, "found": True, "label": "Custom path (settings)"})
-                
-            # Auto-detect via find_llama_bin
-            auto = find_llama_bin()
-            if auto and not any(lp["path"] == auto for lp in llama_paths):
-                llama_paths.append({"path": auto, "found": True, "label": "Auto-detected"})
-                
-            # Scan common fallback locations
-            home = Path.home()
-            candidates = [
-                (home / ".unsloth/llama.cpp/build/bin/Release/llama-server.exe", "Unstable build (Release)"),
-                (home / ".unsloth/llama.cpp/build/bin/llama-server.exe", "Unstable build"),
-                (home / ".docker/bin/inference/llama-server.exe", "Docker inference"),
-                (home / "llama.cpp/build/bin/Release/llama-server.exe", "llama.cpp Release"),
-                (home / "llama.cpp/llama-server.exe", "llama.cpp root"),
-                (Path("C:/llama.cpp/build/bin/Release/llama-server.exe"), "C:/llama.cpp Release"),
-                (Path("C:/llama.cpp/llama-server.exe"), "C:/llama.cpp root"),
-            ]
-            for c, label in candidates:
-                if safe_exists(c) and not any(lp["path"] == str(c) for lp in llama_paths):
-                    llama_paths.append({"path": str(c), "found": True, "label": label})
-                    
-            # List models in the configured directory if any
-            models = []
-            if mdir and safe_exists(mdir):
-                models = scan_gguf_dir(mdir)
-                
-            # If no models found in configured directory or models_dir is empty,
-            # scan other drives/common folders to auto-suggest models
-            auto_models = find_all_gguf_files()
-            if not models and auto_models:
-                models = auto_models
-                # Suggest the folder that holds the most found models, so a model
-                # in its own subfolder doesn't hide the ones next to it.
-                if not mdir:
-                    mdir = suggest_models_dir(auto_models)
-                        
-            return self._send_json(200, {
-                "llama_paths": llama_paths,
-                "models_dir": mdir,
-                "models": models,
-                "settings": s,
-            })
         if p == "/api/github/status":
             cred = _github_cred()
             return self._send_json(200, {
@@ -1516,7 +1495,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_json()
         if p == "/api/storage/clear":
             # Deleting app data is for the machine itself, not a paired device.
-            if not self._peer_is_loopback():
+            if not self._from_this_pc():
                 return self._send_json(403, {"error": "App data can only be cleared on the machine running Accuretta."})
             try:
                 return self._send_json(200, storage_clear(str(body.get("key") or "")))
@@ -1525,7 +1504,7 @@ class Handler(BaseHTTPRequestHandler):
         if p in {"/api/email", "/api/email/test"}:
             # The mail account and its password belong to the machine itself;
             # a paired device can see the account but not change or probe it.
-            if not self._peer_is_loopback():
+            if not self._from_this_pc():
                 return self._send_json(403, {"error": "The email account can only be changed on the machine running Accuretta."})
             if p == "/api/email/test":
                 if _offline_active:
@@ -1544,13 +1523,13 @@ class Handler(BaseHTTPRequestHandler):
                 out = _mcp_set_keys(str(body.get("name") or ""), body.get("values"))
             except ValueError as exc:
                 return self._send_json(400, {"error": str(exc)})
-            out["can_edit"] = self._peer_is_loopback()
+            out["can_edit"] = self._from_this_pc()
             return self._send_json(200, out)
         if p in {"/api/mcp/servers", "/api/mcp/servers/delete", "/api/mcp/servers/restart", "/api/mcp/import"}:
             # A server entry is a command this machine will run, so only the
-            # desktop window (loopback) may change them; a paired Tailscale
+            # person at this PC may change them; a paired Tailscale
             # device can look but not add.
-            if not self._peer_is_loopback():
+            if not self._from_this_pc():
                 return self._send_json(403, {"error": "MCP servers can only be changed on the machine running Accuretta."})
             try:
                 if p == "/api/mcp/servers":
@@ -1587,6 +1566,10 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/security/alerts/restore":
             result = _security_overview.remove_alert_filter(str(body.get("id") or ""))
             return self._send_json(200 if result.get("ok") else 404, result)
+        if p == "/api/security/server/stop":
+            # A server a model started; the stopper checks that again before it acts.
+            result = _security_overview.stop_server(str(body.get("alert_id") or ""))
+            return self._send_json(200 if result.get("ok") else 409, result)
         if p == "/api/security/investigate":
             result = _security_overview.investigate(str(body.get("alert_id") or ""))
             return self._send_json(200 if result.get("ok") else 400, result)
@@ -1605,17 +1588,16 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/security/attention/ack":
             result = _security_overview.acknowledge_attention()
             return self._send_json(200, result)
-        if p == "/api/setup/download-llama":
-            build_type = body.get("build_type", "CPU")
-            with DOWNLOAD_LOCK:
-                if DOWNLOAD_STATE.get("status") in {"resolving", "downloading", "extracting"}:
-                    return self._send_json(409, {"success": False, "error": "download already running"})
-                DOWNLOAD_STATE.update({
-                    "status": "resolving", "bytes_written": 0, "bytes_total": 0,
-                    "speed": "0 KB/s", "error_msg": "", "release": "",
-                })
-            threading.Thread(target=download_and_extract_llama, args=(build_type,), daemon=True).start()
-            return self._send_json(200, {"success": True})
+        if p == "/api/setup/start":
+            # Download what's missing, tune, load the model (in the background).
+            code, payload = start_setup(body)
+            return self._send_json(code, payload)
+        if p == "/api/setup/stop":
+            return self._send_json(200, stop_setup())
+        if p == "/api/setup/done":
+            # Finished or skipped: the setup doesn't open by itself again.
+            mark_setup("done")
+            return self._send_json(200, {"ok": True})
         if p == "/api/llama/update":
             # Download, test and switch to the newest llama.cpp (rolls back on failure).
             code, payload = start_llama_update()
@@ -1716,9 +1698,18 @@ class Handler(BaseHTTPRequestHandler):
             if not client_id or len(client_id) > 64:
                 return self._send_json(400, {"error": "presence id required"})
             _presence_notify.note_web(client_id, body.get("focused") is True)
+            note_page(client_id, body.get("focused") is True, self._from_this_pc())
             snapshot = _presence_notify.presence()
             snapshot["ok"] = True
             return self._send_json(200, snapshot)
+        # Lock screen notifications, turned on per phone (phone_push.py).
+        if p == "/api/phone-push/on":
+            result = add_phone(body.get("subscription"))
+            return self._send_json(200 if result["ok"] else 400, result)
+        if p == "/api/phone-push/off":
+            return self._send_json(200, remove_phone(body.get("endpoint")))
+        if p == "/api/phone-push/test":
+            return self._send_json(200, send_test(body.get("endpoint")))
         if p == "/api/ui/open-chat":
             # The notch's "Open in main app": the overlay host raises the
             # desktop window; this broadcast is what makes that window select
@@ -2063,103 +2054,8 @@ class Handler(BaseHTTPRequestHandler):
             })
         if p == "/api/models/load":
             # Switch the active model. Kills current llama-server, spawns new.
-            target = (body.get("path") or "").strip()
-            if not target:
-                return self._send_json(400, {"error": "path required"})
-            if not safe_exists(target):
-                return self._send_json(400, {"error": f"file not found: {target}"})
-            # A model in several files loads from its first file, and only with
-            # every part beside it: say which part is missing before stopping
-            # the running model.
-            _split = gguf_split_parts(target)
-            if is_secondary_split(target) or _split["missing"]:
-                _gone = [Path(x).name for x in _split["missing"]]
-                return self._send_json(409, {"ok": False, "parts_missing": len(_gone), "error": (
-                    f"{Path(target).name} is only one part of a model: pick {Path(_split['parts'][0]).name}"
-                    if is_secondary_split(target) else
-                    "Part of this model is missing: " + ", ".join(_gone)
-                    + " must be in the same folder as " + Path(target).name)})
-            # A build that doesn't know the architecture can only fail; say why
-            # before stopping the running model or touching any settings.
-            _target_keys = (read_gguf_metadata(target, max_bytes=1024 * 1024, retry_bytes=0)
-                            .get("keys") or {})
-            if _maya_only_model(target) and not find_maya_engine():
-                return self._send_json(409, {"ok": False, "needs_maya": True,
-                                             "error": maya_needed_message(target)})
-            _lacks = llama_lacks(_target_keys)
-            if _lacks and not _maya_engine_for(target):
-                return self._send_json(409, {"ok": False, "llama_too_old": True,
-                                             "error": llama_too_old_message(_lacks)})
-
-            # Per-model config memory + auto-tune on load: restore this model's tuned
-            # flags (or compute them on first load) before the spawn reads settings, so
-            # no model inherits the previous one's config.
-            target_cfg = _models_config().get(target)
-            target_cfg = target_cfg if isinstance(target_cfg, dict) else {}
-            _before_switch = get_settings()
-            _prev_model_settings = {k: _before_switch[k] for k in _SWITCH_RESTORE_KEYS
-                                    if k in _before_switch}
-            _auto_tune_for_load(target)
-            _sampling_swap = _apply_model_sampling(target)
-            if _sampling_swap:
-                print(f"[llama] sampling: {'model profile applied' if _sampling_swap == 'profile' else 'baseline restored'}"
-                      f" for {os.path.basename(target)}", file=sys.stderr)
-
-            s = get_settings()
-            if target != _llama.loaded_model():
-                # Restore a projector choice remembered for this model. For a
-                # new model with no projector profile, never carry a manual
-                # path across: an incompatible projector can crash at startup.
-                if not any(k in target_cfg for k in _MODEL_PROJECTOR_KEYS):
-                    mode = _normalized_mmproj_mode(s)
-                    if mode == "manual":
-                        s["mmproj_mode"] = "off"
-                        s["mmproj_auto"] = False
-                        s["mmproj_path"] = ""
-                        save_json(SETTINGS_FILE, s)
-                        # The load-time re-fit above priced the projector just
-                        # turned off; fit the context to the one that loads.
-                        _retune_if_projector_moved(target)
-
-            # Big models load slowly from a cold disk (a 24 GB GGUF on an HDD takes 5-8
-            # min before llama-server answers), so scale the wait with file size: floor
-            # 120s, cap 15 min.
-            try:
-                _sz_gb = os.path.getsize(target) / 1e9
-            except Exception:
-                _sz_gb = 0.0
-            wait_s = max(120, min(900, int(_sz_gb * 20)))
-            res = _llama.start(target, wait_seconds=wait_s)
-            if res.get("ok"):
-                s = get_settings()
-                s["model_path"] = target
-                # The model id sent to llama-server is the file's stem (any id works; this
-                # one reads well in logs and the UI).
-                s["model"] = Path(target).stem
-                save_json(SETTINGS_FILE, s)
-                _start_vision_fallback_if_needed(s)
-                broadcast_event({"type": "models:update", "loaded_model": target})
-                # Compile the tool-call grammar now (background) so the first real turn
-                # emits structured tool_calls (see _warmup_tool_grammar). Skipped for Gemma
-                # (text-tools) and Project Maya (no lazy llama.cpp tool grammar; a dummy
-                # request only evicts the live KV + recurrent state).
-                if _llama.engine() != "maya" and not _is_gemma_model(s.get("model") or target):
-                    threading.Thread(target=_warmup_tool_grammar, daemon=True).start()
-            else:
-                if not _llama.is_running():
-                    # Nothing came up, and model_path still names the previous
-                    # model: give it back the tune, projector and draft that
-                    # were swapped for the target's above, so the watchdog
-                    # restarts it as it was. (Still loading: leave it be.)
-                    with _SETTINGS_LOCK:
-                        s = get_settings()
-                        s.update(_prev_model_settings)
-                        save_json(SETTINGS_FILE, s)
-                if _sampling_swap:
-                    # Same for sampling: rather than leave the failed
-                    # target's profile.
-                    _apply_model_sampling(str(get_settings().get("model_path") or ""))
-            return self._send_json(200 if res.get("ok") else 500, res)
+            code, payload = load_model(body.get("path"))
+            return self._send_json(code, payload)
         if p == "/api/models/stop":
             # User-initiated stop also tells the watchdog to leave it down; the next
             # /api/models/load re-arms it.
@@ -3147,12 +3043,15 @@ class Handler(BaseHTTPRequestHandler):
         # below, but without this the client would see chat_start ... chat_end with
         # nothing between. Announce whatever came back, once.
         if final and not final_sent:
+            _above = result_above(final.get("_appended_intermediate") or [], str(final.get("content") or ""))
+            if _above:
+                final["_above"] = _above
             try:
                 # Only what a surface renders — the salvaged dict still carries
                 # the tool-call working memory and stats we persist below.
                 emit({"type": "final", "message": {
                     k: v for k, v in final.items()
-                    if k in ("role", "content", "_stopped", "_failed", "_build", "_stats")
+                    if k in ("role", "content", "_above", "_stopped", "_failed", "_build", "_stats")
                 }})
             except Exception:
                 pass
@@ -3201,6 +3100,8 @@ class Handler(BaseHTTPRequestHandler):
                     if im.get("_steering_id"):
                         persisted["_steering_id"] = im["_steering_id"]
                         persisted["images"] = im.get("_steering_images", [])
+                        if im.get("_steer_continue"):
+                            persisted["_steer_continue"] = True   # replayed with its note
                     if _completed_turn_id:
                         persisted["_turn_id"] = _completed_turn_id
                     if role == "assistant":
@@ -3237,6 +3138,10 @@ class Handler(BaseHTTPRequestHandler):
                     msg["_carry_diag"] = final["_carry_diag"]
                 if final.get("_research"):
                     msg["_research"] = final["_research"]
+                # A result handed over before the last tool calls, shown above the last
+                # words. For the page only: the model has it in its own step already.
+                if final.get("_above"):
+                    msg["_above"] = final["_above"]
                 # Pictures show_image put in front of the user this turn stay with
                 # the reply, so they are still there when the chat is reopened.
                 _shown = _shown_images(appended)
@@ -3291,6 +3196,9 @@ class Handler(BaseHTTPRequestHandler):
 class AccurettaHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
+    # The page asks for over a hundred files at once. With Python's queue of 5, a busy
+    # PC refused some of them and the page came up half loaded.
+    request_queue_size = 128
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

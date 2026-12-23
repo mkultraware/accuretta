@@ -96,6 +96,8 @@ window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast 
       clearInterval(pollTimer);
       pollTimer = 0;
       const job = st.job || {};
+      // The first-run setup shows its own download, and refreshes when it's closed.
+      if (document.documentElement.hasAttribute("data-setup")) return;
       if (job.status === "done") {
         toast(job.message || "Model downloaded.", "ok", 10000, "get-a-model");
         try { await refreshModels(); } catch {}

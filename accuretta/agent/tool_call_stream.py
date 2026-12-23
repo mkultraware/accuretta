@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import Counter
 from accuretta.agent.tool_call_parse import _tool_text_view
 from accuretta.agent.tool_call_text import _TOOL_CODE_CLOSER_RE
 from accuretta.agent.tool_call_text import _TOOL_CODE_OPENER_RE
@@ -317,10 +318,56 @@ def _text_call_progress(text: str) -> tuple[str, str] | None:
     return (name, tail) if name else None
 
 
+# Tools that write file text, and the arguments that hold it. The chat shows such a
+# call as a row with its added lines climbing while the model writes.
+_FILE_TEXT_TOOLS = {"write_file", "edit_file", "replace_ast_node", "remote_write_file"}
+_FILE_TEXT_RES = (
+    re.compile(r'"(content|old_text|new_text)"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)(")?', re.DOTALL),
+    re.compile(r"<parameter=(content|old_text|new_text)>\n?(.*?)(</parameter>|\Z)", re.DOTALL),
+)
+
+
+def _added_lines(raw: str) -> int | None:
+    """Lines the file text in an unfinished call adds so far, counted like the
+    finished edit's "+N"; None when no new text has arrived yet."""
+    for regex in _FILE_TEXT_RES:
+        added, old, found = 0, Counter(), False
+        for match in regex.finditer(raw):
+            key, text, closed = match.groups()
+            if regex is _FILE_TEXT_RES[0]:
+                try:
+                    text = json.loads('"' + re.sub(r"\\u[0-9a-fA-F]{0,3}$", "", text) + '"', strict=False)
+                except ValueError:
+                    continue
+            lines = text.splitlines()
+            if key == "old_text":
+                old = Counter(lines)
+                continue
+            found = True
+            if key == "new_text":
+                if not closed and lines and not text.endswith("\n"):
+                    lines.pop()          # half a line can't be told from an old one yet
+                lines = list((Counter(lines) - old).elements())
+                old = Counter()
+            added += len(lines)
+        if found:
+            return added
+    return None
+
+
 def _maybe_emit_call_progress(emit, sent: dict, key, name: str, raw: str) -> None:
-    """Emit tool_progress for a call of at least 1 KB, then every 5 lines or 2 KB."""
-    state = sent.setdefault(key, {"checked": 0, "lines": -1, "bytes": 0, "path": ""})
-    if not name or len(raw) < 1024 or len(raw) - state["checked"] < 256:
+    """Emit tool_progress for a call of at least 1 KB, then every 5 lines or 2 KB.
+    A call that writes a file is reported as soon as its path is known, and then
+    whenever its count of added lines changes."""
+    state = sent.setdefault(key, {"checked": 0, "lines": -1, "bytes": 0, "path": "", "added": None})
+    if not name:
+        return
+    tool = _resolve_tool_name(name) or name
+    writes_file = tool in _FILE_TEXT_TOOLS
+    if state["lines"] < 0 and writes_file and len(raw) < 1024:
+        if not any(regex.search(raw) for regex in _PROGRESS_PATH_RES):
+            return
+    elif len(raw) < 1024 and not writes_file or len(raw) - state["checked"] < 256:
         return
     state["checked"] = len(raw)
     path = ""
@@ -335,9 +382,10 @@ def _maybe_emit_call_progress(emit, sent: dict, key, name: str, raw: str) -> Non
                     pass
             break
     lines = raw.count("\n") + raw.count("\\n")
+    added = _added_lines(raw) if writes_file else None
     if (state["lines"] >= 0 and lines < state["lines"] + 5 and path == state["path"]
-            and len(raw) - state["bytes"] < 2048):
+            and len(raw) - state["bytes"] < 2048 and added == state["added"]):
         return
-    state.update(lines=lines, bytes=len(raw), path=path)
-    emit({"type": "tool_progress", "name": _resolve_tool_name(name) or name, "path": path,
-          "lines": lines, "bytes": len(raw)})
+    state.update(lines=lines, bytes=len(raw), path=path, added=added)
+    emit({"type": "tool_progress", "name": tool, "path": path, "call": str(key),
+          "lines": lines, "bytes": len(raw), **({"added": added} if added is not None else {})})

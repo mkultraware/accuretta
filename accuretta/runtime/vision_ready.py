@@ -12,13 +12,16 @@ from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_process import _llama
 
 
-def _vision_observation_available() -> bool:
+def _model_sees_pictures() -> bool:
+    """Whether the loaded model itself can see: its projector is loaded."""
     try:
-        if _llama.is_vision_capable():
-            return True
+        return bool(_llama.is_vision_capable())
     except Exception:
-        pass
-    return _separate_vision_server_ready(timeout=0.5)
+        return False
+
+
+def _vision_observation_available() -> bool:
+    return _model_sees_pictures() or _separate_vision_server_ready(timeout=0.5)
 
 
 def _separate_vision_server_ready(timeout: float = 0.8) -> bool:

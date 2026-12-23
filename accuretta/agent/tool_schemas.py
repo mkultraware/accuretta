@@ -6,6 +6,7 @@ Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 """
 from __future__ import annotations
 
+from accuretta.agent.no_vision import tool_description
 from accuretta.agent.system_prompt import _active_tools
 from accuretta.agent.tool_sets import _visible_tool_names
 from accuretta.core.chats import _get_current_chat
@@ -30,7 +31,7 @@ def tools_for_llama(include_exploit: bool = True, chat_id: str | None = None) ->
             "type": "function",
             "function": {
                 "name": name,
-                "description": t["description"],
+                "description": tool_description(t),
                 "parameters": _wire_tool_parameters(t["parameters"]),
             },
         })

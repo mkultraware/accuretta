@@ -4,31 +4,31 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["render-helpers"] = ({
-  $, $$, _MENTION_RE, ackSecurityAttention, activateTerminalTab, addClientFiles, addImageFiles,
+  $, $$, _MENTION_RE, activateTerminalTab, addClientFiles, addImageFiles,
   addMemoryFromInput, addWorkspaceFolder, api, app, appearanceDraft, applyAutoTune, applyMobileTab,
   applyTheme, applyViewport, autoResize, clearCmdHistory, clearConsole, closeCmdHistory, closeFaq,
-  closePalette, closeSecurityOverview, closeSecurityWatchDialog, closeSecurityWhitelist,
-  closeSettings, closeUsageStats, collectAndSaveSettings, confirmModal, confirmSecurityWhitelist,
+  closePalette, closeSecurityOverview, escapeSecurityOverview, onAttentionClick,
+  closeSettings, closeUsageStats, collectAndSaveSettings, confirmModal,
   copyText, ctxPopoverOpen, drawUsageMark, fillAppearanceColors, filterFaq, getCodeText,
-  ghActivityClose, ghActivityOpen, handleShortcutKeydown, hideMentionMenu, hideSecurityScanIntro,
+  ghActivityClose, ghActivityOpen, handleShortcutKeydown, hideMentionMenu,
   initChatJumpButton, initEmailSettings, initProjectPicker, initProjectScope, isMobile,
   loadClientContext, loadCmdHistory, loadMemories, loadModelByPath, loadModelHealth, loadSettings,
   loadUsageStats, loadWorkspaceFiles, markLoadControlTouched, mentionMenuKeydown, newChat,
   nextTheme, openCmdHistory, openFaq, openFaqAt, openPalette, openSecurityOverview,
-  openSecurityWatchDialog, openSettings, openUsageStats, paletteCommit, paletteMove,
+  openSettings, openUsageStats, paletteCommit, paletteMove,
   persistUiPreference, pickedPath, playCue, previewAppearanceColors, previewWorkspaceHtml,
   previewWorkspaceMarkdown, previewWorkspaceSource, reflectIdeToggles, refreshDesktopStatus,
   refreshGitHubStatus, refreshModels, refreshPaletteList, refreshSandboxStatus,
   refreshSecurityOverview, refreshShellOutput, refreshSpecDrafts, renderCtxBreakdown,
-  renderCtxGauge, renderImageTray, renderModelPill, renderPreview, renderSecurityAlerts,
-  renderSecurityWatchOptions, renderShortcutSettings, renderStatus, renderWorkspacePreview,
+  renderCtxGauge, renderImageTray, renderModelPill, renderPreview,
+  renderShortcutSettings, renderStatus, renderWorkspacePreview,
   requestModelLoad, rescanSystemContext, resetSoundSlot, resolveMentionToken, reviewUiAttach,
   runAutoTune, runPythonCheck, saveSettings, saveSystemContext, saveToWorkspace, selectShellSession,
   send, setPermsChipIcon, setPlanBtn, setShortcutRecording, shellKill, shellSend, specDraftKind,
-  specStrategyWantsDraft, state, stepTheme, stopStreaming, submitSecurityWatch, syncCompactShell,
-  syncComposerMirrorStyle, syncFaqNav, syncMmprojModeUi, syncSecurityWatchConfirm,
+  specStrategyWantsDraft, state, stepTheme, stopStreaming, syncCompactShell,
+  syncComposerMirrorStyle, syncFaqNav, syncMmprojModeUi,
   syncSpecDraftSelection, tcardSetOpen, toast, toggleConsolePane, toggleSessionDesktop, turnGoalOff,
-  updateComposerMirror, updateMentionMenu, updateSecurityAnalysis, wbMcpClose,
+  updateComposerMirror, updateMentionMenu, wbMcpClose,
   wbRefreshShortcutHints, wireComposerMode, wireLoadControlTracking, wireModelMenu,
   wireReasoningEffort, wsFileUrl,
 }) => {
@@ -451,30 +451,7 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-security-overview")?.addEventListener("click", openSecurityOverview);
     $("#btn-close-security")?.addEventListener("click", closeSecurityOverview);
     $("#btn-refresh-security")?.addEventListener("click", refreshSecurityOverview);
-    $("#btn-security-analyze")?.addEventListener("click", updateSecurityAnalysis);
-    $("#btn-security-intro-skip")?.addEventListener("click", () => hideSecurityScanIntro());
-    $("#security-show-whitelisted")?.addEventListener("change", renderSecurityAlerts);
-    $("#security-whitelist-close")?.addEventListener("click", closeSecurityWhitelist);
-    $("#security-whitelist-cancel")?.addEventListener("click", closeSecurityWhitelist);
-    $("#security-whitelist-confirm")?.addEventListener("click", confirmSecurityWhitelist);
-    $("#security-whitelist-scrim")?.addEventListener("click", event => {
-      if (event.target === event.currentTarget) closeSecurityWhitelist();
-    });
-    $("#btn-watch-add")?.addEventListener("click", openSecurityWatchDialog);
-    $("#security-watch-close")?.addEventListener("click", closeSecurityWatchDialog);
-    $("#security-watch-cancel")?.addEventListener("click", closeSecurityWatchDialog);
-    $("#security-watch-confirm")?.addEventListener("click", submitSecurityWatch);
-    $("#security-watch-scrim")?.addEventListener("click", event => {
-      if (event.target === event.currentTarget) closeSecurityWatchDialog();
-    });
-    $("#security-watch-search")?.addEventListener("input", renderSecurityWatchOptions);
-    $("#security-watch-ack")?.addEventListener("change", syncSecurityWatchConfirm);
-    ["watch-cond-running", "watch-cond-network", "watch-cond-listener", "watch-cond-unsigned", "watch-cond-hours"]
-      .forEach(id => $(`#${id}`)?.addEventListener("change", syncSecurityWatchConfirm));
-    $("#security-attention-close")?.addEventListener("click", () => {
-      $("#security-attention") && ($("#security-attention").hidden = true);
-      ackSecurityAttention(true);
-    });
+    $("#security-attention")?.addEventListener("click", onAttentionClick);
     $("#btn-close-cmd-history")?.addEventListener("click", closeCmdHistory);
     $("#cmd-history-scrim")?.addEventListener("click", closeCmdHistory);
     $("#btn-cmd-history-refresh")?.addEventListener("click", loadCmdHistory);
@@ -2270,14 +2247,9 @@ window.Acc.sections["render-helpers"] = ({
 
     // built-in navigation shortcuts
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !$("#security-whitelist-scrim")?.hidden) {
-        e.preventDefault();
-        closeSecurityWhitelist();
-        return;
-      }
       if (e.key === "Escape" && $("#security-page")?.classList.contains("open")) {
         e.preventDefault();
-        closeSecurityOverview();
+        escapeSecurityOverview();
         return;
       }
       if (e.key === "Escape" && $("#faq-page")?.classList.contains("open")) {

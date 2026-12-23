@@ -38,6 +38,15 @@ from cvss_v31 import normalize_cwe
 from pathlib import Path
 
 
+def finding_confidence(value) -> int:
+    """0-100. Models also send a share of one (0.9, or 1 for certain) or "90%"."""
+    try:
+        number = float(str(value or 0).strip().rstrip("%"))
+        return round(max(0.0, min(100.0, number * 100 if 0 < number <= 1 else number)))
+    except (ValueError, OverflowError):
+        return 0
+
+
 _FINDING_STATUSES = {"candidate", "validated", "reproduced", "mitigated", "false_positive"}
 
 
@@ -390,7 +399,7 @@ def tool_record_finding(args: dict) -> dict:
         "title": title,
         "severity": severity,
         "status": status,
-        "confidence": max(0, min(100, int(args.get("confidence") or 0))),
+        "confidence": finding_confidence(args.get("confidence")),
         "target": str(args.get("target") or row.get("target") or "")[:240],
         "description": str(args.get("description") or row.get("description") or "")[:2000],
         "inferred_impact": str(args.get("inferred_impact") or "")[:2000],

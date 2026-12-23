@@ -18,10 +18,12 @@ from accuretta.core.paths import CHATS_FILE
 from accuretta.core.paths import DATA
 from accuretta.core.persistence import save_json
 from accuretta.core.settings import get_settings
+from accuretta.redteam.findings import finding_confidence
 from accuretta.redteam.findings import tool_review_finding
 from accuretta.redteam.governor import _rt_gov_ledger_count
 from accuretta.redteam.mission import _rt_mission_get
 from accuretta.redteam.mission_logs import _rt_log_mission_ended
+from accuretta.security.report_files import NARRATIVE_HEADING
 from agent_reliability import EvidenceStore
 from agent_reliability import response_state
 from typing import Any
@@ -110,7 +112,7 @@ def tool_rt_generate_report(args: dict) -> dict:
                 source = "unvalidated evidence references" if item.get("evidence_ids") else "model assertion only"
             lines.append(
                 f"| `{_md(item.get('id'), 70)}` | {_md(item.get('severity'), 20)} | "
-                f"{_md(item.get('status'), 30)} | {int(item.get('confidence') or 0)}% | "
+                f"{_md(item.get('status'), 30)} | {finding_confidence(item.get('confidence'))}% | "
                 f"{_md(item.get('title'))} | {_md(item.get('target'), 180)} | {source} |"
             )
         lines.append("")
@@ -167,7 +169,7 @@ def tool_rt_generate_report(args: dict) -> dict:
                 _cwe_name = f" — {_md(cwe.get('name'), 120)}" if cwe.get("name") else ""
                 lines.append(f"- **Weakness (CWE):** {_md(cwe.get('id'), 30)}{_cwe_name}")
             lines += [f"- **Asset / endpoint:** {_md(item.get('target'), 240)}",
-                      f"- **Status / confidence:** {_md(item.get('status'), 30)} · {int(item.get('confidence') or 0)}%"]
+                      f"- **Status / confidence:** {_md(item.get('status'), 30)} · {finding_confidence(item.get('confidence'))}%"]
             if item.get("evidence_ids"):
                 lines.append("- **Evidence IDs:** " + ", ".join(_md(v, 80) for v in item["evidence_ids"]))
             if artifact:
@@ -198,7 +200,7 @@ def tool_rt_generate_report(args: dict) -> dict:
         for item in coverage:
             lines.append("- " + re.sub(r"[\r\n]+", " ", f"{item.get('feature')} | {item.get('target')} | {item.get('identity')} | {item.get('state')} | {item.get('limitations', '')}"))
     if body:
-        lines += ["## Unverified analyst narrative", "",
+        lines += [f"## {NARRATIVE_HEADING}", "",
                   "The following is model-authored text. It cannot override the verified assertions or coverage gaps above. "
                   "Claims of database access, write capability, clean endpoints, and exhaustive coverage are not certified by this section.", "", body, ""]
     if observations:
@@ -251,4 +253,7 @@ def tool_rt_generate_report(args: dict) -> dict:
             "recorded_plan_complete": recorded_plan_complete,
             "unresolved_planned_checks": unresolved,
             "incomplete_recorded_checks": incomplete,
-            "mission_status": "closed"}
+            "mission_status": "closed",
+            "note": ("The report file is saved. To add sections of your own (executive summary, loot, "
+                     "recommendations), use edit_file on it and give each one its own ## heading. The "
+                     "recorded sections stay as written.")}

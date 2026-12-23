@@ -1,318 +1,135 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* security assessment progress: moved out of app.js unchanged. app.js calls this where
-   the section used to be, passing in the names it uses and taking back the ones it shares. */
+/* security assessment progress: app.js calls this where the section used to be,
+   passing in the names it uses and taking back the ones it shares. */
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["assessment-progress"] = ({
-  esc, isFrontendSecretAudit, isPassiveOsint, state,
+  isFrontendSecretAudit, isPassiveOsint, stepCard,
 }) => {
-  // The backend owns phase changes. Tool starts update the activity line only;
-  // refused calls cannot advance the engagement or imply access that never happened.
-  const ATTACK_NODES = [
-    { key: "recon", label: "Recon", icon: "ph-binoculars" },
-    { key: "validate", label: "Validate", icon: "ph-seal-check" },
-    { key: "exploit", label: "Exploit", icon: "ph-flask" },
-    { key: "report", label: "Report", icon: "ph-file-text" },
-  ];
-  // Mirrors bridge.py's _RT_EXPLOIT_TOOL_NAMES. These active primitives drive
-  // the attack rail when they run, including recon_auth_spray (recon_-prefixed,
-  // but really an attack).
-  const RT_EXPLOIT_TOOLS = new Set([
-    "http_request", "recon_auth_spray", "jwt_tool", "sql_injection",
-    "fuzz", "batch_probe", "tcp_send",
+  const TOOLS = new Set([
+    "http_request", "observe_response", "rt_browser", "rt_access_check", "jwt_tool", "sql_injection", "fuzz",
+    "batch_probe", "tcp_send", "cors_probe", "encode_decode", "scan_js_secrets", "validate_finding",
+    "review_finding", "compare_evidence", "record_finding", "sandbox_sqlmap", "sandbox_nmap", "rt_generate_report",
+    // its own scripts and lookups during a test are steps too
+    "run_python", "powershell", "sandbox_shell", "web_fetch", "web_search",
   ]);
-  const RT_WORKFLOW_TOOLS = new Set([
-    "validate_finding", "record_finding", "sandbox_sqlmap", "rt_generate_report",
-  ]);
-  function isExploitTool(name) { return RT_EXPLOIT_TOOLS.has(name); }
-  function isRedTeamTool(name) {
-    return !!name && (name.startsWith("recon_") || name === "encode_decode"
-      || name === "scan_js_secrets" || isExploitTool(name) || RT_WORKFLOW_TOOLS.has(name));
-  }
+  const shows = (name) => !!name && (TOOLS.has(name) || name.startsWith("recon_"));
+
+  const SEVERITY = ["critical", "high", "medium", "low", "info"];
+  const CONFIRMED = new Set(["validated", "reproduced"]);
+  const serious = (f) => SEVERITY.indexOf(f.severity) < 3;
+  const LIST_MAX = 8;
+
   function isAttackRailEnabled(row) {
     return row?._attackRailEnabled === true;
   }
-  // Short path helper: strip scheme+host, keep path+query, cap length.
-  function arPath(u, cap = 40) {
-    u = String(u || "");
-    u = u.replace(/^https?:\/\/[^/]+/i, "") || u;
-    return u.length > cap ? u.slice(0, cap) + "…" : u;
-  }
-  function attackActivitySummary(name, args) {
-    args = args || {};
-    if (name === "validate_finding") {
-      return `validating → ${arPath(args.url || args.target, 52) || "finding"}`;
-    }
-    if (name === "record_finding") {
-      return `evidence ledger → ${String(args.title || "finding").slice(0, 52)}`;
-    }
-    if (name === "sandbox_sqlmap") {
-      return `sqlmap verification → ${arPath(args.url, 48) || "target"}`;
-    }
-    if (name === "rt_generate_report") {
-      return "report → assembling evidence and findings";
-    }
-    if (name === "scan_js_secrets") {
-      return `frontend audit → ${arPath(args.url || args.target, 46) || "page"}`;
-    }
-    if (name === "http_request") {
-      const m = (args.method || "GET").toUpperCase();
-      return `http_request → ${m} ${arPath(args.url || args.target, 44) || "/"}`;
-    }
-    if (name === "encode_decode") {
-      return `encode_decode → ${args.scheme || "base64"} ${args.operation || "encode"}`;
-    }
-    if (name === "sql_injection") {
-      const p = args.param ? `${args.param} @ ` : "";
-      return `sql_injection → ${p}${arPath(args.url) || "?"}`;
-    }
-    if (name === "fuzz") {
-      const p = args.param ? `${args.param} ` : "";
-      return `fuzz → ${p}${arPath(args.url) || "FUZZ"}`;
-    }
-    if (name === "jwt_tool") {
-      return `jwt_tool → ${args.operation || "decode"}`;
-    }
-    if (name === "batch_probe") {
-      const n = Array.isArray(args.targets) ? args.targets.length : 0;
-      const cls = args.probe || (Array.isArray(args.payloads) ? "custom" : "probe");
-      return `batch_probe → ${cls}${n ? ` ×${n}` : ""}`;
-    }
-    if (name === "tcp_send") {
-      const port = args.port ? `:${args.port}` : "";
-      return `tcp_send → ${args.host || args.target || ""}${port}`;
-    }
-    if (name === "recon_auth_spray") {
-      const m = args.mode ? `${args.mode} ` : "";
-      return `auth_spray → ${m}${arPath(args.url || args.target) || String(args.url || args.target || "")}`;
-    }
-    if (name && name.startsWith("recon_")) {
-      return `${name} → ${args.url || args.target || args.domain || args.host || ""}`;
-    }
-    return name || "";
-  }
-  function fmtElapsed(ms) {
-    const s = Math.max(0, Math.floor(ms / 1000));
-    const p = (n) => String(n).padStart(2, "0");
-    return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
-  }
-  // Current-action line. Split the "cmd → target" summary so the arrow + target
-  // can be tinted separately (matches the mockup), falling back to plain cmd.
-  function setAttackActivity(rail, name, args) {
-    const el = rail.querySelector(".ar-activity-text");
-    if (!el) return;
-    const summary = attackActivitySummary(name, args);
-    const cut = summary.indexOf(" → ");
-    if (cut >= 0) {
-      el.innerHTML =
-        `<span class="ar-cmd">${esc(summary.slice(0, cut))}</span>` +
-        `<span class="ar-arrow">→</span>` +
-        `<span class="ar-target">${esc(summary.slice(cut + 3))}</span>`;
-    } else {
-      el.innerHTML = `<span class="ar-cmd">${esc(summary)}</span>`;
-    }
-  }
+  const railOf = (row) => row?.querySelector(".attack-rail") || document.querySelector("#revealer-deck .attack-rail");
+  const cardOf = (row) => railOf(row)?._card || null;
+
   function ensureAttackRail(row, mission = {}) {
     if (!row || !isAttackRailEnabled(row)) return null;
-    let rail = row.querySelector(".attack-rail") || document.querySelector("#revealer-deck .attack-rail");
-    if (rail) {
-      const target = rail.querySelector(".ar-target-title");
-      if (target && mission.target) target.textContent = mission.target;
-      return rail;
+    const made = cardOf(row);
+    if (made) {
+      made.who(mission.target);
+      return made;
     }
-    const toolStack = row.querySelector(".tool-stack");
-    rail = document.createElement("div");
-    rail.className = "attack-rail is-running";
-    rail.dataset.phase = mission.phase === "exploit" ? "exploit" : "recon";
-    rail.dataset.missionPhase = rail.dataset.phase;
-    rail.dataset.status = mission.status || "active";
-    rail.dataset.running = "0";
-    rail.dataset.flagsraw = "0";
-    rail.dataset.start = String(Date.now());
-    const nodesHtml = ATTACK_NODES.map((n, i) =>
-      `<div class="ar-node is-pending" data-i="${i}" data-phase="${n.key}">` +
-        `<span class="ar-dot"><i class="ph ${n.icon}"></i><span class="ar-check"><i class="ph ph-check"></i></span></span>` +
-        `<span class="ar-label">${n.label}</span>` +
-      `</div>` +
-      (i < ATTACK_NODES.length - 1 ? `<span class="ar-seg" data-s="${i}"></span>` : "")
-    ).join("");
-    rail.innerHTML =
-      `<div class="ar-head">` +
-        `<div class="ar-heading"><span class="ar-kicker">Security assessment</span>` +
-        `<span class="ar-target-title">${esc(mission.target || "Authorized engagement")}</span></div>` +
-        // Evidence stays hidden until the backend observes a concrete FLAG.
-        `<span class="ar-state"><span class="ar-state-dot"></span><span class="ar-state-text">In progress</span></span>` +
-      `</div>` +
-      `<div class="ar-summary"><strong class="ar-phase">Recon</strong><canvas class="ar-strip" aria-hidden="true"></canvas><span class="ar-elapsed">00:00:00</span></div>` +
-      `<div class="ar-activity"><span class="ar-pulse live"></span><span class="ar-activity-text">Preparing scoped assessment</span></div>` +
-      `<details class="ar-details"><summary>Assessment details</summary><div class="ar-track">${nodesHtml}</div><div class="ar-foot">` +
-        `<span class="ar-meta ar-flags" hidden>Evidence <strong class="ar-flag-count"></strong></span>` +
-      `</div><p class="ar-phase-history"></p><p class="ar-coverage-note">Stages show activity, not verified coverage. Report generation closes the engagement.</p></details>`;
-    
+    const card = stepCard.create({
+      name: "attack-rail", kind: "Security assessment", who: mission.target || "Authorized engagement",
+      parts: { kind: "ar-kicker", who: "ar-target-title", state: "ar-state-text" },
+    });
+    card.findings = new Map();
+    card.access = 0;
+    card.state("In progress");
     const deck = document.getElementById("revealer-deck");
+    const toolStack = row.querySelector(".tool-stack");
     if (deck) {
-      rail.classList.add("revealer-card");
-      deck.appendChild(rail);
+      card.el.classList.add("revealer-card");
+      deck.appendChild(card.el);
+    } else if (toolStack?.parentNode) toolStack.parentNode.insertBefore(card.el, toolStack);
+    else row.appendChild(card.el);
+    return card;
+  }
+
+  // Confirmed ones count as findings; the rest wait for proof and say so.
+  function findingRow(f) {
+    const sure = CONFIRMED.has(f.status);
+    return { text: f.title, strong: sure, result: sure ? f.severity : "to confirm",
+      tone: sure ? (serious(f) ? "hot" : "") : "warm" };
+  }
+  function count(card) {
+    const all = [...card.findings.values()];
+    const sure = all.filter(f => CONFIRMED.has(f.status));
+    if (sure.length) card.sum(stepCard.plural(sure.length, "finding"), sure.some(serious) ? "hot" : "");
+    else card.sum(all.length ? `${all.length} to confirm` : "", "warm");
+  }
+  function finding(card, result) {
+    const f = result?.finding;
+    if (!f?.id || !f.title) return;
+    const before = card.findings.get(f.id);
+    const now = { title: String(f.title), severity: String(f.severity || "info"), status: String(f.status || "candidate") };
+    if (now.status === "false_positive" || now.status === "mitigated") {
+      card.findings.delete(f.id);
+      card.note(now.title, { result: now.status === "mitigated" ? "fixed" : "false alarm" });
     } else {
-      if (toolStack && toolStack.parentNode) toolStack.parentNode.insertBefore(rail, toolStack);
-      else row.appendChild(rail);
+      card.findings.set(f.id, now);
+      if (!before || before.status !== now.status || before.severity !== now.severity) card.note(now.title, findingRow(now));
     }
-    rail._viz = window.AccRtViz?.phases(rail.querySelector(".ar-strip")) || null;
-    // Live elapsed clock freezes when the engagement closes or the turn ends,
-    // and the phase track settles with it.
-    const tick = () => {
-      if (!document.body.contains(rail)) { clearInterval(rail._timer); return; }
-      const frozen = rail.dataset.status === "closed" || !state.streaming;
-      if (!frozen) rail.dataset.elapsed = String(Date.now() - (+rail.dataset.start || Date.now()));
-      const el = rail.querySelector(".ar-elapsed");
-      if (el) el.textContent = fmtElapsed(+(rail.dataset.elapsed || 0));
-      if (frozen) {
-        clearInterval(rail._timer);
-        rail._viz?.update({ live: false });
-      }
-    };
-    rail._timer = setInterval(tick, 1000);
-    tick();
-    renderRail(rail);
-    return rail;
+    count(card);
   }
-  function renderRail(rail) {
-    const active = Math.max(0, ATTACK_NODES.findIndex(n => n.key === rail.dataset.phase));
-    const closed = rail.dataset.status === "closed";
-    const history = rail._phaseHistory || (rail._phaseHistory = []);
-    const phase = ATTACK_NODES[active]?.label || "Recon";
-    if (history.at(-1) !== phase) history.push(phase);
-    const historyEl = rail.querySelector(".ar-phase-history");
-    if (historyEl) historyEl.textContent = `Observed phases: ${history.join(" → ")}`;
-    rail.querySelectorAll(".ar-node").forEach((el) => {
-      const i = +el.dataset.i;
-      el.classList.toggle("is-active", !closed && i === active);
-      el.classList.toggle("is-done", false);
-      el.classList.toggle("is-pending", closed || i !== active);
-    });
-    rail.querySelectorAll(".ar-seg").forEach((el) => {
-      const s = +el.dataset.s;
-      el.classList.toggle("is-done", false);
-      el.classList.toggle("is-active", !closed && active === s);
-    });
-    // Keep evidence counts hidden at zero.
-    const flagsRaw = +(rail.dataset.flagsraw || 0);
-    const flagsWrap = rail.querySelector(".ar-flags");
-    if (flagsWrap) flagsWrap.hidden = flagsRaw <= 0;
-    const fc = rail.querySelector(".ar-flag-count");
-    if (fc) fc.textContent = `${flagsRaw} confirmed`;
-    // Status reflects actual work, policy holds, and server-side closure.
-    const complete = closed;
-    const live = rail.querySelector(".ar-pulse")?.classList.contains("live");
-    const phaseEl = rail.querySelector(".ar-phase");
-    if (phaseEl) phaseEl.textContent = ATTACK_NODES[active]?.label || "Recon";
-    const stateEl = rail.querySelector(".ar-state-text");
-    if (stateEl) stateEl.textContent = complete ? "Closed"
-      : rail.dataset.state === "guarded" ? "Policy guarded"
-      : live ? "In progress" : "Engagement active";
-    rail.classList.toggle("has-flags", flagsRaw > 0);
-    rail.classList.toggle("is-running", live && !complete);
-    rail.classList.toggle("is-guarded", rail.dataset.state === "guarded" && !complete);
-    rail.classList.toggle("is-complete", complete);
-    rail._viz?.update({
-      active,
-      visited: history.map(label => ATTACK_NODES.findIndex(n => n.label === label)).filter(i => i >= 0),
-      closed: complete,
-      guarded: rail.dataset.state === "guarded",
-      flags: flagsRaw,
-      live: !complete && !!state.streaming,
-    });
+
+  function settle(card, last, state) {
+    const rank = (f) => (CONFIRMED.has(f.status) ? 0 : 10) + Math.max(0, SEVERITY.indexOf(f.severity));
+    const found = [...card.findings.values()].sort((a, b) => rank(a) - rank(b));
+    const rows = found.slice(0, LIST_MAX).map(findingRow);
+    if (found.length > LIST_MAX) rows.push({ text: `And ${found.length - LIST_MAX} more`, result: "in the report" });
+    if (card.access) rows.unshift({ text: "Got in, with proof", strong: true, tone: "hot", result: card.access > 1 ? `${card.access} times` : "" });
+    if (!rows.length) rows.push({ text: "Nothing confirmed" });
+    card.settle([...rows, last], state);
   }
-  function attackRailToolStart(row, name, args) {
-    // Tool starts update activity. They do not authorize or complete a phase.
-    if (!isAttackRailEnabled(row) || !isRedTeamTool(name)
-        || isPassiveOsint(row) || isFrontendSecretAudit(row)) return;
-    const rail = ensureAttackRail(row);
-    if (!rail) return;
-    rail.dataset.state = "active";
-    rail.dataset.running = String(+(rail.dataset.running || 0) + 1);
-    if (name === "validate_finding" || name === "sandbox_sqlmap") rail.dataset.phase = "validate";
-    if (name === "rt_generate_report") rail.dataset.phase = "report";
-    setAttackActivity(rail, name, args);
-    rail.querySelector(".ar-pulse")?.classList.add("live");
-    renderRail(rail);
-    rail._viz?.probe("out");
+
+  function attackRailToolStart(row, name, args, callId) {
+    if (!isAttackRailEnabled(row) || !shows(name) || isPassiveOsint(row) || isFrontendSecretAudit(row)) return;
+    const card = ensureAttackRail(row);
+    if (!card || name === "record_finding") return;
+    card.start(stepCard.describe(name, args), { key: callId, tool: name });
+    card.state("In progress");
   }
-  function attackRailToolResult(row, name, result) {
-    if (!isAttackRailEnabled(row) || !isRedTeamTool(name) || isFrontendSecretAudit(row)) return;
-    const rail = (row && row.querySelector(".attack-rail"))
-      || document.querySelector("#revealer-deck .attack-rail");
-    if (!rail) return;
-    rail.dataset.running = String(Math.max(0, +(rail.dataset.running || 0) - 1));
-    if (+rail.dataset.running === 0) rail.querySelector(".ar-pulse")?.classList.remove("live");
-    const failed = !!(result && (result.error || result.ok === false));
-    // the response travels back down the track; a held call hits the wall
-    rail._viz?.probe(result?.scope_blocked ? "blocked" : failed ? "fail" : "back");
-    if (result && result.scope_blocked) {
-      rail.dataset.state = "guarded";
-      const activity = rail.querySelector(".ar-activity-text");
-      if (activity) activity.textContent = "Action held by engagement policy";
-    } else if (name === "validate_finding" && (!result || result.likely_real !== true)) {
-      rail.dataset.phase = rail.dataset.missionPhase || "recon";
-    } else if (name === "sandbox_sqlmap" && (!result || result.injectable !== true)) {
-      rail.dataset.phase = rail.dataset.missionPhase || "recon";
-    } else if (name === "rt_generate_report") {
-      if (result && result.mission_status === "closed") {
-        attackRailMission(row, { status: "closed", phase: "report", report: result.report });
-        return;
-      }
-      if (failed) rail.dataset.phase = rail.dataset.missionPhase || "recon";
-    } else if (isExploitTool(name) && !failed) {
-      rail.dataset.phase = "exploit";
-      rail.dataset.missionPhase = "exploit";
+  function attackRailToolResult(row, name, result, callId) {
+    if (!isAttackRailEnabled(row) || !shows(name) || isFrontendSecretAudit(row)) return;
+    const card = cardOf(row);
+    if (!card) return;
+    if (name === "record_finding") { finding(card, result); return; }
+    card.finish(stepCard.outcome(name, result), { key: callId, tool: name });
+    if (result?.scope_blocked) card.state("Held back by the rules");
+    if (name === "rt_generate_report" && result?.mission_status === "closed") {
+      const open = Math.max(0, Number(result.unresolved_planned_checks) || 0);
+      settle(card, { text: "Report ready", result: open ? `${stepCard.plural(open, "check")} left open` : "" }, "Report ready");
     }
-    renderRail(rail);
   }
   function attackRailMission(row, mission) {
     if (!isAttackRailEnabled(row)) return;
-    const rail = ensureAttackRail(row, mission || {});
-    if (!rail) return;
-    const target = rail.querySelector(".ar-target-title");
-    if (target && mission?.target) target.textContent = mission.target;
-    if (mission?.phase === "exploit") {
-      rail.dataset.phase = "exploit";
-      rail.dataset.missionPhase = "exploit";
-    }
-    if (mission?.status === "closed") {
-      rail.dataset.status = "closed";
-      rail.dataset.phase = "report";
-      rail.dataset.running = "0";
-      rail.querySelector(".ar-pulse")?.classList.remove("live");
-      const activity = rail.querySelector(".ar-activity-text");
-      if (activity) activity.textContent = mission.report ? "Report ready" : "Engagement closed";
-      if (rail._timer) clearInterval(rail._timer);
-    }
-    renderRail(rail);
+    const closed = mission?.status === "closed";
+    if (closed && !cardOf(row)) return;       // a talk about a finished run needs no card
+    const card = ensureAttackRail(row, mission || {});
+    if (closed) settle(card, { text: mission.report ? "Report ready" : "Closed" }, mission.report ? "Report ready" : "Closed");
   }
   function attackRailFinalize(row) {
     if (!isAttackRailEnabled(row)) return;
-    const rail = (row && row.querySelector(".attack-rail"))
-      || document.querySelector("#revealer-deck .attack-rail");
-    if (!rail || rail.dataset.status === "closed") return;
-    rail.dataset.running = "0";
-    rail.querySelector(".ar-pulse")?.classList.remove("live");
-    renderRail(rail);
-    rail._viz?.update({ live: false });
+    const card = cardOf(row);
+    if (card && !card.done) settle(card, { text: "Stopped, no report yet" }, "Stopped, no report yet");
   }
   function attackRailBreach(row, stage) {
     if (!isAttackRailEnabled(row)) return;
-    const rail = (row && row.querySelector(".attack-rail")) || document.querySelector("#revealer-deck .attack-rail");
-    if (!rail) return;
-    const raw = Math.max(1, parseInt(stage, 10) || 1);
-    rail.dataset.flagsraw = String(Math.max(+(rail.dataset.flagsraw || 0), raw));
-    rail.dataset.phase = "exploit";
-    rail.dataset.missionPhase = "exploit";
-    const activity = rail.querySelector(".ar-activity-text");
-    if (activity) activity.textContent = "Confirmed access evidence captured";
-    renderRail(rail);
+    const card = cardOf(row);
+    if (!card) return;
+    card.access = Math.max(card.access, parseInt(stage, 10) || 1);
+    card.note("Got in, with proof", { strong: true, tone: "hot", result: "" });
+  }
+  function attackRailNote(row, text) {
+    ensureAttackRail(row)?.note(text);
   }
   return {
-    isAttackRailEnabled, ensureAttackRail, renderRail, attackRailToolStart, attackRailToolResult,
-    attackRailMission, attackRailFinalize, attackRailBreach,
+    isAttackRailEnabled, attackRailToolStart, attackRailToolResult,
+    attackRailMission, attackRailFinalize, attackRailBreach, attackRailNote,
   };
 };

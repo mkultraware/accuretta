@@ -99,12 +99,8 @@ def recommended_settings(model: str) -> dict:
             "num_gpu": 99,
             "num_batch": 512,
             "num_thread": 0,
-    "num_predict": -1,              # -1 = no explicit cap (llama-server may then run to n_ctx).
-                                    # `max_output_tokens` below is the harness-enforced ceiling.
-    "max_output_tokens": 8192,      # Hard cap on a single generation. num_predict=-1 (unbounded) lets a
-                                    # model sail to n_ctx ("re-answer forever" loops); this default ceiling
-                                    # bounds one answer, and run_chat_turn further clamps it to the reserved
-                                    # headroom so it can never overflow the slot. -1 = truly unbounded.
+    "num_predict": -1,              # -1 = no limit: the model writes until it is done or the
+                                    # context is full (repeat_guard.py stops one that is stuck).
             "temperature": 0.7,
             "top_p": 0.9,
             "keep_alive": "30m",

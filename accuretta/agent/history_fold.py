@@ -461,6 +461,8 @@ def _mid_turn_fold(chat_id: str, conversation: list[dict], start_len: int,
         if im.get("_steering_id"):
             persisted["_steering_id"] = im["_steering_id"]
             persisted["images"] = im.get("_steering_images", [])
+            if im.get("_steer_continue"):
+                persisted["_steer_continue"] = True   # replayed with its note (_replay_wire_msg)
         if role == "assistant":
             persisted["_internal"] = True
             if im.get("_steer_partial"):

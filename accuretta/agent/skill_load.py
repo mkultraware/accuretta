@@ -10,6 +10,7 @@ from accuretta.agent.skills import _read_skill_body
 from accuretta.agent.skills import _scan_skills
 from accuretta.core.chats import _get_current_chat
 from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 from accuretta.core.events import broadcast_event
 from accuretta.core.paths import CHATS_FILE
 from accuretta.core.persistence import save_json
@@ -63,7 +64,7 @@ def tool_load_skill(args: dict) -> dict:
     replaced = None
     if chat_id:
         try:
-            prev = (get_chats().get("chats") or {}).get(chat_id, {}).get("active_skill")
+            prev = (read_chat(chat_id) or {}).get("active_skill")
             if prev and prev != name:
                 replaced = prev
         except Exception:

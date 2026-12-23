@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from accuretta.security.page_file_use import only_reads
 from accuretta.security.web_taint import _WEB_TAINT_WINDOW_S
 from accuretta.security.web_taint import _norm_web
 from accuretta.security.web_taint import _recent_web_taint
@@ -56,6 +57,11 @@ _DOWNLOAD_RUN_RE = re.compile(
     re.IGNORECASE)
 
 
+# `curl.exe` is the download tool itself. Its .exe read as a downloaded program, so on
+# Windows every check of a local server asked (2026-12-23).
+_FETCH_TOOL_EXE_RE = re.compile(r"\b(curl|wget|bitsadmin|certutil)\.exe\b", re.IGNORECASE)
+
+
 def _web_guard_reason(kind: str | None, command: str, details: dict | None = None) -> str | None:
     """Why this action must ask because of web content, or None."""
     details = details or {}
@@ -63,7 +69,7 @@ def _web_guard_reason(kind: str | None, command: str, details: dict | None = Non
         return None
     cmd = str(command or "")
     if kind in _SOFT_COMMAND_KINDS or kind == "remote_shell":
-        if _DOWNLOAD_RUN_RE.search(cmd):
+        if _DOWNLOAD_RUN_RE.search(_FETCH_TOOL_EXE_RE.sub(r"\1", cmd)):
             return "downloads something and runs it, after reading a web page"
         if _web_copied(cmd):
             return "this command comes from a web page"
@@ -72,7 +78,12 @@ def _web_guard_reason(kind: str | None, command: str, details: dict | None = Non
             derived = [p for p, t in _web_derived_paths.items()
                        if time.time() - t < _WEB_TAINT_WINDOW_S]
         if any(os.path.basename(p) in low for p in derived):
-            return "runs a file whose content came from a web page"
+            reads, copies = only_reads(cmd, posix=kind in ("sandbox", "remote_shell"))
+            if not reads:
+                return "runs a file whose content came from a web page"
+            # The text it copied elsewhere is page text there too.
+            with _web_taint_lock:
+                _web_derived_paths.update((os.path.normcase(name), time.time()) for name in copies)
         return None
     if kind == "mcp_install":
         # Adding an MCP server runs its package. One the user didn't paste or name

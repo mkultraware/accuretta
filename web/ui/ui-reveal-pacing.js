@@ -101,7 +101,9 @@ window.Acc.sections["reveal-pacing"] = ({
   function streamPaceFinish(row) {
     if (!row || row._streamClosed) return;
     const p = row._pace;
-    if (p && p.ctx && row.isConnected && p.shown < p.ctx.getBuf().length) {
+    // Text still in the one-line note goes to the reply, as the saved chat has it.
+    if (p && p.ctx && row.isConnected && (row._noteHeld || p.shown < p.ctx.getBuf().length)) {
+      row._noteRelease = true;
       p.shown = p.ctx.getBuf().length;
       row._lastStreamPaint = 0;
       try { paintStreamDelta(p.ctx); } catch (e) { console.error("stream paint failed", e); }

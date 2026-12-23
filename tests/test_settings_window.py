@@ -124,7 +124,7 @@ class SettingsWindowContractTests(unittest.TestCase):
     def test_storage_clear_is_for_this_machine_only(self):
         src = app_source()
         route = src[src.index('if p == "/api/storage/clear":'):]
-        self.assertIn("if not self._peer_is_loopback():", route[:200])
+        self.assertIn("if not self._from_this_pc():", route[:200])
 
 
 class SidebarContractTests(unittest.TestCase):
@@ -219,7 +219,9 @@ class WebSearchTreeTests(unittest.TestCase):
     def test_a_search_only_card_reads_as_a_tree(self):
         sync = APP[APP.index("  function tcardSync(group) {"):]
         sync = sync[:sync.index("\n  }\n")]
-        self.assertIn('const searchOnly = rows.length > 0 && rows.every(r => r.dataset.name === "web_search");', sync)
+        # a file being written (group._drafts) ends the search-only look
+        self.assertIn('const searchOnly = rows.length > 0 && !group._drafts?.size'
+                      ' && rows.every(r => r.dataset.name === "web_search");', sync)
         self.assertIn('searchOnly ? "Searching the web"', sync)
         self.assertIn('`Ran ${calls} search${calls === 1 ? "" : "es"}`', sync)
         # Sources opens the row's result chips; the test hook is gone

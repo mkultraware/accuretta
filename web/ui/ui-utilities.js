@@ -198,12 +198,27 @@ window.Acc.sections["utilities"] = ({
     }
   }
 
+  // A big model takes minutes to load. A phone drops a request that long, or one its
+  // screen locked on, while the PC carries on: ask the PC how the load went instead.
+  async function followModelLoad(modelPath) {
+    const error = new Error("no answer from the PC. Check the connection and try again.");
+    for (let unanswered = 0; unanswered < 20;) {
+      await new Promise(done => setTimeout(done, 1500));
+      let load;
+      try { load = await api("/api/models/load"); unanswered = 0; } catch { unanswered += 1; continue; }
+      if (load?.path !== modelPath) throw error;   // it never reached the PC
+      state.modelLoad = load;
+      if (load.state !== "loading") return { ok: load.state === "ready", ready: load.state === "ready", error: load.error };
+    }
+    throw error;
+  }
+
   async function requestModelLoad(modelPath) {
     const result = await api("/api/models/load", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path: modelPath }),
-    });
+    }).catch(() => followModelLoad(modelPath));
     if (!result?.ok || !result?.ready) {
       throw new Error(result?.error || "llama-server did not report the model ready");
     }

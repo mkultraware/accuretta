@@ -6,9 +6,14 @@ downloads the newest official release for the same backend (CUDA, Vulkan or CPU)
 into the app's own folder, checks that the new build runs and knows the loaded
 model's architecture, then switches to it and restarts the model on it. When the
 model doesn't come up on the new build, the old one is put back and the model
-restarted on it. The previous build is kept as a fallback; older ones the app
-downloaded itself are removed. Builds the user installed elsewhere are never
-touched.
+restarted on it.
+
+Where the new build ends up depends on the saved path. A llama.cpp folder of the
+user's own is updated in place (llama_in_place): same path, with the build that
+was there kept in a folder beside it. A build the app downloaded itself lives in
+a folder per release, so there the path moves to the new one. The previous build
+is kept as a fallback; older ones the app downloaded itself are removed, never
+one the user brought.
 """
 from __future__ import annotations
 
@@ -34,6 +39,9 @@ from accuretta.runtime.llama_bin import find_llama_bin
 from accuretta.runtime.llama_bin import llama_lacks
 from accuretta.runtime.llama_download import MANAGED_LLAMA_DIR
 from accuretta.runtime.llama_download import fetch_llama_release
+from accuretta.runtime.llama_in_place import InPlaceUpdate
+from accuretta.runtime.llama_in_place import check_writable
+from accuretta.runtime.llama_in_place import update_folder
 from accuretta.runtime.llama_process import _llama
 from accuretta.runtime.llama_releases import _latest_llama_release_assets
 from accuretta.runtime.maya_find import _maya_engine_for
@@ -124,6 +132,12 @@ def _install_root(server: str) -> Path | None:
     return MANAGED_LLAMA_DIR / rel.parts[0] / rel.parts[1] if len(rel.parts) >= 3 else None
 
 
+def _own_folder(server: str) -> Path | None:
+    """The user's own llama.cpp folder that an update goes into, or None when the
+    update gets a folder in the app's own download place."""
+    return None if not server or _install_root(server) is not None else update_folder(server)
+
+
 def _latest(kind: str, force: bool = False) -> dict:
     now = time.time()
     cached = _LATEST.get(kind)
@@ -164,6 +178,7 @@ def llama_update_status(check: bool = False) -> dict:
         "kind": kind,
         "build": build,
         "managed": _install_root(server) is not None if server else False,
+        "folder": str(_own_folder(server) or ""),
         "latest": latest.get("tag", ""),
         "latest_build": latest_build,
         "available": bool(latest_build and latest_build > build),
@@ -230,6 +245,7 @@ def _prune(keep: list[str]) -> None:
 
 def _run_update(old_server: str) -> None:
     new_server = ""
+    placed: InPlaceUpdate | None = None
     try:
         kind = llama_build_kind(old_server) or "CPU"
         old_build = llama_build_number(old_server)
@@ -243,6 +259,9 @@ def _run_update(old_server: str) -> None:
                  finished_at=int(time.time()))
             return
 
+        folder = _own_folder(old_server)
+        if folder is not None:
+            check_writable(folder)           # before downloading 700 MB for nothing
         tag, server = fetch_llama_release(kind, UPDATE_STATE, UPDATE_LOCK, release=(tag, latest["assets"]))
         new_server = str(server.resolve())
 
@@ -261,26 +280,48 @@ def _run_update(old_server: str) -> None:
                 raise RuntimeError(f"the new build doesn't know your model's "
                                    + (lacks if lacks.endswith(" tokenizer") else f"architecture ({lacks})"))
 
+        if folder is not None:
+            placed = InPlaceUpdate(old_server, folder, old_build)
+            placed.prepare(new_server, tag, got, kind)
+
         _set(status="waiting")
         if on_llama and not _wait_until_idle():
             raise RuntimeError("the model stayed busy for 10 minutes; try again when it's idle")
 
         _set(status="switching")
-        _save_llama_bin(new_server)
+        if placed is not None:
+            target = str(placed.commit())
+            if get_settings().get("llama_bin") != old_server or Path(old_server).resolve() != Path(target):
+                _save_llama_bin(target)
+        else:
+            target = new_server
+            _save_llama_bin(target)
         if on_llama:
             res = _llama.start(model, wait_seconds=_wait_seconds(model))
             if not res.get("ok"):
                 reason = str(res.get("error") or "it didn't start")[:200]
+                if placed is not None:
+                    placed.undo()
                 _save_llama_bin(old_server)
                 back = _llama.start(model, wait_seconds=_wait_seconds(model))
                 broadcast_event({"type": "models:update", "loaded_model": model if back.get("ok") else ""})
                 raise RuntimeError(f"your model didn't start on b{got} ({reason}); went back to "
                                    f"b{old_build or '?'}" + ("" if back.get("ok") else ", which didn't start either"))
             broadcast_event({"type": "models:update", "loaded_model": model})
-        _prune([new_server, old_server])
-        _set(status="done", message=f"llama.cpp updated from b{old_build or '?'} to b{got}.",
-             finished_at=int(time.time()))
+        message = f"llama.cpp updated from b{old_build or '?'} to b{got}."
+        if placed is not None:
+            message += f" It's in {placed.folder}, and the old build is kept in {placed.backup}."
+            done, placed = placed, None      # from here on there's nothing to undo
+            done.finish()
+        _prune([target, old_server])
+        _set(status="done", message=message, finished_at=int(time.time()))
     except Exception as exc:
+        if placed is not None:
+            try:
+                placed.undo()
+            except OSError as undo_exc:
+                exc = RuntimeError(f"{exc}; and putting the old build back failed ({undo_exc}). "
+                                   f"Its files are in {placed.backup}")
         root = _install_root(new_server) if new_server else None
         if root is not None and root != _install_root(old_server):
             shutil.rmtree(root, ignore_errors=True)

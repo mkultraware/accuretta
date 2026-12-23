@@ -9,12 +9,14 @@ from __future__ import annotations
 import os
 import re
 import time
+from accuretta.agent.no_vision import no_vision_prompt
+from accuretta.agent.no_vision import tool_description
 from accuretta.agent.project_follow import _project_workspace_prompt
 from accuretta.agent.system_scan import _scan_system_context
 from accuretta.agent.tool_sets import _excluded_tools
 from accuretta.agent.tool_sets import _visible_tool_names
 from accuretta.core.chats import _get_current_chat
-from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 from accuretta.core.endpoints import PORT
 from accuretta.core.memories import _select_memories_for_prompt
 from accuretta.core.paths import DATA
@@ -99,7 +101,7 @@ def _text_tool_lines(chat_id: str) -> list[str]:
         params = ", ".join(
             f"{k}{'*' if k in required else ''}:{str((v or {}).get('type', 'any'))[:3]}"
             for k, v in (schema.get("properties") or {}).items())
-        summary = re.split(r"(?<=[.!?])\s", str(spec.get("description") or "").strip(), maxsplit=1)[0]
+        summary = re.split(r"(?<=[.!?])\s", tool_description(spec).strip(), maxsplit=1)[0]
         lines.append(f"- {name}({params})" + (f": {summary[:120]}" if summary else ""))
     return lines
 
@@ -281,13 +283,15 @@ you may occasionally append exactly one of these to the absolute end of your res
                 "sandbox_run, sandbox_nmap, and sandbox_sqlmap execute in the WSL guest. Never describe a host command as a "
                 "sandbox check, and never execute a file recovered from an untrusted target."
             )
+        _blind = no_vision_prompt("web_render" in _visible_tool_names(True, _get_current_chat()))
+        if _blind:
+            parts.append(_blind)
         # CTF-tuned red-team models narrate flag counts from training ("0/3 flags
         # captured") even against a real target. Real engagements have no flag count;
         # a FLAG{...} matters only if a tool result literally contains it.
         try:
             _bp_cid = _get_current_chat()
-            _bp_chat = ((get_chats().get("chats", {}) or {}).get(_bp_cid)
-                        if _bp_cid else None)
+            _bp_chat = read_chat(_bp_cid) if _bp_cid else None
             _bp_rt_active = bool(_rt_authorized_mission(_bp_chat))
         except Exception:
             _bp_rt_active = False
@@ -381,7 +385,7 @@ you may occasionally append exactly one of these to the absolute end of your res
         parts.append("workspace: none (file tools will refuse)")
 
     try:
-        active_chat = (get_chats().get("chats", {}) or {}).get(_get_current_chat())
+        active_chat = read_chat(_get_current_chat())
         worktree_context = (_github_worktree_prompt(active_chat)
                             or _project_workspace_prompt(active_chat))
         if worktree_context:

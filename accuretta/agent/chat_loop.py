@@ -36,6 +36,7 @@ from accuretta.agent.history_fold import _mid_turn_fold
 from accuretta.agent.history_fold import _summary_trigger_limit
 from accuretta.agent.invalid_calls import _invalid_tool_path
 from accuretta.agent.invalid_calls import _missing_required_tool_args
+from accuretta.agent.kept_result import KeptResult
 from accuretta.agent.llama_request import _LLAMA_FIRST_TOKEN_TIMEOUT_S
 from accuretta.agent.llama_request import _LLAMA_STALL_TIMEOUT_S
 from accuretta.agent.llama_request import _MODEL_LOAD_WAIT_S
@@ -68,6 +69,8 @@ from accuretta.agent.thinking_recovery import _with_thinking_note
 from accuretta.agent.token_budget import CHARS_PER_TOKEN
 from accuretta.agent.token_budget import _StateNotes
 from accuretta.agent.token_budget import _count_msg_tokens
+from accuretta.agent.token_budget import _live_speed
+from accuretta.agent.token_budget import _note_reply_counts
 from accuretta.agent.token_budget import truncate_messages
 from accuretta.agent.tool_call_parse import _normalize_tool_argument_shapes
 from accuretta.agent.tool_call_parse import _tool_text_view
@@ -105,7 +108,6 @@ from accuretta.agent.turn_journal import _build_continuity_state
 from accuretta.agent.turn_notes import _COMPACTION_STOP_MESSAGE
 from accuretta.agent.turn_notes import _MAYA_LOOP_STOP_NOTE
 from accuretta.agent.turn_notes import _ROUND_LIMIT_ANSWER_NOTE
-from accuretta.agent.turn_notes import _with_steer_continue_note
 from accuretta.agent.turn_records import _chat_live_activity
 from accuretta.agent.turn_records import _chat_live_activity_lock
 from accuretta.agent.turn_records import _context_trim_last_notice_by_chat
@@ -145,6 +147,7 @@ from accuretta.core.cancels import _unregister_cancel
 from accuretta.core.chat_events import _chat_emitters
 from accuretta.core.chats import _current_rt_chat
 from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 from accuretta.core.effort import _REASONING_LEVELS
 from accuretta.core.effort import _normalize_effort_choice
 from accuretta.core.endpoints import LLAMA
@@ -179,6 +182,7 @@ from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_process import _CTX_EST_CACHE
 from accuretta.runtime.llama_process import _last_prompt_tokens_by_chat
 from accuretta.runtime.llama_process import _llama
+from accuretta.agent.repeat_guard import RepeatGuard, without_repeats
 from accuretta.runtime.llama_process import _reply_reserve
 from accuretta.runtime.maya import nemochonk_max_tokens
 from accuretta.runtime.llama_process import _llama_props_ctx
@@ -392,7 +396,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         # Cut point of the latest reasoning cleanup (see _reasoning_cleanup_anchor).
         _reasoning_keep_from: dict | None = None
         try:
-            _c0 = get_chats().get("chats", {}).get(chat_id) or {}
+            _c0 = read_chat(chat_id) or {}
             if settings.get("rt_mission_state", True) and isinstance(_c0.get("mission"), dict):
                 _rt_chat["mission"] = dict(_c0["mission"])
             _rt_on = bool(settings.get("red_team_enabled")
@@ -480,6 +484,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         # re-narrate the plan and hit the cap again.
         tool_cap_no_think = False
         arg_loss_retries = 0
+        lost_write = False   # a file write was cut off or lost its fields and has not been redone
         # Text-tools turns already list the tools in the system prompt.
         tool_card_sent = not native_tools
         conversation = list(messages)
@@ -487,19 +492,24 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         # (intermediate assistant tool calls, tool results, nudges). It goes back via
         # `final["_appended_intermediate"]` so it is persisted and replayed next turn.
         _start_len = len(messages)
+        _kept_result = KeptResult()   # a result written before the last tool calls, for the page
 
         def _apply_task_updates(updates: list[dict], kept_partial: dict | None = None) -> bool:
             # kept_partial: the reply the update interrupted (_steer_kept_partial).
             # It goes in before the update, and the model's copy of the first update
             # asks it to carry on from there.
+            if updates:
+                _kept_result.clear()
             if updates and kept_partial:
                 conversation.append(kept_partial)
             for n, update in enumerate(updates):
                 update_images = [_clamp_image_data_url(u) for u in (update.get("images") or [])]
                 stored = {"role": "user", "content": update["text"], "images": update_images}
-                wire = _replay_wire_msg(stored, _llama.is_vision_capable())
                 if kept_partial and n == 0:
-                    wire = _with_steer_continue_note(wire)
+                    stored["_steer_continue"] = True
+                wire = _replay_wire_msg(stored, _llama.is_vision_capable())
+                if stored.get("_steer_continue"):
+                    wire["_steer_continue"] = True
                 wire.update(_steering_id=update["id"], _steering_text=update["text"],
                             _steering_images=update_images)
                 conversation.append(wire)
@@ -883,13 +893,17 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 "system" if _rt_trailing_system_ok() else "user",
                 rounds,
                 allow_new=not _carry_call,
-                brief=_brief)
+                brief=_brief,
+                ctx=ctx_limit)
 
             payload = {
                 "model": model or "local",
                 "messages": _sanitize_messages_for_openai(
                     trimmed, stub_old_tools=stub_old_tools),
                 "stream": True,
+                # llama.cpp then sends its running count with every chunk (see
+                # _live_speed); engines without the option ignore it.
+                "timings_per_token": True,
                 **llama_options(settings),
             }
             if (_carry_call and payload["messages"]
@@ -900,16 +914,11 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # that can drop calls on affected server builds.
                 payload["continue_final_message"] = "content"
                 payload["add_generation_prompt"] = False
-            # Output cap vs. headroom: max_tokens must never exceed the room left after
-            # the prompt (the reserve above), or a runaway generation overflows n_ctx
-            # mid-stream, which with --no-context-shift fails the whole turn.
-            try:
-                _mo_raw = payload.get("max_tokens")
-                if _mo_raw is None:
-                    _mo_raw = settings.get("max_output_tokens") or 8192
-                _mo = int(_mo_raw)
-            except (ValueError, TypeError):
-                _mo = 8192
+            # No length limit unless the user set one (num_predict): with no max_tokens
+            # the server writes until the model is done or the context is full. A fixed
+            # 8,192 used to be sent for every model and cut big files in half
+            # (2026-12-22); a stuck model is what RepeatGuard is for.
+            _mo = int(payload.get("max_tokens") or 0)
             if _mo > 0:
                 # llama-server counts reasoning tokens against the same max_tokens, so a
                 # heavy-thinking model halves the room for the answer and a bulky single call
@@ -1238,10 +1247,18 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             think_stop_reason = ""
             _loop_buf: list[str] = []
             _loop_hits = 0
+            repeat_guard = RepeatGuard()
+            repeat_stopped = False   # the answer or a call only repeated itself
             # Live progress for a tool call whose arguments are still streaming:
             # nothing else shows until the call is complete.
             call_progress: dict = {}
             progress_scan_at = 0
+            speed_shown: dict = {}
+
+            def emit_progress(evt: dict) -> None:
+                # A file being written streams no text, so its progress carries the speed.
+                emit({**evt, "tps": speed_shown["tps"]} if speed_shown else evt)
+
             try:
                 _think_cap = int(_reasoning_cfg.get("budget") if _reasoning_cfg.get("budget") is not None else 2048)
             except Exception:
@@ -1283,13 +1300,12 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         }
                         continue
                     if "usage" in obj and "choices" not in obj:
-                        u = obj["usage"]
-                        last_stats.setdefault("eval_count", u.get("completion_tokens"))
-                        last_stats.setdefault("prompt_eval_count", u.get("prompt_tokens"))
+                        _note_reply_counts(last_stats, obj)
                         continue
                     choices = obj.get("choices") or []
                     if not choices:
                         continue
+                    live_speed = _live_speed(obj, speed_shown)
                     ch = choices[0]
                     fr = ch.get("finish_reason")
                     if fr:
@@ -1323,7 +1339,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                             reasoning_open = True
                         content_buf.append(rpiece)
                         reasoning_buf.append(rpiece)
-                        emit({"type": "thinking_delta", "content": rpiece})
+                        emit({"type": "thinking_delta", "content": rpiece, **live_speed})
                         # The thinking budget is a soft target passed to the template; this is only
                         # a runaway guard, firing at _think_ceiling tokens.
                         think_chars += len(rpiece)
@@ -1337,7 +1353,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                             _loop_buf.pop(0)
                         if len(_loop_buf) == 24 and _loop_buf[-6:] == _loop_buf[-12:-6]:
                             _loop_hits += 1
-                        _in_loop = (_loop_hits >= 3 and think_chars > 400)
+                        _in_loop = ((_loop_hits >= 3 and think_chars > 400)
+                                    or repeat_guard.feed(rpiece))
                         _over_budget = (
                             _think_cap > 0
                             and think_chars / CHARS_PER_TOKEN > _think_ceiling)
@@ -1370,22 +1387,23 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         if piece:
                             content_buf.append(piece)
                             answer_buf.append(piece)
+                            repeat_stopped = repeat_guard.feed(piece)
                             # Suppress raw <tool_call> XML in text-tools mode, keeping only the prose; the
                             # call is parsed from the answer afterwards.
                             if use_tools and not native_tools:
                                 _vn, stream_tool_suppress = _classify_tool_stream(
                                     piece, stream_tool_suppress)
                                 if _vn:
-                                    emit({"type": "delta", "content": _vn})
+                                    emit({"type": "delta", "content": _vn, **live_speed})
                                 progress_scan_at += len(piece)
                                 if progress_scan_at >= 512:
                                     progress_scan_at = 0
                                     _open_call = _text_call_progress("".join(answer_buf))
                                     if _open_call:
-                                        _maybe_emit_call_progress(emit, call_progress, "text", *_open_call)
+                                        _maybe_emit_call_progress(emit_progress, call_progress, "text", *_open_call)
                             else:
-                                emit({"type": "delta", "content": piece})
-                        if runaway_stop:
+                                emit({"type": "delta", "content": piece, **live_speed})
+                        if runaway_stop or repeat_stopped:
                             break
                     # Tool-call deltas arrive as fragments; `arguments` is a string that
                     # concatenates into a JSON blob across chunks.
@@ -1408,26 +1426,18 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                                 slot["arguments"] = json.dumps(args_chunk, ensure_ascii=False)
                             else:
                                 slot["arguments"] += args_chunk
-                            _maybe_emit_call_progress(emit, call_progress, idx, slot["name"],
+                                repeat_stopped = repeat_guard.feed(args_chunk) or repeat_stopped
+                            _maybe_emit_call_progress(emit_progress, call_progress, idx, slot["name"],
                                                       slot["arguments"])
-                    if obj.get("usage"):
-                        u = obj["usage"]
-                        last_stats.setdefault("eval_count", u.get("completion_tokens"))
-                        last_stats.setdefault("prompt_eval_count", u.get("prompt_tokens"))
-                    # This llama-server sends no OpenAI-style "usage" in streamed chunks; the
-                    # final chunk carries "timings" (prompt_n / predicted_n) next to choices,
-                    # followed by data: [DONE]. The per-chat fill signal comes from here.
-                    t = obj.get("timings")
-                    if t:
-                        last_stats.setdefault("eval_count", t.get("predicted_n"))
-                        last_stats.setdefault("prompt_eval_count", t.get("prompt_n"))
-                        last_stats.setdefault("prompt_cache_n", t.get("cache_n"))
-                        last_stats.setdefault("eval_duration", int((t.get("predicted_ms") or 0) * 1e6))
-                        last_stats.setdefault("prompt_eval_duration", int((t.get("prompt_ms") or 0) * 1e6))
-                        # Speculative acceptance feeds the tuner's per-model
-                        # draft-length choice (absent when spec is off).
-                        last_stats.setdefault("draft_n", t.get("draft_n"))
-                        last_stats.setdefault("draft_n_accepted", t.get("draft_n_accepted"))
+                    # llama-server's final chunk carries "timings" (prompt_n / predicted_n)
+                    # next to choices, followed by data: [DONE]; Maya's has "usage" beside
+                    # it. The per-chat fill signal comes from here.
+                    _note_reply_counts(last_stats, obj)
+                    if repeat_stopped:
+                        break
+                if repeat_stopped:
+                    print(f"[chat] reply only repeats itself after {len(''.join(answer_buf))} chars: stopped",
+                          flush=True)
                 if runaway_stop:
                     _mark_turn_boundary_runaway()
                 # if the stream ended while still inside reasoning (no answer
@@ -1611,6 +1621,13 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             reasoning_text = "".join(reasoning_buf)
             inline_think, answer_text = _split_leading_think("".join(answer_buf))
             reasoning_text += inline_think
+            if repeat_stopped and not tool_calls_by_index and not (
+                    use_tools and _has_unclosed_tool_call(answer_text)):
+                # A plain answer that got stuck: keep it up to where it started repeating.
+                answer_text = without_repeats(answer_text)
+                note_intervention("repeat_guard")
+                emit({"type": "notice", "quiet": True,
+                      "note": "the reply only repeated itself, so I stopped it there"})
             if use_tools and not tool_calls_by_index and not answer_text.strip():
                 reasoning_text, answer_text = _recover_trailing_calls(reasoning_text)
 
@@ -1657,8 +1674,9 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                     carry_stalls = 0
 
                 _cut_name = _cut_off_call_name(_next_carry)
-                _runaway = bool(_cut_name) and not _is_file_write_call(_cut_name) \
-                    and _next_size > _CARRY_OTHER_CALL_MAX_CHARS
+                _runaway = repeat_stopped or (
+                    bool(_cut_name) and not _is_file_write_call(_cut_name)
+                    and _next_size > _CARRY_OTHER_CALL_MAX_CHARS)
                 # A server that can't continue a trailing assistant message (maya)
                 # would start the call over; the fresh-turn recovery below fits it.
                 _can_continue = _llama.continues_replies()
@@ -1699,7 +1717,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # executed. If recovery also stalls, finish safely instead of
                 # spending another eight output budgets on the same prefix.
                 _reason = (
-                    f"{_cut_name} call ran away ({_next_size} chars), not a file write"
+                    f"{_cut_name or 'tool'} call ran away ({_next_size} chars)"
                     if _runaway else
                     "continuation made no forward progress"
                     if carry_stalls >= 2 else
@@ -1720,6 +1738,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 ]
                 if carry_recoveries < 1 and rounds < max_tool_rounds - 1:
                     carry_recoveries += 1
+                    lost_write = not _runaway
                     tool_cap_no_think = True
                     if _runaway:
                         _recovery = (
@@ -2055,9 +2074,12 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # Mid-plan stall: tools already ran and the reply announces more steps (or
                 # asks "shall I continue?") without a tool call. Small models, Gemma
                 # especially, do this after every tool result; bump automatically, within the
-                # same continuation budget.
-                if (_final_text and rounds > 0 and rounds < max_tool_rounds
-                        and auto_continues < 3 and _looks_unfinished(_final_text, finish_reason)):
+                # same continuation budget. The same goes for a reply that only talks about
+                # a file write that was cut off and never redone: that file is not there.
+                if (_final_text and (rounds > 0 or lost_write) and rounds < max_tool_rounds
+                        and not terminal_error
+                        and auto_continues < 3
+                        and (lost_write or _looks_unfinished(_final_text, finish_reason))):
                     auto_continues += 1
                     conversation.append(assistant_msg)
                     _fence_hint = ("" if native_tools
@@ -2111,6 +2133,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                           "note": f"/goal: the plan still has {len(_open_steps)} open "
                                   f"step{'s' if len(_open_steps) != 1 else ''}, continuing"})
                     continue
+                if lost_write and _final_text and not terminal_error:
+                    assistant_msg["content"] = (assistant_msg.get("content") or "").rstrip() + (
+                        "\n\n_(The last file write never went through, so that file was not "
+                        "saved. Say \"continue\" and I'll try again.)_")
                 # Persist whole-turn token totals: keep the last round's timing fields for
                 # tok/s display but override the counts with the turn totals.
                 turn_stats = dict(last_stats)
@@ -2199,6 +2225,9 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 assistant_msg["_turn_id"] = _turn_id
                 if _carry_diag:
                     assistant_msg["_carry_diag"] = list(_carry_diag)
+                _above = _kept_result.above(str(assistant_msg.get("content") or ""))
+                if _above:
+                    assistant_msg["_above"] = _above
                 emit({"type": "final", "message": assistant_msg})
                 try:
                     _record_model_observation(
@@ -2265,7 +2294,13 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 _example_spec = TOOLS.get(_example_canon) or {}
                 _example_required = list(
                     ((_example_spec.get("parameters") or {}).get("required")) or [])
+                # Cut off by the end of the reply: the format is fine, so the model keeps its
+                # native calls and sends the file in parts (switching it to text calls here
+                # made it announce the parts and stop, twice, 2026-12-22).
+                _cut_short = (native_tools and not _bad_paths
+                              and (finish_reason == "length" or repeat_stopped))
                 if not _bad_paths:
+                    lost_write = _is_file_write_call(_example_canon)
                     _example_required.extend(
                         field for field in _example_missing if field not in _example_required)
                 _example_call = next(
@@ -2313,11 +2348,25 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         "user's request actually calls for it. Put examples inside ordinary Markdown "
                         "code spans or code fences. Only use tool envelopes for intended actions."
                     )
+                if _cut_short:
+                    conversation[-1]["content"] = (
+                        "[automatic note] Your reply "
+                        + ("got stuck repeating the same text" if repeat_stopped else "ran out of room")
+                        + f" before the `{_example_name}` call was complete, so it did not run and "
+                        "nothing was saved. "
+                        + (f"Do not send the whole file in one call again: {_FILE_IN_PARTS}. Make the "
+                           "first of those calls now." if _is_file_write_call(_example_canon) else
+                           "Make the call again now with shorter arguments."))
                 note_intervention("tool_call_repair")
                 emit({"type": "notice", "quiet": True,
                       "note": ("A malformed file action was blocked. Regenerating the reply."
                                if _bad_paths else
+                               "The reply ended inside a tool call. Asking for it again in smaller parts."
+                               if _cut_short else
                                "Tool arguments were incomplete. Retrying through the text parser.")})
+                if _cut_short:
+                    tool_cap_no_think = True
+                    continue
                 # Remember which tools llama.cpp's native parser dropped arguments for, so
                 # later turns can start in text-tools mode (see _mark_native_tools_broken).
                 # A multiline path is a model mistake, not a parser loss.
@@ -2341,6 +2390,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # tool name. The retry spends every token on the real call.
                 tool_cap_no_think = True
                 continue
+            lost_write = False
             # Parallel tool execution: submit the whole batch to the executor (8 workers)
             # and collect in the model's original call order, so independent tools run
             # concurrently while conversation and UI ordering stay the same. Calls that
@@ -2372,6 +2422,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 else:
                     _batches.append([_call])
             _round_all_refused = True
+            _kept_now = _kept_result.step(str(assistant_msg.get("content") or ""))
             for batch in _batches:
                 if cancel_ev.is_set():
                     # Stopped mid-round: start nothing new. Unanswered calls are
@@ -2398,6 +2449,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         "requested_name": requested_name,
                         "call_id": call_id,
                         "arguments": args,
+                        "kept": _kept_now,   # this step's words, an earlier step's, or none
                     })
                     _ctx = contextvars.copy_context()
                     allow_native_tool_images(_ctx, _tool_pictures)
@@ -2538,7 +2590,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                     if _resolve_tool_name(name) in ("pin_note", "unpin_note", "update_plan",
                                                     "record_finding", "list_findings", "security_coverage"):
                         try:
-                            _fresh = (get_chats().get("chats", {}) or {}).get(chat_id) or {}
+                            _fresh = read_chat(chat_id) or {}
                             _rt_chat["security_coverage"] = copy.deepcopy(_fresh.get("security_coverage") or [])
                             _pins_tail = [str(p) for p in (_fresh.get("pins") or [])]
                             _plan_tail = [dict(p) for p in (_fresh.get("plan") or [])
@@ -2556,7 +2608,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                             pass
                     if _rt_on and _resolve_tool_name(name) == "rt_generate_report":
                         try:
-                            _fresh = (get_chats().get("chats", {}) or {}).get(chat_id) or {}
+                            _fresh = read_chat(chat_id) or {}
                             if isinstance(_fresh.get("mission"), dict):
                                 _rt_chat["mission"] = dict(_fresh["mission"])
                                 _rt_dirty = True

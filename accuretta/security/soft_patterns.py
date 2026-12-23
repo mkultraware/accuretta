@@ -273,6 +273,15 @@ _SOFT_CODE_DELETE_RES = {
 }
 
 
+# The ones that take a whole folder with them.
+_SOFT_CODE_TREE_RES = {
+    "python": re.compile(r"\b(?:rmtree|os\.removedirs|send2trash)\b"),
+    "js": re.compile(r"\b(?:rmSync|rmdirSync|rimraf|emptyDirSync|removeSync|Deno\.remove(?:Sync)?)\b"
+                     r"|\b(?:fse?|fsp|promises)\.(?:rm|rmdir|remove|emptyDir)\s*\("
+                     r"|(?<![.\w])(?:rm|rmdir)\s*\("),
+}
+
+
 _SOFT_CODE_WRITE_RES = {
     "python": re.compile(r"\bopen\s*\([^)]*['\"][rbt+]*[wax]|\bwrite_(?:text|bytes)\b"
                          r"|\bshutil\.(?:copy\w*|move)\b|\bos\.(?:rename|replace|symlink)\b"),
@@ -436,17 +445,19 @@ def _soft_code_run(name: str, head: str, args: list[str], posix: bool) -> tuple[
 
 
 def _soft_scan_code(code: str, lang: str, label: str, *, base_ok: bool, self_dir_ok: bool,
-                    posix: bool, project_file: bool = False, email_script: bool = False) -> list[str]:
+                    posix: bool, project_file: bool = False, email_script: bool = False,
+                    deletes_known: bool = False) -> list[str]:
     """Concerns for Python or JavaScript source about to run. `base_ok`: the
     process runs from inside the workspace or temp. `self_dir_ok`: the code's
     own file sits there (it counts when the code builds paths from it).
-    `email_script`: one of the email plugin's own scripts."""
+    `email_script`: one of the email plugin's own scripts. `deletes_known`: the
+    caller already judged every file the code deletes."""
     concerns = []
     hit = _soft_data_text_reason(code, email_name_ok=email_script)
     if hit:
         concerns.append(f"{label} {hit}")
     strings = [m.group(2) for m in _SOFT_CODE_STRING_RE.finditer(code)]
-    outside, protected = [], []
+    outside, protected, whole = [], [], []
     for s in strings:
         value = s.replace("\\\\", "\\").strip()
         if not (re.match(r"^[a-zA-Z]:[\\/]|^\\\\|^~[\\/]", value) or (posix and value.startswith("/"))):
@@ -460,10 +471,13 @@ def _soft_scan_code(code: str, lang: str, label: str, *, base_ok: bool, self_dir
         if not _soft_target_ok(res, delete=False) and not (
                 res and res[0] == "host" and any(_soft_depth_under(res[1], r) == 0 for r in _workspace_roots())):
             outside.append(value)
+        elif res and res[0] == "host" and os.path.isdir(res[1]) and not _soft_target_ok(res, delete=True):
+            whole.append(value)
     if _code_secret_named(strings, code) and re.search(
             r"\bopen\s*\(|read_(?:text|bytes)|readFile|shutil\.copy|copyFile|createReadStream", code):
         concerns.append(f"{label} reads a private key or saved password file")
-    if _SOFT_CODE_DELETE_RES[lang].search(code) and not _soft_code_deletes_only_temp(code, lang):
+    if (not deletes_known and _SOFT_CODE_DELETE_RES[lang].search(code)
+            and not _soft_code_deletes_only_temp(code, lang)):
         here_ok = base_ok or (self_dir_ok and bool(_SOFT_CODE_SELF_DIR_RE.search(code)))
         if outside:
             concerns.append(f"{label} deletes files and names a path outside your workspace: {outside[0][:120]}")
@@ -471,6 +485,10 @@ def _soft_scan_code(code: str, lang: str, label: str, *, base_ok: bool, self_dir
             concerns.append(f"{label} deletes files and reaches for your home or a system folder")
         elif not here_ok:
             concerns.append(f"{label} deletes files and runs from outside your workspace")
+        elif protected:
+            concerns.append(f"{label} deletes files and names a protected folder: {protected[0][:120]}")
+        elif whole and _SOFT_CODE_TREE_RES[lang].search(code):
+            concerns.append(f"{label} deletes files and names a whole project folder: {whole[0][:120]}")
     if protected and _SOFT_CODE_WRITE_RES[lang].search(code):
         concerns.append(f"{label} writes into a protected folder: {protected[0][:120]}")
     if _SOFT_CODE_REGISTRY_RE.search(code) and not (
@@ -528,7 +546,10 @@ def _soft_code_deletes_only_temp(code: str, lang: str) -> bool:
         if name in temp_vars or "tempfile." in arg:
             continue
         values = literal_vars.get(name) or []
-        if len(values) == 1 and name not in temp_vars:
+        # Set once, to that path: `p += "/../.."` or a loop over p makes it another one.
+        sets = len(re.findall(rf"\b{re.escape(name)}\s*(?:[-+*/%|&^@]|//|\*\*)?=(?!=)"
+                              rf"|\bfor\s+{re.escape(name)}\b", code)) if name else 0
+        if len(values) == 1 and sets == 1 and name not in temp_vars:
             res = _soft_resolve('"0"', [values[0].replace("\\\\", "\\")], {}, None, False)
             if res and _soft_target_ok(res, delete=True):
                 continue

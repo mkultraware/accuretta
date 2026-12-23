@@ -220,7 +220,6 @@ window.Acc.sections["draft-picker"] = ({
     fill("#set-batch", s.num_batch);
     fill("#set-thread", s.num_thread);
     fill("#set-predict", s.num_predict);
-    fill("#set-max-output", s.max_output_tokens);
     const kvSel = $("#set-kv");
     if (kvSel) kvSel.value = s.kv_cache_type || "q8_0";
     const kvVSel = $("#set-kvv");
@@ -409,7 +408,6 @@ window.Acc.sections["draft-picker"] = ({
       num_batch: n("#set-batch") || 512,
       num_thread: n("#set-thread"),
       num_predict: n("#set-predict"),
-      max_output_tokens: n("#set-max-output") || 8192,
       kv_cache_type: $("#set-kv")?.value || "q8_0",
       kv_cache_type_v: $("#set-kvv")?.value || "",
       vram_reserve_gb: Math.max(0, Number($("#set-vram-reserve")?.value || 0.25)),

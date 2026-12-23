@@ -66,11 +66,11 @@ Local models still have limits. A small quantized model will not match the best 
 
 Download `Accuretta-Setup-<version>.exe` from [GitHub Releases](https://github.com/mkultraware/accuretta/releases) and run it. The installer bundles its own Python and desktop dependencies (no admin rights or separate Python install needed). Your chats, settings, and downloaded engines stay in `%LOCALAPPDATA%\Accuretta`, separate from the app files.
 
-Download one GGUF model from Hugging Face (a `Q4_K_M` quant of a 7B to 35B model is a practical first choice) and launch Accuretta from the Start Menu. The first-run wizard detects your GPU, downloads the matching `llama.cpp` build, and points at your models folder.
+Launch Accuretta from the Start Menu. The first-run setup looks at your PC, then downloads the matching `llama.cpp` build and a model that fits your card. If you already have GGUF models, it finds them and uses those instead.
 
 ### From source (Windows, macOS, Linux)
 
-You need Python 3.10 or newer and one GGUF model. Accuretta can download a matching llama.cpp build during first-run setup on Windows.
+You need Python 3.10 or newer. On Windows, the first-run setup can download a matching llama.cpp build. On every system it can download a model.
 
 1. **Install Python:** download Python from [python.org](https://www.python.org/downloads/). On Windows, enable **Add Python to PATH** in the installer (`python --version`).
 2. **Get Accuretta:** download or clone this repository into a folder, for example `C:\accuretta`.
@@ -79,18 +79,18 @@ You need Python 3.10 or newer and one GGUF model. Accuretta can download a match
    pip install -r requirements.txt
    ```
    The core bridge uses Python's standard library. The packages in `requirements.txt` add image handling, desktop input, document parsing, code parsers, security analysis, and the Discord bridge. Missing packages remove the affected tools from the model's tool list.
-4. **Add a model:** download one GGUF model from Hugging Face and put it anywhere on disk, such as `D:\MODELS\`.
+4. **Add a model (optional):** put a GGUF model anywhere on disk, such as `D:\MODELS\`, or let the setup download one.
 5. **Start Accuretta:**
    - **Windows:** double-click `start.bat`. It prepares the desktop-window dependency, clears a stale Accuretta port, and opens the app without a leftover console.
    - **Browser mode on any OS:** run `python bridge.py`, then open the printed address. The default is `http://localhost:8787`.
 
-### Finish the setup wizard
+### First-run setup
 
 <p align="center">
-  <img src="assets/docs/setup-wizard.png" alt="The Accuretta setup wizard scanning system hardware, offering a llama.cpp download matched to the detected GPU, and listing detected GGUF models." width="820" />
+  <img src="assets/docs/setup-wizard.png" alt="The Accuretta first-run setup: llama.cpp for NVIDIA cards, three models to choose from with their sizes, an optional Linux sandbox, and one Download and start button." width="820" />
 </p>
 
-The wizard detects the GPU, finds models, offers an appropriate llama.cpp build, and tunes the selected model before starting it. Sessions, settings, workspace pointers, memories, model profiles, and preview versions are stored under `data/` (or `%LOCALAPPDATA%\Accuretta\data\` for installer builds).
+Pick a model and press the button: the setup downloads what's missing, tunes the model for your card and starts it. A stopped download carries on where it was. You can open it again from **Settings > Appearance**. Sessions, settings, workspace pointers, memories, model profiles, and preview versions are stored under `data/` (or `%LOCALAPPDATA%\Accuretta\data\` for installer builds).
 
 ### Updating
 
@@ -99,7 +99,7 @@ Accuretta notifies you when a new release is out:
 - **Windows installer:** close Accuretta and run the new `Accuretta-Setup-<version>.exe`. It replaces only the app and bundled Python; your chats, settings, and downloaded engines in `%LOCALAPPDATA%\Accuretta` stay intact.
 - **Git clone:** close Accuretta and run `git pull` (and `pip install -r requirements.txt` when a release adds packages).
 - **Source zip:** unpack the new version into a new folder and copy your own files across from the old one: the `data` folder, plus `skills`, `bridge_mcp_config.json` and `email_plugin\email_config.json` if you have them.
-- **llama.cpp (Windows):** open **Settings → Model → llama.cpp** (or click **Update llama.cpp** on the warning when a model needs a newer build). Accuretta downloads the newest official release for your GPU backend, tests it, switches, and automatically rolls back if your model fails to start.
+- **llama.cpp (Windows):** open **Settings → Model → llama.cpp** (or click **Update llama.cpp** on the warning when a model needs a newer build). Accuretta downloads the newest official release for your GPU backend, tests it, switches, and automatically rolls back if your model fails to start. If you use a llama.cpp folder of your own, the update goes into that folder and the build it replaces is kept beside it (`llama.cpp` → `llama.cpp-b13489`).
 - **Maya engine (Windows, eligible NVIDIA GPUs):** open **Settings → Model → Maya engine** to install or update the ready-made package with one click.
 
 ### Preferences and memory
@@ -187,6 +187,8 @@ A chat started in the notch is an ordinary session. It appears in the main windo
 ## Remote work over Tailscale
 
 Accuretta can expose its interface through Tailscale Serve. The resulting `https://...ts.net` address works from a MacBook or phone without public port forwarding. HTTPS also restores browser clipboard access that is blocked on plain remote HTTP.
+
+**Lock screen notifications.** On the phone, open **Settings → General → Lock screen notifications**. It tells you when the agent needs your OK and when a task longer than 40 seconds ends, and stays quiet while you're at the PC. iPhones (iOS 16.4 or newer) only allow this for a site at an HTTPS address that was added to the Home Screen; the setting walks you through both steps.
 
 To work on a Mac from the model running on a Windows inference PC:
 
@@ -334,7 +336,9 @@ Accuretta picks the engine automatically for that file, builds the tokenizer onc
 
 Model inference, prompts, chat history, settings, and workspace files stay on the bridge computer. Accuretta has no telemetry, analytics account, or cloud-sync service.
 
-Outbound traffic occurs when you ask the agent to search or fetch the web, enable Tailscale Serve, connect a Discord bot, call an MCP server that uses the network, or run a security tool against an authorized target. Interface fonts, icons, syntax highlighting, export helpers, and QR support are bundled locally with their licences.
+Outbound traffic occurs when you ask the agent to search or fetch the web, enable Tailscale Serve, turn on lock screen notifications, connect a Discord bot, call an MCP server that uses the network, or run a security tool against an authorized target. Interface fonts, icons, syntax highlighting, export helpers, and QR support are bundled locally with their licences.
+
+Lock screen notifications pass through the phone maker's push service (Apple, Google or Mozilla), encrypted so that only your phone can read them. They name the chat, what is asked and why, or the first words of a reply, but never the command itself.
 
 Online mode also checks GitHub for app updates. Link icons can contact DuckDuckGo, link previews fetch the linked page, and dependency checks query OSV. Generated previews may fetch online resources when enabled. Offline mode disables those external requests.
 

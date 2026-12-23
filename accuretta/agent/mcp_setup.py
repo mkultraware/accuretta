@@ -523,7 +523,10 @@ def _from_json_text(text: str, name_hint: str = "") -> list[dict]:
 
 
 def _from_toml_text(text: str) -> list[dict]:
-    import tomllib
+    try:
+        import tomllib
+    except ImportError:   # Python 3.10
+        raise SetupError("setup written as TOML needs Python 3.11 or newer; use the JSON version") from None
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:

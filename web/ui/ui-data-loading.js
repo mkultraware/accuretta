@@ -115,6 +115,7 @@ window.Acc.sections["data-loading"] = ({
       state.modelsDir = r.models_dir || "";
       state.loadedModel = r.loaded_model || "";
       state.missingModel = r.missing_model || "";
+      state.modelLoad = r.load || null;   // a load started here, on the PC or on another device
       if (state.missingModel && state._missingModelToasted !== state.missingModel) {
         state._missingModelToasted = state.missingModel;
         toast(`${String(state.missingModel).split(/[\\/]/).pop()} was moved or deleted. Pick another model to start the backend.`,

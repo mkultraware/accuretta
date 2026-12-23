@@ -32,6 +32,13 @@ class EmailSettingsTests(unittest.TestCase):
         self.assertFalse(out["password_set"])
         self.assertEqual((out["smtp_port"], out["imap_port"]), (465, 993))
 
+    def test_a_fresh_install_makes_the_folder_it_saves_in(self):
+        # an installed copy keeps the account in the user's folder, which starts empty
+        fresh = Path(self.tempdir.name) / "home" / "email_plugin" / "email_config.json"
+        with bridge_patch("EMAIL_CONFIG_FILE", fresh):
+            bridge.update_email_settings({"from": "me@example.com"})
+        self.assertEqual(json.loads(fresh.read_text(encoding="utf-8"))["from"], "me@example.com")
+
     def test_password_goes_in_and_never_comes_out(self):
         out = bridge.update_email_settings({
             "from": "alex@northwind.example", "smtp_host": "smtp.northwind.example", "password": "s3cret-value"})

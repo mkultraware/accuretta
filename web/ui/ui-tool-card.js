@@ -123,11 +123,69 @@ window.Acc.sections["tool-card"] = ({
     if (name === "write_file" || name === "remote_write_file") return running ? "Writing" : "Wrote";
     return running ? "Editing" : "Edited";
   }
+  // The flow keeps this many file rows on screen, the newest at the bottom.
+  // Older ones fold into the card's list with the other finished steps.
+  const TFLOW_SHOWN = 3;
+  // A file the model is still writing. Its call hasn't started, so it has no
+  // row yet: a draft holds its place at the bottom of the flow and becomes the
+  // call's own row at tool_start. Phones have no flow; they keep the status line.
+  function showToolDraft(stack, evt) {
+    const name = String(evt.name || "");
+    if (!stack || !TFLOW_EDIT_TOOLS.has(name) || window.matchMedia?.("(max-width: 600px)")?.matches) return false;
+    const group = ensureToolActivityGroup(stack);
+    const drafts = (group._drafts ||= new Map());
+    const key = String(evt.call ?? "0");
+    let draft = drafts.get(key);
+    if (!draft || draft.name !== name) {
+      draft = { name, path: "", shown: 0, target: 0, at: performance.now(), timer: 0, countEl: null };
+      drafts.set(key, draft);
+    }
+    draft.path = String(evt.path || "") || draft.path;
+    tflowCountTo(draft, Number(evt.added ?? evt.lines) || 0);
+    tcardSync(group);
+    return true;
+  }
+  // Counts arrive a few lines at a time. Spread each jump over the time since
+  // the last one, so the number climbs steadily.
+  function tflowCountTo(draft, target) {
+    const now = performance.now();
+    const span = Math.min(2500, Math.max(150, now - draft.at));
+    draft.at = now;
+    draft.target = target;
+    clearInterval(draft.timer);
+    const left = target - draft.shown;
+    if (left <= 0 || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) { draft.shown = target; return; }
+    const step = Math.max(1, Math.ceil(left / (span / 40)));
+    draft.timer = setInterval(() => {
+      draft.shown = Math.min(target, draft.shown + step);
+      if (draft.countEl) draft.countEl.textContent = `+${draft.shown}`;
+      if (draft.shown >= target || !draft.countEl?.isConnected) clearInterval(draft.timer);
+    }, Math.max(40, span * step / left));
+  }
+  // The started call's draft, taken off the list.
+  function tflowTakeDraft(group, evt) {
+    const path = String(evt.arguments?.path || "");
+    const same = [...(group._drafts || [])].filter(([, d]) => d.name === evt.name);
+    const hit = same.find(([, d]) => d.path === path) || same[0];
+    if (!hit) return null;
+    clearInterval(hit[1].timer);
+    group._drafts.delete(hit[0]);
+    return hit[1];
+  }
+  // Drafts whose call never started: the turn ended, or the model moved on.
+  function dropToolDrafts(stack) {
+    const group = stack?.querySelector(".tcard");
+    if (!group?._drafts?.size) return;
+    group._drafts.forEach(d => clearInterval(d.timer));
+    group._drafts.clear();
+    if (group.querySelector(".tcard-row")) tcardSync(group);
+    else group.remove();
+  }
   function tflowBuildDiffHtml(args, res) {
     const blocks = [];
     const pairs = [];
     if (Array.isArray(args?.edits) && args.edits.length) {
-      args.edits.slice(0, 6).forEach(e => pairs.push([e.old_string ?? e.target ?? "", e.new_string ?? e.replacement ?? ""]));
+      args.edits.slice(0, 6).forEach(e => pairs.push([e.old_text ?? e.old_string ?? e.target ?? "", e.new_text ?? e.new_string ?? e.replacement ?? ""]));
     } else if (typeof args?.old_string === "string" || typeof args?.new_string === "string" || typeof args?.target === "string") {
       pairs.push([args.old_string ?? args.target ?? "", args.new_string ?? args.replacement ?? ""]);
     }
@@ -236,6 +294,7 @@ window.Acc.sections["tool-card"] = ({
     const seenMcp = new Set();
     let localReads = 0;
     let cmdCount = 0;
+    let editCount = 0;
     let otherCount = 0;
     exploreRows.forEach(r => {
       const n = r.dataset.name || "";
@@ -249,6 +308,8 @@ window.Acc.sections["tool-card"] = ({
         }
       } else if (TFLOW_CMD_TOOLS.has(n)) {
         cmdCount += cnt;
+      } else if (TFLOW_EDIT_TOOLS.has(n)) {
+        editCount += cnt;
       } else if (/^(read_|list_directory|grep_files|find_|project_map|git_(status|log|diff|show|remote)|remote_(read|list))/.test(n)) {
         localReads += cnt;
       } else {
@@ -268,6 +329,7 @@ window.Acc.sections["tool-card"] = ({
     if (cmdCount > 0) {
       parts.push(`${parts.length ? "ran" : "Ran"} ${cmdCount} ${cmdCount === 1 ? "command" : "commands"}`);
     }
+    if (editCount > 0) parts.push(`${editCount} earlier ${editCount === 1 ? "edit" : "edits"}`);
     if (otherCount > 0) {
       parts.push(parts.length
         ? `${otherCount} more`
@@ -284,7 +346,8 @@ window.Acc.sections["tool-card"] = ({
   function tcardSyncFlow(group, rows, searchOnly, live) {
     const flowHost = group.querySelector(":scope > .tcard-flow");
     if (!flowHost) return;
-    if (searchOnly || !rows.length) {
+    const drafts = [...(group._drafts?.values() || [])];
+    if (searchOnly || (!rows.length && !drafts.length)) {
       group.dataset.flowActive = "0";
       group.dataset.flowExplore = "1";
       group._flowActiveRow = null;
@@ -298,16 +361,26 @@ window.Acc.sections["tool-card"] = ({
     });
     const exploreRows = [];
     const prominentRows = [];
+    // A rewrite of the file just written continues that row (startToolActivity
+    // folds the two), so its draft doesn't take a line of its own.
+    const lastRow = rows[rows.length - 1];
+    const rewrite = drafts.length && tcardFoldsInto(lastRow, drafts[0].name, drafts[0].path) ? drafts[0] : null;
+    const newDrafts = (rewrite ? drafts.slice(1) : drafts).slice(-TFLOW_SHOWN);
+    const editRows = rows.filter(r => tflowKind(r.dataset.name || "") === "edit");
+    const shownEdits = new Set(editRows.slice(Math.max(0, editRows.length - (TFLOW_SHOWN - newDrafts.length))));
     rows.forEach(r => {
       const kind = tflowKind(r.dataset.name || "");
       // File edits stay promoted as persistent clickable diff rows; searches,
       // reads, MCP lookups, and shell commands animate smoothly in place on the
       // single .tcard-head ticker line so the plan card never jumps in height.
-      const promoted = kind === "edit";
+      // Only the newest few, and any older one the user has open.
+      const promoted = kind === "edit"
+        && (shownEdits.has(r) || !!existingByRow.get(r)?.classList.contains("open"));
       r.classList.toggle("tcard-row-promoted", promoted);
-      if (promoted) prominentRows.push({ row: r, kind });
+      if (promoted) prominentRows.push({ row: r, kind, draft: r === lastRow ? rewrite : null });
       else exploreRows.push(r);
     });
+    newDrafts.forEach(draft => prominentRows.push({ row: draft, kind: "edit", draft }));
     group.dataset.flowActive = "1";
     group.dataset.flowExplore = exploreRows.length > 0 ? "1" : "0";
 
@@ -377,11 +450,11 @@ window.Acc.sections["tool-card"] = ({
     // Reconcile standalone prominent rows by source row so open diffs never flicker
     // when a completed command folds out into the grouped tools summary above.
     const kept = new Set();
-    prominentRows.forEach(({ row, kind }, idx) => {
-      const name = row.dataset.name || "";
-      const args = row._args || {};
-      const res = row._result;
-      const st = tcardRowState(row);
+    prominentRows.forEach(({ row, kind, draft }, idx) => {
+      const name = draft?.name || row.dataset.name || "";
+      const args = (!draft && row._args) || {};
+      const res = draft ? undefined : row._result;
+      const st = draft ? "running" : tcardRowState(row);
       const isRun = st === "running" || st === "waiting";
       const isErr = st === "err";
 
@@ -393,9 +466,8 @@ window.Acc.sections["tool-card"] = ({
         item.innerHTML = `
           <button type="button" class="tflow-line" aria-expanded="false">
             <span class="tflow-ico" aria-hidden="true"></span>
-            <span class="tflow-verb"></span>
-            <span class="tflow-target"></span>
-            <span class="tflow-meta"></span>
+            <span class="tflow-text"><span class="tflow-verb"></span><span class="tflow-target"></span></span>
+            <span class="tflow-meta" aria-live="off"></span>
             <i class="ph ph-caret-right tflow-chev" aria-hidden="true"></i>
           </button>
           <div class="tflow-detail" hidden></div>`;
@@ -407,14 +479,14 @@ window.Acc.sections["tool-card"] = ({
           if (willOpen) {
             const k = item.dataset.kind;
             const r = item._srcRow;
-            const html = k === "edit"
+            const html = !r._args ? "" : k === "edit"
               ? tflowBuildDiffHtml(r._args, r._result)
               : tflowCmdDetailHtml(r._args, r._result, tcardRowState(r) === "err");
-            det.innerHTML = html || `<div class="tflow-empty">No extra details captured.</div>`;
+            det.innerHTML = html || `<div class="tflow-empty">${r._args ? "No extra details captured." : "Still being written."}</div>`;
           }
           det.hidden = !willOpen;
-          // Once a finished command is closed by the user, fold it into grouped tools.
-          if (!willOpen && item.dataset.kind === "cmd" && !item._srcRow?.classList.contains("running")) {
+          // Closing an older row the user had open folds it into the grouped tools.
+          if (!willOpen && item._srcRow?.classList && !item._srcRow.classList.contains("running")) {
             tcardSync(group);
           }
         });
@@ -426,6 +498,7 @@ window.Acc.sections["tool-card"] = ({
       item.dataset.state = st;
 
       const icoEl = item.querySelector(".tflow-ico");
+      const textEl = item.querySelector(".tflow-text");
       const verbEl = item.querySelector(".tflow-verb");
       const targetEl = item.querySelector(".tflow-target");
       const metaEl = item.querySelector(".tflow-meta");
@@ -434,12 +507,22 @@ window.Acc.sections["tool-card"] = ({
         icoEl.innerHTML = name === "delete_file" ? TFLOW_GLYPH.del : TFLOW_GLYPH.edit;
         verbEl.textContent = tflowEditVerb(name, isRun);
         verbEl.hidden = false;
-        const p = res?.path || args.path || row.dataset.path || "";
+        const p = draft?.path || res?.path || args.path || row.dataset?.path || "";
         targetEl.textContent = shortPath(p) || "file";
         targetEl.title = p;
-        targetEl.classList.toggle("tflow-shimmer", isRun);
-        verbEl.classList.toggle("tflow-shimmer", isRun);
-        if (isRun) {
+        // Of several files written in one go, the sweep marks the one arriving now.
+        textEl.classList.toggle("tflow-shimmer", draft ? draft === drafts[drafts.length - 1] : isRun);
+        if (draft) {
+          if (draft.target <= 0) { metaEl.textContent = ""; draft.countEl = null; }
+          else if (!draft.countEl || draft.countEl.parentNode !== metaEl) {
+            metaEl.innerHTML = `<span class="tc-add">+${draft.shown}</span>`;
+            draft.countEl = metaEl.firstElementChild;
+          }
+        } else if (isRun && row._written > 0 && row.dataset.waiting !== "true"
+            && Date.now() - Number(row.dataset.t0) < 900) {
+          // Saving takes a moment: keep the count until the result replaces it.
+          metaEl.innerHTML = `<span class="tc-add">+${row._written}</span>`;
+        } else if (isRun) {
           tflowSyncRunningMeta(metaEl, row, "edit");
         } else if (isErr) {
           metaEl.innerHTML = `<span class="tc-del">failed</span>`;
@@ -453,12 +536,11 @@ window.Acc.sections["tool-card"] = ({
         icoEl.innerHTML = TFLOW_GLYPH.cmd;
         verbEl.textContent = "";
         verbEl.hidden = true;
-        verbEl.classList.remove("tflow-shimmer");
         const rawCmd = String(args.command || args.cmd || "").trim().replace(/\s+/g, " ");
         const displayCmd = rawCmd || (name === "run_tests" ? "Run project tests" : (row.querySelector(".tcard-label")?.textContent || "Command"));
         targetEl.textContent = displayCmd;
         targetEl.title = rawCmd || displayCmd;
-        targetEl.classList.toggle("tflow-shimmer", isRun);
+        textEl.classList.toggle("tflow-shimmer", isRun);
         if (isRun) {
           tflowSyncRunningMeta(metaEl, row, "cmd");
         } else {
@@ -692,7 +774,7 @@ window.Acc.sections["tool-card"] = ({
     const failed = rows.filter(r => r.classList.contains("err")).length;
     const calls = rows.reduce((sum, r) => sum + (Number(r.dataset.count) || 1), 0);
     const latest = running[running.length - 1] || rows[rows.length - 1];
-    const searchOnly = rows.length > 0 && rows.every(r => r.dataset.name === "web_search");
+    const searchOnly = rows.length > 0 && !group._drafts?.size && rows.every(r => r.dataset.name === "web_search");
     group.classList.toggle("search-only", searchOnly);
     if (searchOnly) {
       rows.forEach(tcardDecorateSearch);
@@ -791,7 +873,7 @@ window.Acc.sections["tool-card"] = ({
     }
     group.querySelectorAll(":scope > .tcard-flow > .tflow-item").forEach(item => {
       if (item.dataset.state !== "running" && item.dataset.state !== "waiting") return;
-      if (item._srcRow) tflowSyncRunningMeta(item.querySelector(".tflow-meta"), item._srcRow, item.dataset.kind);
+      if (item._srcRow?.classList?.contains("running")) tflowSyncRunningMeta(item.querySelector(".tflow-meta"), item._srcRow, item.dataset.kind);
     });
     return live;
   }
@@ -892,6 +974,7 @@ window.Acc.sections["tool-card"] = ({
       if (deck.children.length === 0) deck.innerHTML = "";
     }
 
+    dropToolDrafts(stack);
     const group = stack.querySelector(".tcard");
     if (!group) {
       stack.remove();
@@ -986,6 +1069,12 @@ window.Acc.sections["tool-card"] = ({
       + `<div class="tcard-more" hidden></div>`;
   }
 
+  // Whether a call on `path` continues the last row as "×N" instead of getting its own.
+  function tcardFoldsInto(prev, name, path) {
+    return !!(prev && prev.classList.contains("tcard-row") && prev.classList.contains("done")
+      && path && prev.dataset.path === path && prev.dataset.name === (name || "tool"));
+  }
+
   function startToolActivity(stack, toolCards, evt) {
     const group = ensureToolActivityGroup(stack);
     const list = group?.querySelector(".tcard-list");
@@ -999,9 +1088,8 @@ window.Acc.sections["tool-card"] = ({
     // a re-read) folds into the previous row as "×N" instead of stacking
     // identical lines. Failures always keep their own row.
     const prev = list.lastElementChild;
-    const samePath = String(evt.arguments?.path || "");
-    if (prev && prev.classList.contains("tcard-row") && prev.classList.contains("done")
-        && samePath && prev.dataset.path === samePath && prev.dataset.name === (evt.name || "tool")) {
+    const draft = tflowTakeDraft(group, evt);
+    if (tcardFoldsInto(prev, evt.name, String(evt.arguments?.path || ""))) {
       const count = (Number(prev.dataset.count) || 1) + 1;
       prev.dataset.count = String(count);
       prev.dataset.callId = String(evt.call_id || "");
@@ -1009,6 +1097,7 @@ window.Acc.sections["tool-card"] = ({
       prev.classList.remove("done", "has-code-findings");
       prev.classList.add("running");
       prev._args = evt.arguments || {};
+      prev._written = draft?.target || 0;
       delete prev._result;
       prev.querySelector(".tcard-meta").textContent = "";
       if (prev.classList.contains("open")) tcardToggleRow(prev, true);
@@ -1037,6 +1126,10 @@ window.Acc.sections["tool-card"] = ({
       : evt.name?.startsWith("sandbox_") ? "WSL guest"
       : state.executionTarget && state.executionTarget !== "host" ? "Selected remote computer" : "This PC";
     line._args = evt.arguments || {};
+    line._written = draft?.target || 0;
+    // The draft's line in the flow is this call's from here on.
+    const drafted = draft && [...group.querySelectorAll(":scope > .tcard-flow > .tflow-item")].find(el => el._srcRow === draft);
+    if (drafted) drafted._srcRow = line;
     line.innerHTML = tcardRowHtml(evt.name, label);
     list.appendChild(line);
     toolCards.set(key, line);
@@ -1394,5 +1487,6 @@ window.Acc.sections["tool-card"] = ({
   return {
     tcardSync, tcardSetOpen, finalizeToolGroup, startToolActivity, findToolActivity,
     setToolActivityLabel, finishToolActivity, updateToolGroupHead, toolLabel, toolResultLabel,
+    showToolDraft, dropToolDrafts,
   };
 };

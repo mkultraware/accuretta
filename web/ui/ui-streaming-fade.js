@@ -4,26 +4,27 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["streaming-fade"] = ({
-  $, STEP_BREAK, STEP_BREAK_RE, STREAM_PACE_PASSTHROUGH, _applySavings, appendAgentLog,
+  $, STEP_BREAK, STREAM_PACE_PASSTHROUGH, _applySavings, appendAgentLog,
   appendExecutionText, appendSandboxText, appendTerminalText, attackRailBreach, attackRailMission,
   attackRailToolResult, attackRailToolStart, baseSplitMemo, cancelStreamPaint, checkModelAdvisor,
   enhanceCodeBlocks, ensureSkillSaveRow, esc, executionActivity, executionTarget,
   fenceBodyLooksLikeCode, findStableCut, findToolActivity, finishSkillSaveRow, finishToolActivity,
-  fmtToolDuration, folderLeafName, injectMobilePreviewCard, isAttackRailEnabled,
-  isLikelyLiveWorkingNotes, isMobile, messageQueue, orbPhaseForTool, osintCardToolResult,
+  fmtToolDuration, folderLeafName, isAttackRailEnabled,
+  isLikelyLiveWorkingNotes, messageQueue, orbPhaseForTool, osintCardToolResult,
   osintCardToolStart, pacedBuf, mcpConnectToolStart, mcpConnectToolResult, mcpCardsFromRow,
   parseMultiFileBlocks, passiveIntelMission, receiveApproval,
   renderBubble, renderChatList, renderClientContext, renderCostWidget, renderCtxGauge,
   renderMarkdown, renderMessageQueue, renderMessages, renderNetworkChart, renderPlanPanel,
   renderPreview, renderProjectChip, renderRegenerateChip, renderStatus, renderStatusFast,
   renderStoppedTurn, renderTokTotal, renderTopbarContext, renderTurnChanges, renderVersions,
-  renderWorkingNotesBlock, renderWorkspace, rtPhaseMarker, scanOpenFenceState, scheduleFinishBatch,
+  renderWorkspace, rtPhaseMarker, scanOpenFenceState, scheduleFinishBatch,
   scheduleStreamPaint, scrollToBottom, secretRailMission, secretRailToolResult, secretRailToolStart,
   setActiveVersion, setGoalModeUI, setToolActivityLabel, shouldPromoteAnswer, shownImagesHtml,
+  showToolDraft, dropToolDrafts,
   splitCascade, splitThinking, splitThinkingMemo, startToolActivity, state, streamPaceArrival,
   streamPaceFlush, streamPaceReset, surfaceShell, thinkingLabel, toast, toolLabel,
   toolProgressLabel, toolResultFailed, toolResultLabel, updateThinkLine, updateToolGroupHead,
-  wbFinishLiveRow, wsFileUrl,
+  wbFinishLiveRow, stepIsNote, paintWorkNote, endWorkNote, resetWorkNote,
 }) => {
   // New answer text fades in tinted with the theme accent, then settles into
   // the normal text colour, so the last few words always trail a soft accent.
@@ -91,6 +92,13 @@ window.Acc.sections["streaming-fade"] = ({
     }
   }
 
+  function stopCollapse(bubble) {
+    if (!bubble._collapsing) return;
+    clearTimeout(bubble._collapseTimer);
+    bubble._collapsing = false;
+    bubble.classList.remove("collapsing");
+  }
+
   function paintStreamDelta(ctx) {
     const { bubble } = ctx;
     const row = ctx.row;
@@ -145,13 +153,6 @@ window.Acc.sections["streaming-fade"] = ({
         }
       }
     }
-    // Status line: tool running -> its own label; answer streaming ->
-    // "Writing response"; reasoning only -> "Thinking…" / "Thinking about <file>".
-    const _toolRunning = ctx.toolStack && ctx.toolStack.querySelector(".tcard-row.running");
-    if (!_toolRunning) {
-      updateThinkLine(row, true, content.trim() ? "Writing response" : thinkingLabel());
-    }
-
     // Live cascade chips render into the parent container regardless of other content
     if (cascadeRes.cascade && cascadeRes.cascade.length > 0) {
       let btns = cascadeRes.cascade.map(text =>
@@ -169,7 +170,7 @@ window.Acc.sections["streaming-fade"] = ({
       if (container) container.remove();
     }
 
-    // INTERIM narration (before the last tool call) vs live ANSWER (after).
+    // Notes from the steps before the last tool call vs this step's text (after it).
     let interim = "";
     let answer = content;
     const _base = row._answerBufBase || 0;
@@ -177,20 +178,30 @@ window.Acc.sections["streaming-fade"] = ({
       const before = baseSplitMemo(row, newBuf, _base);
       if (before && before.trim() && content.startsWith(before)) {
         interim = before;
-        answer = content.slice(before.length);
+        answer = content.slice(before.length).replace(/^[\u2063\r\n]+/, "");
       }
     }
-    row._interimText = interim;   // reused by the final re-render
+    // Status line: tool running -> its own label; this step writing -> "Writing
+    // response"; reasoning only -> "Thinking…" / "Thinking about <file>".
+    const _toolRunning = ctx.toolStack && ctx.toolStack.querySelector(".tcard-row.running");
+    if (!_toolRunning) {
+      updateThinkLine(row, true, answer.trim() ? "Writing response" : thinkingLabel());
+    }
+    // A step's short words belong to the one line under the tool box, not the reply.
+    const isNote = stepIsNote(row, answer, _base);
+    const wasHeld = row._noteHeld;
+    row._noteHeld = isNote && !!answer.trim();
+    paintWorkNote(row, bubble, interim, isNote ? answer : "", !isNote && !!answer.trim(), row._kept);
+    // A result handed over before the last tools stays while only notes follow it.
+    if (isNote) answer = row._kept || "";
+    else if (row._kept && answer.trim()) {
+      if (row._noteRelease && wasHeld) answer = `${row._kept}\n\n${answer}`;   // stopped on a note
+      else row._kept = "";
+    }
 
-    if (content.trim()) {
-      // cancel any in-flight collapse — real content arrived
-      if (bubble._collapsing) {
-        clearTimeout(bubble._collapseTimer);
-        bubble._collapsing = false;
-        bubble.classList.remove("collapsing");
-      }
+    if (answer.trim()) {
+      stopCollapse(bubble);   // real content arrived
       bubble.classList.remove("hidden");
-      const interimHtml = interim.trim() ? renderWorkingNotesBlock(interim) : "";
       let didRender = false;
       let usedPlainCode = false;
 
@@ -201,7 +212,7 @@ window.Acc.sections["streaming-fade"] = ({
       let inc = bubble._incRender;
       let frozenReset = false;
       if (!(inc && inc.src && answer.startsWith(inc.src))) {
-        inc = bubble._incRender = { src: "", html: "", interimHtml: "", domReady: false };
+        inc = bubble._incRender = { src: "", html: "", domReady: false };
         frozenReset = true;
       }
       const cut = findStableCut(answer, inc.src.length);
@@ -230,7 +241,7 @@ window.Acc.sections["streaming-fade"] = ({
           const head = answer.slice(tailStart, fence.openIdx);
           const headHtml = head ? renderMarkdown(head, { streaming: true }) : "";
           inc.domReady = false;
-          bubble.innerHTML = interimHtml + inc.html + headHtml +
+          bubble.innerHTML = inc.html + headHtml +
             `<div class="stream-code-hint"><i class="ph ph-code"></i><span>writing <strong>${esc(lang)}</strong> — ${lines} lines, ${kb} KB · syntax colors land when the block closes</span></div>` +
             `<pre class="code-card streaming-plain"><code>${esc(answer.slice(fence.bodyStart))}</code></pre>`;
           didRender = true;
@@ -239,33 +250,21 @@ window.Acc.sections["streaming-fade"] = ({
         bubble._lastPlainAt = 0;
         const tailHtml = answer.length > tailStart
           ? renderMarkdown(answer.slice(tailStart), { streaming: true }) : "";
-        let interimEl = inc.domReady ? bubble.querySelector(":scope > .stream-interim") : null;
         let frozenEl = inc.domReady ? bubble.querySelector(":scope > .stream-frozen") : null;
         let tailEl = inc.domReady ? bubble.querySelector(":scope > .stream-tail") : null;
-        if (!inc.domReady || frozenReset || !interimEl || !frozenEl || !tailEl) {
-          bubble.innerHTML = `<div class="stream-interim" style="display:contents"></div>`
-            + `<div class="stream-frozen" style="display:contents"></div>`
+        if (!inc.domReady || frozenReset || !frozenEl || !tailEl) {
+          bubble.innerHTML = `<div class="stream-frozen" style="display:contents"></div>`
             + `<div class="stream-tail" style="display:contents"></div>`;
-          interimEl = bubble.children[0];
-          frozenEl = bubble.children[1];
-          tailEl = bubble.children[2];
-          if (interimHtml) { interimEl.innerHTML = interimHtml; enhanceCodeBlocks(interimEl); }
+          frozenEl = bubble.children[0];
+          tailEl = bubble.children[1];
           if (inc.html) { frozenEl.innerHTML = inc.html; enhanceCodeBlocks(frozenEl); }
-          inc.interimHtml = interimHtml;
           inc.domReady = true;
-        } else {
-          if (interimHtml !== inc.interimHtml) {
-            interimEl.innerHTML = interimHtml;
-            if (interimHtml) enhanceCodeBlocks(interimEl);
-            inc.interimHtml = interimHtml;
-          }
-          if (newlyFrozenHtml) {
-            const beforeCount = frozenEl.children.length;
-            frozenEl.insertAdjacentHTML("beforeend", newlyFrozenHtml);
-            // Enhance only the newly frozen blocks instead of the entire reply.
-            for (let ci = beforeCount; ci < frozenEl.children.length; ci++) {
-              enhanceCodeBlocks(frozenEl.children[ci]);
-            }
+        } else if (newlyFrozenHtml) {
+          const beforeCount = frozenEl.children.length;
+          frozenEl.insertAdjacentHTML("beforeend", newlyFrozenHtml);
+          // Enhance only the newly frozen blocks instead of the entire reply.
+          for (let ci = beforeCount; ci < frozenEl.children.length; ci++) {
+            enhanceCodeBlocks(frozenEl.children[ci]);
           }
         }
         tailEl.innerHTML = tailHtml;
@@ -277,15 +276,17 @@ window.Acc.sections["streaming-fade"] = ({
       // streamed paint. Retain this exact snapshot so it can settle metadata
       // without replacing an already-stable prose node and nudging the chat.
       if (didRender) {
-        bubble._streamSnapshot = { content, answer, usedPlainCode, openFence: fence.inFence };
+        bubble._streamSnapshot = { answer, usedPlainCode, openFence: fence.inFence };
       }
       // NB: no updateThinkLine(false) here — the status line stays a live
       // shimmering indicator; the finally block finalizes it once at turn end.
     } else if ((bubble.innerHTML || !bubble.classList.contains("hidden")) && !bubble._collapsing) {
-      // Content was demoted into thinking or stripped (partial </tool_call>,
-      // reclassification). Fade the bubble out instead of popping it away,
-      // and hold autoscroll so the viewport doesn't jump twice.
+      // The text was a note before a tool call, or was demoted into thinking or
+      // stripped (partial </tool_call>, reclassification). Fold the bubble away
+      // instead of popping it, and hold autoscroll so the viewport doesn't jump twice.
       bubble._collapsing = true;
+      bubble._fade = null;
+      bubble.style.setProperty("--fold-h", `${bubble.offsetHeight}px`);
       bubble.classList.add("collapsing");
       row._scrollHoldUntil = Date.now() + 420;
       bubble._collapseTimer = setTimeout(() => {
@@ -301,10 +302,39 @@ window.Acc.sections["streaming-fade"] = ({
     row._paintCost = row._paintCost ? row._paintCost * 0.7 + cost * 0.3 : cost;
   }
 
+  // The engine's running speed, sent along with the text about twice a second.
+  function showLiveSpeed(row, tps, inReply) {
+    const liveTps = Number(tps).toFixed(1);
+    renderStatusFast(liveTps, "streaming");
+    const meta = inReply && row?.querySelector(".bubble-meta.streaming");
+    if (!meta) return;
+    const dots = meta.querySelector(".typing") || document.createElement("span");
+    if (!dots.className) {
+      dots.className = "typing";
+      dots.innerHTML = "<span></span><span></span><span></span>";
+    }
+    meta.textContent = `${liveTps} tok/s · streaming`;
+    meta.appendChild(dots);
+  }
+
+  // One reply can take several steps, each with its own stats: the count and speed
+  // under it cover all of them, like the count saved with the chat.
+  function addReplyStats(row, tok, seconds) {
+    const sum = row ? (row._replyStats ||= { tok: 0, timedTok: 0, seconds: 0 }) : { tok: 0, timedTok: 0, seconds: 0 };
+    if (tok > 0) sum.tok += tok;
+    if (tok > 0 && seconds > 0) { sum.timedTok += tok; sum.seconds += seconds; }
+    return { tok: sum.tok, tps: sum.seconds > 0 ? sum.timedTok / sum.seconds : 0 };
+  }
+
   function handleEvent(evt, ctx) {
     const { bubble, toolStack, toolCards, row } = ctx;
     // Anything but plain streaming text sees the whole received buffer first.
     if (row?._pace && !STREAM_PACE_PASSTHROUGH.has(evt.type)) streamPaceFlush(row);
+    // Text or an update arriving instead of the call: that file isn't being written any more.
+    if (evt.type === "steering_applied" || evt.type === "tool_dialect_warning"
+        || ((evt.type === "delta" || evt.type === "thinking_delta") && evt.content?.trim())) {
+      dropToolDrafts(toolStack);
+    }
     if (evt.type === "approval_request") {
       // The same approval as the shared stream's approval:new, sent down this
       // turn's own stream, which is live even when the shared one lags (a
@@ -333,8 +363,8 @@ window.Acc.sections["streaming-fade"] = ({
       streamPaceReset(row);
       row._answerBufBase = 0;
       row._thinkBuf = "";
-      clearTimeout(bubble._collapseTimer);
-      bubble._collapsing = false;
+      resetWorkNote(row);
+      stopCollapse(bubble);
       bubble._incRender = null;
       bubble.innerHTML = "";
       bubble.classList.add("hidden");
@@ -348,6 +378,7 @@ window.Acc.sections["streaming-fade"] = ({
       if (state.chatId === evt.chat_id) renderMessageQueue();
       return;
     }
+    if (evt.tps > 0) showLiveSpeed(ctx.row, evt.tps, evt.type === "delta");
     if (evt.type === "delta") {
       const newBuf = ctx.getBuf() + evt.content;
       ctx.setBuf(newBuf);
@@ -361,31 +392,6 @@ window.Acc.sections["streaming-fade"] = ({
         renderCtxGauge();
         renderCostWidget();
         state._lastGaugeUpdate = Date.now();
-      }
-      // Live tok/s in the bubble meta. The start time lives on the agentRow node
-      // (ctx is rebuilt every event); the count is approximate (chars/4) until the
-      // real stats arrive.
-      if (ctx.row) {
-        if (!ctx.row._streamStart) ctx.row._streamStart = Date.now();
-        const elapsed = (Date.now() - ctx.row._streamStart) / 1000;
-        if (elapsed > 0.5 && (!ctx.row._lastTpsUpdate || Date.now() - ctx.row._lastTpsUpdate > 400)) {
-          ctx.row._lastTpsUpdate = Date.now();
-          const approxTokens = Math.max(1, Math.round(newBuf.length / 4));
-          const liveTps = (approxTokens / elapsed).toFixed(1);
-          renderStatusFast(liveTps, "streaming");
-          const meta = ctx.row.querySelector(".bubble-meta.streaming");
-          if (meta) {
-            const dots = meta.querySelector(".typing");
-            meta.innerHTML = `${liveTps} tok/s · streaming`;
-            if (dots) meta.appendChild(dots);
-            else {
-              const d = document.createElement("span");
-              d.className = "typing";
-              d.innerHTML = "<span></span><span></span><span></span>";
-              meta.appendChild(d);
-            }
-          }
-        }
       }
       // Research progress is shown by the notebook rail; render its answer at completion.
       if (row?._research) return;
@@ -487,8 +493,9 @@ window.Acc.sections["streaming-fade"] = ({
       appendAgentLog(`${target === "sandbox" ? "WSL GUEST" : "HOST"} command was not executed: ${reason}`);
     } else if (evt.type === "tool_start") {
       secretRailToolStart(row, evt.name, evt.arguments);
-      attackRailToolStart(row, evt.name, evt.arguments);
-      osintCardToolStart(row, evt.name, evt.arguments);
+      attackRailToolStart(row, evt.name, evt.arguments, evt.call_id);
+      osintCardToolStart(row, evt.name, evt.arguments, evt.call_id);
+      window.AccurettaResearch?.toolStart(row, evt.name, evt.arguments, evt.call_id);
       if (evt.name === "save_skill") {
         const chatId = state.liveTurn?.chatId || state.chatId;
         const skill = typeof evt.arguments?.name === "string" ? evt.arguments.name.trim() : "";
@@ -496,18 +503,31 @@ window.Acc.sections["streaming-fade"] = ({
       }
       if (evt.name === "add_mcp_server") mcpConnectToolStart(row, evt.arguments, String(evt.call_id || ""));
       // Mark the content boundary: everything streamed before this tool call is
-      // interim narration (rendered dimmed), everything after is the live answer.
+      // a note (the line under the tool box), everything after is the live answer.
       // Each step's narration ends here, so give it its own paragraph: steps
       // streamed back to back with nothing between them ("…the log.No Java…").
-      // STEP_BREAK carries an invisible marker so the final render can tell
-      // these breaks from the model's own text.
+      // STEP_BREAK carries an invisible marker that keeps the notes apart.
       if (row) {
         const buf = ctx.getBuf();
         // Only after a step that wrote visible text: a break after pure
         // reasoning would make an empty reply look non-empty.
-        const visible = buf ? splitThinking(buf).content.replace(/⁣/g, "").trim() : "";
-        if (visible && !/\n\s*\n\s*$/.test(buf)) ctx.setBuf(buf + STEP_BREAK);
+        const shown = buf ? splitThinking(buf).content : "";
+        const visible = shown.replace(/⁣/g, "").trim();
+        if (evt.kept === "this") {
+          const all = splitCascade(shown).content;
+          const before = baseSplitMemo(row, buf, row._answerBufBase || 0);
+          const step = (all.startsWith(before) ? all.slice(before.length) : all).replace(/⁣/g, "").trim();
+          if (step) row._kept = step;   // a second call of the same step has no words of its own
+        } else if (!evt.kept) {
+          row._kept = "";
+        }
+        if (visible && !/\u2063\s*$/.test(buf)) {
+          ctx.setBuf(buf + (/\n\s*\n\s*$/.test(buf) ? "\u2063" : STEP_BREAK));
+        }
         row._answerBufBase = ctx.getBuf().length;
+        row._toolsRan = true;
+        // Fold this step's words into the line now, not when the next text comes.
+        if (visible && !row._research) scheduleStreamPaint(row, () => paintStreamDelta(ctx));
       }
       if (evt.name === "session_start") {
         surfaceShell(evt.arguments?.session_id || evt.arguments?.id || "");
@@ -579,11 +599,14 @@ window.Acc.sections["streaming-fade"] = ({
     } else if (evt.type === "tool_progress") {
       // A tool call is still streaming its arguments, and nothing else shows until
       // it is complete: name its target and size on the status line.
+      // A file gets its own row on desktop, and the status line stays general.
+      const drafted = showToolDraft(toolStack, evt);
       const line = row?.querySelector(".think-line");
       if (line && !row.querySelector(".tcard-row.running")) {
-        const label = toolProgressLabel(evt);
+        const label = drafted ? "Working…" : toolProgressLabel(evt);
         line.dataset.progressLabel = label;
         updateThinkLine(row, true, label);
+        if (drafted) window.AccurettaOrb?.setState(row, "composing");
       }
     } else if (evt.type === "heartbeat") {
       // The active activity row already proves a long tool is alive. Keep the
@@ -601,8 +624,9 @@ window.Acc.sections["streaming-fade"] = ({
       // A failed tool scatters the orb until the model's next step moves it on.
       if (toolResultFailed(evt.result)) window.AccurettaOrb?.setState(row, "error");
       secretRailToolResult(row, evt.name, evt.result);
-      attackRailToolResult(row, evt.name, evt.result);
-      osintCardToolResult(row, evt.name, evt.result);
+      attackRailToolResult(row, evt.name, evt.result, evt.call_id);
+      osintCardToolResult(row, evt.name, evt.result, evt.call_id);
+      window.AccurettaResearch?.toolResult(row, evt.name, evt.result, evt.call_id);
       // A picture the agent showed appears under the reply right away; the reply
       // keeps the list (msg._images below) for every later redraw.
       if (evt.name === "show_image" && evt.result?.image && row) {
@@ -692,25 +716,6 @@ window.Acc.sections["streaming-fade"] = ({
             const msg = `<span style="color:#00ff88;font-weight:600;">+${added}</span>, <span style="color:#ff3b30;font-weight:600;">-${deleted}</span> <span style="opacity:0.4;margin:0 4px;">|</span> <span style="font-weight:500;">${esc(filename)}</span>`;
             toast(msg, "ok", 4000, "file-change", true);
           }
-          // On mobile: inject a preview card for .html files written by the agent
-          const filePath = (evt.result && evt.result.path) || "";
-          if (isMobile() && /\.html?$/i.test(filePath)) {
-            const wsRoot = (state.workspace && state.workspace.folders && state.workspace.folders[0]) || "";
-            if (wsRoot) {
-              const rel = filePath.replace(/\\/g, "/").replace(wsRoot.replace(/\\/g, "/"), "").replace(/^\//, "");
-              injectMobilePreviewCard({
-                filename: folderLeafName(filePath),
-                size: evt.result.bytes || 0,
-                url: wsFileUrl(wsRoot, rel),
-              });
-            } else {
-              // No workspace root — try blob URL with the content if available
-              injectMobilePreviewCard({
-                filename: folderLeafName(filePath),
-                size: evt.result.bytes || 0,
-              });
-            }
-          }
         }
         // web_search sources show when its row is opened (tcardDetailHtml).
         // network_snapshot: rich bar-chart card, mounted outside the tool group so it
@@ -731,6 +736,7 @@ window.Acc.sections["streaming-fade"] = ({
     } else if (evt.type === "tool_dialect_warning") {
       // Dialect parsing errors: show a distinct system notice so the user knows the
       // tool didn't run, visually separate from the model's prose.
+      stopCollapse(bubble);
       bubble.classList.remove("hidden");
       bubble.innerHTML += `<div class="dialect-warn"><i class="ph ph-warning"></i><span><strong>Warning:</strong> ${esc(evt.message)}</span></div>`;
     } else if (evt.type === "tools_unavailable") {
@@ -774,18 +780,17 @@ window.Acc.sections["streaming-fade"] = ({
         state._streamOutEstimate = 0;
         state._streamPromptEstimate = 0;
       }
-      if (dur > 0 && tok > 0) {
-        state.totalGenDuration = (state.totalGenDuration || 0) + dur;
-      }
       if (Number.isFinite(tok)) {
         renderTokTotal();
       }
-      const tps = dur > 0 ? (tok / dur).toFixed(1) : "—";
+      const reply = addReplyStats(row, tok, dur);
+      state._lastTps = reply.tps;
+      const tps = reply.tps > 0 ? reply.tps.toFixed(1) : "—";
       renderStatus(tps, "idle");
       const meta = bubble.parentElement.querySelector(".bubble-meta");
       if (meta) {
         const finished = bubble.closest(".bubble-row")?.dataset.wbFinished || "";
-        meta.textContent = `${finished ? `${finished} · ` : ""}${tok} tok · ${tps} tok/s`;
+        meta.textContent = `${finished ? `${finished} · ` : ""}${reply.tok} tok · ${tps} tok/s`;
         if (state.streaming && meta.classList.contains("streaming")) {
           const dots = document.createElement("span");
           dots.className = "typing";
@@ -801,14 +806,8 @@ window.Acc.sections["streaming-fade"] = ({
       // All-time totals come from the server ("savings" event); the client doesn't
       // accumulate them.
       renderCostWidget();
-      // Agent turns run several rounds and each emits stats; reset the stream start
-      // so the next round's live tok/s starts fresh.
-      if (ctx.row) {
-        ctx.row._streamStart = null;
-        ctx.row._lastTpsUpdate = null;
-      }
       // stash for the final message object
-      state._lastMsgTokens = tok;
+      state._lastMsgTokens = reply.tok;
       state._lastMsgPromptTokens = evt.prompt_eval_count;
       // prompt_eval_count is measured truth from llama-server, not an
       // estimate — mark it so the tooltip stops claiming otherwise.
@@ -824,9 +823,11 @@ window.Acc.sections["streaming-fade"] = ({
         row._notificationError = null;
       }
       const full = evt.message.content || "";
+      const above = evt.message._above || "";
       const msg = {
         role: "assistant",
         content: full,
+        _above: above || undefined,
         _research: evt.message._research,
         t: Math.floor(Date.now() / 1000),
         tokens: state._lastMsgTokens || 0,
@@ -883,24 +884,8 @@ window.Acc.sections["streaming-fade"] = ({
           // and drop the incremental cache so nothing re-paints a stale buffer.
           cancelStreamPaint(lastRow);
           finalBubble._incRender = null;
-          const { content: finalContent } = splitThinking(full);
-          // Keep interim narration dimmed in the final render too, using the string
-          // captured during streaming; if it's no longer a clean prefix, nothing is
-          // demoted.
-          const interimText = lastRow._interimText || "";
-          // The step breaks exist only in the live buffer, not in the bridge's
-          // text, so match the prefix without them too.
-          const interimBare = interimText.replace(STEP_BREAK_RE, "");
-          let interimHtml = "";
-          let answerText = finalContent;
-          if (interimText.trim()) {
-            const cut = finalContent.startsWith(interimText) ? interimText.length
-              : (interimBare !== interimText && finalContent.startsWith(interimBare)) ? interimBare.length : -1;
-            if (cut >= 0) {
-              interimHtml = renderWorkingNotesBlock(interimText);
-              answerText = finalContent.slice(cut);
-            }
-          }
+          const last = splitThinking(full).content;
+          const finalContent = above ? `${above}\n\n${last.trimStart()}` : last;
           // Decide synchronously (reads live DOM), apply in the finish batch so the
           // bubble rewrite and think-line flip land in one frame. mode: "keep" = live
           // DOM is already correct, "show" = rewrite, "hide" = nothing renderable. Empty
@@ -912,8 +897,8 @@ window.Acc.sections["streaming-fade"] = ({
             hasFinal = true;
             const snapshot = finalBubble._streamSnapshot;
             const keepLiveProse = snapshot
-              && snapshot.content === finalContent
-              && snapshot.answer === answerText
+              && snapshot.answer === finalContent
+              && !finalBubble._collapsing
               && !snapshot.usedPlainCode
               && !snapshot.openFence
               && !finalBubble.classList.contains("hidden")
@@ -922,24 +907,23 @@ window.Acc.sections["streaming-fade"] = ({
             if (keepLiveProse) {
               mode = "keep";
             } else {
-              rendered = renderMarkdown(answerText);
-              if ((rendered && rendered.trim()) || interimHtml) mode = "show";
+              rendered = renderMarkdown(finalContent);
+              if (rendered && rendered.trim()) mode = "show";
             }
           }
           if (hasFinal) {
             scheduleFinishBatch(lastRow, () => {
               if (!finalBubble.isConnected) return;
+              endWorkNote(lastRow);
               if (mode === "show") {
-                if (finalBubble._collapsing) {
-                  clearTimeout(finalBubble._collapseTimer);
-                  finalBubble._collapsing = false;
-                  finalBubble.classList.remove("collapsing");
-                }
+                // A short answer was still in the line: it fades in as the reply.
+                const isNew = finalBubble._collapsing || finalBubble.classList.contains("hidden");
+                stopCollapse(finalBubble);
                 finalBubble.classList.remove("hidden");
-                finalBubble.innerHTML = interimHtml + rendered;
+                finalBubble.innerHTML = rendered;
                 enhanceCodeBlocks(finalBubble);
                 // Let the last words finish their fade instead of snapping.
-                applyStreamFade(finalBubble, { settle: true });
+                applyStreamFade(finalBubble, { settle: !isNew });
               } else if (mode === "hide") {
                 // All content was tool-call-stripped. Keep the bubble hidden.
                 finalBubble.innerHTML = "";
@@ -1031,6 +1015,9 @@ window.Acc.sections["streaming-fade"] = ({
         row._notificationFailed = true;
         row._notificationError = evt.error || "The agent stopped with an error.";
       }
+      stopCollapse(bubble);
+      bubble.classList.remove("hidden");
+      if (row) row._noteHeld = false;   // the error stays: nothing left to bring back from the line
       bubble.innerHTML = `<span style="color: var(--danger)">error: ${esc(evt.error)}</span>`;
     }
   }

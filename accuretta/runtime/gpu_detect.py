@@ -140,6 +140,42 @@ def _tune_gpus(vram_gb: float) -> list[dict]:
     return gpus
 
 
+_DISPLAY_CLASS_KEY = (r"SYSTEM\CurrentControlSet\Control\Class"
+                      r"\{4d36e968-e325-11ce-bfc1-08002be10318}")
+
+
+def _registry_adapters() -> list[dict]:
+    """The graphics adapters Windows has a driver for, as {name, total_gb}, most
+    memory first. For cards nvidia-smi doesn't know (AMD, Intel): wmic, which
+    this used to ask, no longer comes with Windows 11. The memory is the card's
+    own; graphics built into a processor report little or none."""
+    if os.name != "nt":
+        return []
+    import winreg
+    out = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _DISPLAY_CLASS_KEY) as root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                sub = winreg.EnumKey(root, i)
+                if not re.fullmatch(r"\d{4}", sub):
+                    continue
+                try:
+                    with winreg.OpenKey(root, sub) as key:
+                        name = str(winreg.QueryValueEx(key, "DriverDesc")[0]).strip()
+                        try:
+                            size = int(winreg.QueryValueEx(key, "HardwareInformation.qwMemorySize")[0])
+                        except (OSError, TypeError, ValueError):
+                            size = 0
+                        real = str(winreg.QueryValueEx(key, "MatchingDeviceId")[0]).lower().startswith("pci\\")
+                except OSError:
+                    continue
+                if name and real:
+                    out.append({"name": name, "total_gb": round(size / 1024 ** 3, 1)})
+    except OSError:
+        return []
+    return sorted(out, key=lambda a: -a["total_gb"])
+
+
 def detect_hardware_specs() -> dict:
     """Detect GPU hardware availability on Windows to suggest the best build."""
     gpu_name = "Generic CPU"
@@ -149,8 +185,9 @@ def detect_hardware_specs() -> dict:
     try:
         # Check via nvidia-smi command first
         res = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=2,
-                             env=_child_env(keep=("gpu",)))
+                             capture_output=True, text=True, timeout=3,
+                             env=_child_env(keep=("gpu",)),
+                             creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0))
         if res.returncode == 0 and res.stdout.strip():
             gpu_name = res.stdout.strip().split("\n")[0]
             recommended_build = "CUDA"
@@ -159,22 +196,15 @@ def detect_hardware_specs() -> dict:
         pass
 
     if not is_nvidia:
-        try:
-            # Query via WMI on Windows
-            res = subprocess.run(["wmic", "path", "win32_VideoController", "get", "name"],
-                                 capture_output=True, text=True, timeout=2, env=_child_env())
-            if res.returncode == 0 and res.stdout.strip():
-                lines = [l.strip() for l in res.stdout.strip().split("\n")[1:] if l.strip()]
-                if lines:
-                    gpu_name = lines[0]
-                    # AMD, Nvidia or Intel GPUs get Vulkan
-                    lower_name = gpu_name.lower()
-                    if "nvidia" in lower_name:
-                        recommended_build = "CUDA"
-                    elif any(kw in lower_name for kw in ["amd", "radeon", "intel", "arc"]):
-                        recommended_build = "Vulkan"
-        except Exception:
-            pass
+        adapters = _registry_adapters()
+        if adapters:
+            gpu_name = adapters[0]["name"]
+            # AMD, Nvidia or Intel GPUs get Vulkan
+            lower_name = gpu_name.lower()
+            if "nvidia" in lower_name:
+                recommended_build = "CUDA"
+            elif any(kw in lower_name for kw in ["amd", "radeon", "intel", "arc"]):
+                recommended_build = "Vulkan"
 
     return {
         "gpu_name": gpu_name,

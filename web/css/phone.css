@@ -88,7 +88,7 @@
   #app #chat-inner > .bubble-row { gap: 0; margin: 0 0 22px; padding: 0; }
   #app #chat-inner > .bubble-row > .avatar { display: none !important; }
   #app #chat-inner > .bubble-row > .bubble-col {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; row-gap: 10px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; row-gap: 10px; --col-gap: 10px;
     width: 100%; max-width: 100%; min-width: 0; margin: 0;
   }
   #app #chat-inner > .bubble-row > .bubble-col > * { grid-column: 1 / -1; min-width: 0; margin: 0; }
@@ -99,8 +99,12 @@
     max-width: 82%; margin: 0; padding: 11px 16px;
     border: 1px solid color-mix(in srgb, var(--fg) 9%, transparent) !important; border-radius: 22px !important;
     background: var(--bg-inset) !important; box-shadow: none !important;
-    color: var(--fg); font: 400 15.5px/1.42 var(--font-sans);
+    color: var(--fg) !important; font: 400 15.5px/1.42 var(--font-sans);
   }
+  /* the desk's coloured bubble has white words, code and links; this one is the page's own grey */
+  #app #chat-inner .bubble.user :is(p, li, strong, em, span, a, code, pre) { color: inherit !important; -webkit-text-fill-color: currentColor !important; }
+  #app #chat-inner .bubble.user :is(pre, :not(pre) > code) { background: color-mix(in srgb, var(--fg) 7%, transparent) !important; }
+  #app #chat-inner .bubble.user pre code { background: transparent !important; }
   #app #chat-inner .bubble.user::before, #app #chat-inner .bubble.user::after { display: none !important; }
   #app #chat-inner .bubble.user p { margin: 0; }
   #app #chat-inner > .bubble-row.user .bubble-col > .bubble-meta { display: none !important; }
@@ -112,6 +116,7 @@
   #app #chat-inner > .bubble-row:not(.user) .bubble-col > #plan-panel { order: -1; }
   #app #chat-inner > .bubble-row:not(.user) .bubble-col > .think-line { order: 0; }
   #app #chat-inner > .bubble-row:not(.user) .bubble-col > .tool-stack { order: 1; }
+  #app #chat-inner > .bubble-row:not(.user) .bubble-col > .work-note { order: 2; font-size: 13px; }
   #app #chat-inner > .bubble-row:not(.user) .bubble-col > .bubble.agent { order: 2; }
   #app #chat-inner > .bubble-row:not(.user) .bubble-col > .bubble-actions { order: 3; }
   #app #chat-inner > .bubble-row:not(.user) .bubble-col > .task-handoff { order: 4; }
@@ -260,14 +265,14 @@
     border: 0 !important; border-radius: 18px; background: none !important;
   }
   body.wb-composer #app .composer-wrap > .composer .wb-model-group #model-pill {
-    display: inline-flex !important; align-items: center; gap: 4px; min-width: 0; min-height: 0; height: 36px; max-width: 34vw; padding: 0;
+    display: inline-flex !important; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; min-height: 0; height: 36px; max-width: none; padding: 0;
     border: 0 !important; background: none !important; box-shadow: none !important;
     color: var(--fg); font: 500 13.5px/1 var(--font-sans);
   }
-  body.wb-composer #app .composer-wrap > .composer .wb-model-group #model-pill .model-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.wb-composer #app .composer-wrap > .composer .wb-model-group > :not(#model-pill) { flex: none; }
   body.wb-composer #app .composer-wrap > .composer .wb-model-group #model-pill .model-pill-caret { display: none; }
   body.wb-composer #app .composer-wrap > .composer .wb-model-group .effort-pill {
-    min-height: 0; height: 36px; padding: 0 0 0 4px; color: var(--fg-muted) !important; font-size: 13.5px;
+    min-height: 0; height: 36px; padding: 0 0 0 7px; color: var(--fg-muted) !important; font-size: 13.5px;
   }
   body.wb-composer #app .composer-wrap > .composer .wb-model-group .effort-pill .effort-pill-label { font-size: 13.5px !important; }
   body.wb-composer #app .composer-wrap > .composer .wb-model-group #ctx-gauge { display: none !important; }
@@ -373,9 +378,11 @@
   #app .center .chat.is-welcome { grid-template-rows: minmax(0, 1fr) auto 0fr !important; }
   #app .chat.is-welcome #chat-inner .welcome-v2 { display: none !important; }
   #app .chat.is-welcome > .chat-scroll { background: transparent !important; }
-  /* the strip's approvals and notices are the cards above here */
-  :root[data-theme] body.m-now #app .composer-wrap > .composer-projects { display: none !important; }
-  body.m-now:not(.m-asking) #app .composer-wrap::before {
+  /* the strip's approvals are the cards above here; a notice (a model loading, an error) shows */
+  :root[data-theme] body.m-now #app .composer-wrap > .composer-projects:not(:has(.strip-front.notifications)) { display: none !important; }
+  /* its close button sits over the end of the lists above, which would take the tap */
+  body.m-now #app .composer-wrap:has(> .composer-projects .strip-front.notifications) { z-index: 3; }
+  body.m-now:not(.m-asking) #app .composer-wrap:not(:has(> .composer-projects .strip-front.notifications))::before {
     content: "New chat"; display: block; align-self: stretch; width: 100%; box-sizing: border-box; padding: 0 6px 6px;
     color: var(--fg-muted); font: 500 11.5px/1.2 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; opacity: .74;
   }
@@ -478,6 +485,11 @@
   /* Only what's used away from the desk (ui-settings.js marks the rest). */
   #settings-drawer :is(.settings-pages [data-desk], .settings-pages-group[data-desk]),
   #settings-body :is([data-desk], .desk-only) { display: none !important; }
+  #settings-body #sw-lock-notes { flex: none; padding: 0; border: 0; }
+  #settings-body #btn-lock-notes { justify-content: center; }
+  #settings-body #lock-notes-text { color: var(--fg-muted); }   /* steps to follow, not a footnote */
+  #settings-body .form-row:has(> #btn-lock-notes[hidden]) { display: none; }
+  #settings-body :is(#sw-lock-notes, #btn-lock-notes)[hidden] { display: none; }
 
   /* ---------- The menu: a Sessions sheet ---------- */
   /* From the mockup's Sessions screen: × and +, one search field, projects,

@@ -60,9 +60,13 @@ def tool_screenshot(args: dict) -> dict:
         _SCREEN_SHOT_DIR.mkdir(parents=True, exist_ok=True)
         path = _SCREEN_SHOT_DIR / f"screen-{time.strftime('%H%M%S')}-{secrets.token_hex(2)}.png"
         img.save(path, format="PNG")
+        look = ("Call view_image with this path and a question to look at it. "
+                if _vision_observation_available() else
+                "You can't see pictures with the loaded model: show it to the user with "
+                "show_image, or read the window with desktop_snapshot. ")
         result = {"ok": True, "path": str(path), "frame": frame,
-                  "note": ("Saved. Call view_image with this path and a question to look at it. "
-                           "Image pixel (ix, iy) is screen (frame.x + ix/frame.scale, "
+                  "note": ("Saved. " + look
+                           + "Image pixel (ix, iy) is screen (frame.x + ix/frame.scale, "
                            "frame.y + iy/frame.scale).")}
         if frame.get("window") and _content_looks_blank(img):
             result["warning"] = _BLANK_CONTENT_NOTE

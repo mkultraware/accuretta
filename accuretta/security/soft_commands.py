@@ -23,6 +23,7 @@ from accuretta.security.data_paths import is_key_file
 from accuretta.security.data_guard import _private_data_dirs
 from accuretta.core.email_paths import EMAIL_PLUGIN_DIR
 from accuretta.security.git_rules import _git_concern
+from accuretta.security.py_deletes import python_delete_targets
 from accuretta.security.shell_paths import _soft_expand_delete_targets
 from accuretta.security.shell_paths import _soft_resolve
 from accuretta.security.shell_text import _shell_code_view
@@ -258,9 +259,9 @@ def _soft_positional(args: list[str], path_params: tuple[str, ...]) -> tuple[lis
             flags.add(key)
             if key in path_params:
                 if ":" in a:
-                    named.append(a.split(":", 1)[1])
+                    named.extend(x for x in a.split(":", 1)[1].split(",") if x)
                 elif i + 1 < len(args):
-                    named.append(args[i + 1])
+                    named.extend(x for x in args[i + 1].split(",") if x)
                     i += 1
             elif key in _SOFT_VALUE_PARAMS or key in ("-filter", "-include", "-exclude",
                                                       "-argumentlist", "-args", "-verb",
@@ -387,8 +388,26 @@ def _soft_code_concerns(run: tuple[str, str, str | None], lits: list[str], varia
     # A script file of a workspace project (not run_python's temp script).
     project_file = (how == "file" and bool(script_dir) and not posix
                     and any(_soft_depth_under(os.path.normcase(script_dir), r) >= 0 for r in _workspace_roots()))
-    return _soft_scan_code(code, lang, label, base_ok=base_ok, self_dir_ok=self_dir_ok, posix=posix,
-                           project_file=project_file, email_script=email_script)
+    if base_ok and not project_file and _soft_protected((base_zone, cwd)):
+        base_ok = False                 # Accuretta's own folder is not a scratch folder
+    # Python that deletes files it names is judged like the same shell command.
+    named, deletes = None, []
+    if lang == "python" and not posix and _SOFT_MAC.get() is None:
+        named = python_delete_targets(code, script=res[1] if how == "file" else None, cwd=cwd)
+        for path, whole in named or []:
+            target = _soft_resolve('"0"', [path], {}, None, posix)
+            if _soft_protected(target):
+                deletes.append(f"{label} deletes files: in a protected folder: {path}")
+            elif not _soft_target_ok(target, delete=True):
+                why = _soft_delete_reason(target, path).removeprefix("deletes ")
+                deletes.append(f"{label} deletes files: {why}")
+            elif whole:
+                big = _big_delete_concern(target[1], path)
+                if big:
+                    deletes.append(f"{label} deletes files: {big.removeprefix('deletes ')}")
+    return deletes + _soft_scan_code(
+        code, lang, label, base_ok=base_ok, self_dir_ok=self_dir_ok, posix=posix,
+        project_file=project_file, email_script=email_script, deletes_known=named is not None)
 
 
 def _soft_delete_reason(res: tuple[str, str] | None, shown: str) -> str:

@@ -189,6 +189,15 @@ class HTTPTests(unittest.TestCase):
     def test_untrusted_reads_and_vendor_assets(self):
         self.assertEqual(self.request('GET', '/api/chats', headers={'Origin': 'null'})[0], 403)
         self.assertEqual(self.request('GET', '/api/chats', headers={'Sec-Fetch-Site': 'cross-site'})[0], 403)
+        # The app opens from a link on another address (the phone's step to the secure one),
+        # but another site still can't frame it, fetch it or reach anything past the front page.
+        link = {'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document'}
+        self.assertEqual(self.request('GET', '/?open=notifications', headers=link)[0], 200)
+        for refused in ({**link, 'Sec-Fetch-Dest': 'iframe'}, {**link, 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'empty'},
+                        {**link, 'Host': 'evil.test'}, {'Sec-Fetch-Site': 'cross-site'}):
+            self.assertEqual(self.request('GET', '/', headers=refused)[0], 403, refused)
+        self.assertEqual(self.request('GET', '/api/chats', headers=link)[0], 403)
+        self.assertEqual(self.request('POST', '/', body={}, headers=link)[0], 403)
         self.assertEqual(self.request('GET', '/web/js/preview-runtime.js', headers={'Origin': 'null'})[0], 200)
         self.assertEqual(self.request('GET', '/assets/vendor/html2canvas/dist/html2canvas.min.js', headers={'Origin': 'null'})[0], 200)
         self.assertEqual(self.request('GET', '/assets/vendor/../../bridge.py')[0], 404)

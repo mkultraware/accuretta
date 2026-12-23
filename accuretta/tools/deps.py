@@ -10,13 +10,21 @@ import re
 from pathlib import Path
 
 
+def _read_toml(text: str) -> dict:
+    """Python 3.10 has no tomllib; there only the TOML files can't be read."""
+    try:
+        import tomllib
+    except ImportError:
+        raise ValueError("TOML files need Python 3.11 or newer") from None
+    return tomllib.loads(text)
+
+
 def _parse_dependency_manifest(target: Path, ecosystem_hint: str = "") -> tuple[str, list[dict], list[str]]:
     """Return ecosystem, exact resolved packages, and unresolved declarations.
 
     OSV version queries require an exact version; treating ``^1.2`` or ``>=1.2``
     as if 1.2 were installed gives false positives and negatives, so ranges are
     reported as unresolved and never queried."""
-    import tomllib
     name = target.name.lower()
     content = target.read_text(encoding="utf-8")
     packages: list[dict] = []
@@ -97,7 +105,7 @@ def _parse_dependency_manifest(target: Path, ecosystem_hint: str = "") -> tuple[
                     unresolved.append(f"{pkg_name}: {version or 'unresolved'}")
     elif name in ("poetry.lock", "uv.lock"):
         ecosystem = "PyPI"
-        data = tomllib.loads(content)
+        data = _read_toml(content)
         for meta in data.get("package") or []:
             if isinstance(meta, dict) and meta.get("name") and meta.get("version"):
                 packages.append({"name": str(meta["name"]), "version": str(meta["version"])})
@@ -120,13 +128,13 @@ def _parse_dependency_manifest(target: Path, ecosystem_hint: str = "") -> tuple[
             unresolved.append(f"{match.group(1)}: v{match.group(2)} (go.mod declaration; run `go list -m all` for resolved versions)")
     elif name == "cargo.lock":
         ecosystem = "crates.io"
-        data = tomllib.loads(content)
+        data = _read_toml(content)
         for meta in data.get("package") or []:
             if isinstance(meta, dict) and meta.get("name") and meta.get("version"):
                 packages.append({"name": str(meta["name"]), "version": str(meta["version"])})
     elif name == "cargo.toml" or ecosystem_hint.lower() == "crates.io":
         ecosystem = "crates.io"
-        data = tomllib.loads(content)
+        data = _read_toml(content)
         for section, deps in data.items():
             if "dependencies" not in str(section).lower() or not isinstance(deps, dict):
                 continue

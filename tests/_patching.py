@@ -78,6 +78,39 @@ class _MultiPatch:
         return False
 
 
+class _WithReadChat:
+    """A fake get_chats, with read_chat answering from the same fake chats."""
+
+    def __init__(self, patcher):
+        self._parts = (patcher, _MultiPatch("read_chat", self._read_chat))
+
+    @staticmethod
+    def _read_chat(chat_id):
+        return (bridge.get_chats().get("chats") or {}).get(chat_id)
+
+    def start(self):
+        result = self._parts[0].start()
+        try:
+            self._parts[1].start()
+        except BaseException:
+            self._parts[0].stop()
+            raise
+        return result
+
+    def stop(self):
+        for part in reversed(self._parts):
+            part.stop()
+
+    def __enter__(self):
+        return self.start()
+
+    def __exit__(self, *exc):
+        self.stop()
+        return False
+
+
 def bridge_patch(name, new=mock.DEFAULT, **kwargs):
-    """Patch `name` on bridge and on every loaded accuretta.* module that defines it."""
-    return _MultiPatch(name, new, **kwargs)
+    """Patch `name` on bridge and on every loaded accuretta.* module that defines it.
+    Faking get_chats fakes read_chat (one chat out of the same store) with it."""
+    patcher = _MultiPatch(name, new, **kwargs)
+    return _WithReadChat(patcher) if name == "get_chats" else patcher

@@ -83,8 +83,12 @@ class MenuAndErrorHandlingTests(unittest.TestCase):
 
     def test_error_text_from_the_bridge_is_escaped(self):
         self.assertIn('`<option value="">(${esc(msg)})</option>`', APP_JS)
-        self.assertIn("escSbx(status.error_msg", INDEX)
-        self.assertNotIn("+ sysinfo.gpu_name +", INDEX)
+        # The first-run setup: errors and names from outside go in escaped or as text.
+        setup = next(p for p in frontend_files() if p.name == "ui-setup.js").read_text(encoding="utf-8")
+        self.assertIn('esc(reasonWords("GitHub"))', setup)
+        self.assertIn("about.textContent = text", setup)
+        self.assertIn('set("su-lede", esc(', setup)
+        self.assertIn("${esc(m.name)}", setup)
 
     def test_icon_close_buttons_have_names(self):
         for bid in ("btn-close-shutdown", "btn-close-recon", "btn-close-github-activity"):
@@ -174,8 +178,20 @@ class SteerKeepsPartialTests(unittest.TestCase):
 
     def test_saved_partial_stays_flagged(self):
         source = app_source()
-        self.assertIn('"_steering_images", "_steer_partial")', source)            # turn journal
+        self.assertIn('"_steering_images", "_steer_partial",', source)            # turn journal
         self.assertEqual(source.count('persisted["_steer_partial"] = True'), 2)   # both save paths
+
+    def test_the_continue_note_comes_back_when_the_chat_is_replayed(self):
+        # Saved without a mark, the update came back without the note at the next
+        # message, and the model read everything after it again (2026-12-22).
+        saved = {"role": "user", "content": "make it shorter", "images": [], "_steer_continue": True}
+        sent = bridge._with_steer_continue_note({"role": "user", "content": "make it shorter"})
+        self.assertEqual(bridge._replay_wire_msg(saved, False), sent)
+        self.assertEqual(bridge._replay_wire_msg({"role": "user", "content": "hi"}, False),
+                         {"role": "user", "content": "hi"})
+        source = app_source()
+        self.assertIn('"_steer_continue")', source)                                # turn journal
+        self.assertEqual(source.count('persisted["_steer_continue"] = True'), 2)  # both save paths
 
     def test_chat_view_and_search_show_the_partial(self):
         self.assertIn("(!m._internal || !!m._steer_partial)", APP_JS)

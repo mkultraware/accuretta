@@ -7,9 +7,9 @@ window.Acc.sections["command-palette"] = ({
   $, AGENT_AVATAR_HTML, THINK_CLOSE_RE, app, applyTheme, autoResize, buildFoldDivider,
   buildModelSwitchDivider, copyText, deleteChat, ensureCompactionRow, esc, exportProjectZip,
   folderLeafName, highlightMentionsInBubble, loadChats, modelSwitchPoints, newChat, nextTheme,
-  noteOwnTurnEnded, notifyCompletion, notifyFailure, openSettings, projectScopeMatches, relTime,
+  noteOwnTurnEnded, notifyCompletion, notifyFailure, openSettings, placeApprovals, projectScopeMatches, relTime,
   removeProjectGroup, renderMarkdown, renderPlanPanel, renderStoppedTurn, renderTaskHandoff,
-  renderTurnChanges, revealSettingsControl, saveSettings, saveSnapshot, sbFillEmptySections,
+  renderTurnChanges, renderTurnPageCard, revealSettingsControl, saveSettings, saveSnapshot, sbFillEmptySections,
   sbListSections, sbRenderFilesView, sbSetView, scheduleMessageQueueDrain, screenshotPreview,
   scrollToBottom, selectChat, send, setChatFollowBottom, setStreamingUI, shownImagesHtml, mcpCardsHtml, mcpHydrate,
   splitCascade, splitThinking, state, stoppedTurnMarkup, streamChat, streamPaceFinish,
@@ -444,6 +444,7 @@ window.Acc.sections["command-palette"] = ({
       window.AccDots?.field.show();
       const chatScroll = $("#chat-scroll");
       if (chatScroll) chatScroll.scrollTop = 0;
+      placeApprovals();   // another chat's may be waiting
       window.Acc?.syncComposerInbox?.();
       return;
     }
@@ -490,11 +491,13 @@ window.Acc.sections["command-palette"] = ({
     }
     const recoveries = state.chats?.chats?.[state.chatId]?.undo_turns || [];
     if (recoveries.length) {
+      renderTurnPageCard(recoveries[recoveries.length - 1]);
       const recovery = document.createElement("details");
       recovery.className = "saved-recovery";
       const summary = document.createElement("summary");
       summary.textContent = `Task results (${recoveries.length} recent tasks)`;
       recovery.appendChild(summary);
+      inner.appendChild(recovery);   // first: renderTurnChanges skips a row that isn't on the page
       for (const changes of recoveries) {
         const row = document.createElement("div");
         row.className = "bubble-row";
@@ -502,10 +505,10 @@ window.Acc.sections["command-palette"] = ({
         recovery.appendChild(row);
         renderTurnChanges(row, changes);
       }
-      inner.appendChild(recovery);
     }
     if (state.compactingChats.has(state.chatId)) ensureCompactionRow(state.chatId);
     renderRegenerateChip();
+    placeApprovals();
     scrollToBottom(true);
     // which approval (if any) belongs to the prompt box depends on the chat
     window.Acc?.syncComposerInbox?.();
@@ -856,6 +859,7 @@ window.Acc.sections["command-palette"] = ({
       } else {
         visible = content;
       }
+      if (m._above) visible = `${m._above}\n\n${visible}`;   // its result, written before the last tools
       if (thinking) {
         thoughtChip = `
           <div class="think-container done">
@@ -922,7 +926,7 @@ window.Acc.sections["command-palette"] = ({
       const copyBtn = actions.querySelector('[data-act="copy"]');
       copyBtn.addEventListener("click", async () => {
         try {
-          await copyText(m.content || "");
+          await copyText([m._above, m.content].filter(Boolean).join("\n\n"));
           const icon = copyBtn.querySelector("i");
           copyBtn.classList.add("copied");
           icon.classList.remove("ph-copy");

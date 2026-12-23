@@ -49,22 +49,12 @@ button.usage-day { cursor: pointer; }
 .usage-day.is-selected { outline: 1px solid var(--fg); outline-offset: 1px; }
 .usage-day.is-outside { background: color-mix(in srgb, var(--fg) 3%, transparent); }
 button.usage-day:hover { outline: 1px solid color-mix(in srgb, var(--fg) 60%, transparent); outline-offset: 1px; }
-.usage-calendar-panel button:focus-visible, .security-quieted-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.usage-calendar-panel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .usage-calendar-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; min-height: 36px; margin-top: 8px; color: var(--fg-muted); font-size: 11px; }
 .usage-calendar-legend { display: flex; align-items: center; gap: 4px; }
 .usage-calendar-legend .usage-day { width: 10px; height: 10px; }
 .usage-calendar-legend span { margin-inline: 4px; }
 .usage-calendar-panel .usage-footnote { margin-bottom: 0; font-size: 11px; }
-.security-alert-actions { flex-wrap: wrap; }
-.security-quieted-panel { padding: 0; }
-.security-quieted-panel summary { display: flex; align-items: center; gap: 10px; padding: 18px 22px; cursor: pointer; list-style: none; font-size: 14px; font-weight: 600; }
-.security-quieted-panel summary::-webkit-details-marker { display: none; }
-.security-quieted-panel summary span { color: var(--fg-muted); font-size: 12px; font-weight: 400; }
-.security-quieted-panel summary i { margin-left: auto; color: var(--fg-muted); }
-.security-quieted-panel[open] summary i { transform: rotate(180deg); }
-.security-quieted-panel > p { margin: 0; padding: 0 22px 16px; color: var(--fg-muted); font-size: 12px; }
-.security-quieted-panel .security-whitelist-list { padding: 0 22px 18px; max-height: 360px; overflow-y: auto; }
-.security-quieted-panel .security-whitelist-row { grid-template-columns: minmax(0, 1fr) auto; }
 
 @media (max-width: 700px) {
   .usage-shell { width: calc(100% - 28px); padding-top: 20px; }

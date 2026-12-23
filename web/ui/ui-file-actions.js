@@ -5,7 +5,7 @@ window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["file-actions"] = ({
   $, SOURCE_VIEW_LANGS, SVG_BOOK, SVG_EYE, SVG_PYCHECK, buildPreviewHtml, clearPreview, esc,
-  fileExt, highlightCode, highlightHTML, isMobile, renderMarkdown, splitHighlightedLines, state,
+  fileExt, highlightCode, highlightHTML, isMobile, openPhonePreview, renderMarkdown, splitHighlightedLines, state,
   wbFormatBytes, wbViewerBannerHtml,
 }) => {
   // urlsafe-base64 of the workspace root path, used as a path segment so
@@ -36,7 +36,7 @@ window.Acc.sections["file-actions"] = ({
   function previewWorkspaceHtml(root, rel, displayName) {
     if (!root || !rel) return;
     if (isMobile()) {
-      window.open(wsFileUrl(root, rel), "_blank");
+      openPhonePreview({ name: displayName || rel, url: wsFileUrl(root, rel) });
       return;
     }
     // make sure preview pane is open

@@ -49,9 +49,10 @@ def tool_web_view_image(args: dict) -> dict:
         return {"error": "url must start with http:// or https:// (for an image file on disk, use view_image)"}
     if not _native_vision_ready():
         return {"error": (
-            "native vision required: load a vision-capable GGUF with its sibling "
-            "mmproj (Settings → Vision projector, then relaunch the model). "
-            "This tool deliberately does not fall back to a separate describe-only model."
+            "native vision required, and the loaded model can't see pictures. Don't look for "
+            "another way to see it: check your work by its text, errors and code. If the user "
+            "wants you to see this picture, they can load a vision-capable GGUF with its sibling "
+            "mmproj (Settings → Vision projector, then relaunch the model)."
         )}
     try:
         _status, ctype, raw, _profile = _open_with_rotation(
@@ -178,7 +179,8 @@ def tool_view_image(args: dict) -> dict:
         if not is_in_workspace(path):
             return {"error": "path outside workspace. Add folder in Workspace panel."}
     if not _vision_observation_available():
-        return {"error": "no working vision backend is loaded"}
+        return {"error": ("no working vision backend is loaded. Don't look for another way to see it: "
+                          "check your work by its text, errors and code")}
     try:
         img = Image.open(path)
         img.load()

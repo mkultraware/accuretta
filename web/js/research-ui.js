@@ -197,18 +197,28 @@
     if (!row || !data) return;
     row._research = data;
     row.querySelector('.research-result')?.remove();
-    const card = el('section', 'research-result');
-    card.append(el('div', 'research-eyebrow', data.status === 'complete' ? 'DEEP RESEARCH / READY' : 'DEEP RESEARCH / INCOMPLETE'));
-    card.append(el('h3', '', data.presentation?.title || data.brief.topic));
-    card.append(el('p', 'research-muted', `${data.sources.length} sources read · ${data.notes.length} evidence notes · ${data.questions.length} questions`));
-    if (data.status !== 'complete') card.append(el('p', 'research-muted', 'The investigation ended before a complete presentation was published.'));
-    card.append(button(data.presentation ? 'Open presentation' : 'Open research notebook', () => openPresentation(data), 'research-button primary'));
+    const stepCard = window.Acc.stepCard;
+    const complete = data.status === 'complete';
+    const card = stepCard.create({
+      name: 'research-result', kind: 'Deep research', timed: false,
+      who: data.presentation?.title || data.brief.topic,
+    });
+    if (data.sources.length) card.sum(stepCard.plural(data.sources.length, 'source'));
+    const asked = data.questions.length;
+    const answered = new Set(data.notes.map(note => note.question)).size;
+    card.settle([
+      asked ? { text: 'Questions', result: answered < asked ? `${answered} of ${asked} answered` : String(asked) } : null,
+      data.notes.length ? { text: 'Evidence notes', result: String(data.notes.length) } : null,
+      { text: complete ? 'Presentation ready' : 'Stopped before the presentation was ready' },
+    ].filter(Boolean), complete ? 'Presentation ready' : 'Not finished');
+    const actions = [button(data.presentation ? 'Open presentation' : 'Open notes', () => openPresentation(data), 'research-button primary')];
     if (data.status === 'incomplete') {
-      card.append(button('Resume research', () => {
+      actions.push(button('Resume research', () => {
         document.dispatchEvent(new CustomEvent('accuretta:resume-research', { detail: data }));
       }));
     }
-    (row.querySelector('.bubble-col') || row).append(card);
+    card.actions(...actions);
+    (row.querySelector('.bubble-col') || row).append(card.el);
   }
 
   function update(row, data) {
@@ -225,24 +235,34 @@
     }
     if (!rail || rail.dataset.researchId !== data.id) {
       rail?.remove();
-      rail = el('section', 'research-rail');
+      const made = window.Acc.stepCard.create({
+        name: 'research-rail', kind: 'Deep research', who: data.brief.topic,
+        parts: { kind: 'research-rail-label', who: 'research-rail-topic', state: 'research-rail-activity' },
+      });
+      made.actions(button('View notes', () => openPresentation(row._research)));
+      rail = made.el;
+      rail.classList.add('revealer-card');
       rail.dataset.researchId = data.id;
-      const symbol = el('span', 'research-rail-symbol');
-      symbol.setAttribute('aria-hidden', 'true');
-      symbol.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="4.5"/><path d="m11.5 11.5 4 4M8 5.5v5M5.5 8h5"/></svg>';
-      const copy = el('div', 'research-rail-copy');
-      copy.append(el('span', 'research-rail-label', 'Deep Research'), el('span', 'research-rail-activity'));
-      const count = el('span', 'research-rail-count');
-      const open = button('View notes', () => openPresentation(row._research), 'research-rail-open');
-      rail.append(symbol, copy, count, open);
       deck.append(rail);
     }
     const labels = { framing: 'Planning the investigation', reading: 'Reading sources',
       connecting: 'Connecting the evidence', presenting: 'Preparing the presentation' };
-    rail.querySelector('.research-rail-activity').textContent = labels[data.phase] || 'Researching';
-    rail.querySelector('.research-rail-count').textContent = `${data.sources.length} sources`;
-    const coverage = new Set(data.notes.map(note => note.question)).size;
-    rail.title = `${data.brief.topic}\n${data.notes.length} saved notes · ${coverage}/${data.questions.length} questions have evidence`;
+    rail._card.state(labels[data.phase] || 'Researching');
+    rail._card.sum(data.sources.length ? window.Acc.stepCard.plural(data.sources.length, 'source') : '');
+  }
+
+  // The steps come from the tools as they run; update() above only knows the totals.
+  const STEPS = new Set(['research_plan', 'research_note', 'research_notebook', 'research_publish',
+    'web_search', 'web_fetch', 'read_file']);
+  function liveCard(row, name) {
+    if (!STEPS.has(name) || row?._research?.status !== 'running') return null;
+    return document.querySelector('#revealer-deck .research-rail')?._card || null;
+  }
+  function toolStart(row, name, args, callId) {
+    liveCard(row, name)?.start(window.Acc.stepCard.describe(name, args), { key: callId, tool: name });
+  }
+  function toolResult(row, name, result, callId) {
+    liveCard(row, name)?.finish(window.Acc.stepCard.outcome(name, result), { key: callId, tool: name });
   }
 
   function finish(row) {
@@ -251,5 +271,5 @@
     if (data.status === 'running') data.status = 'incomplete';
     update(row, data);
   }
-  window.AccurettaResearch = { requestBrief, mount, update, finish, openPresentation };
+  window.AccurettaResearch = { requestBrief, mount, update, finish, openPresentation, toolStart, toolResult };
 })();

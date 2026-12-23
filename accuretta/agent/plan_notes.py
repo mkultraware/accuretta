@@ -16,6 +16,7 @@ from accuretta.core.paths import CHATS_FILE
 from accuretta.core.persistence import save_json
 from accuretta.redteam.findings import _evidence_context
 from accuretta.redteam.recon_fetch import _recon_fetch
+from accuretta.runtime.vision_ready import _vision_observation_available
 from agent_reliability import compare_responses
 from agent_reliability import verification_advice
 
@@ -103,7 +104,8 @@ def tool_observe_response(args):
 
 
 def tool_verification_guidance(args):
-    return {"next_step": verification_advice(str(args.get("path") or ""), str(args.get("kind") or "change")),
+    return {"next_step": verification_advice(str(args.get("path") or ""), str(args.get("kind") or "change"),
+                                             sees_pictures=_vision_observation_available()),
             "note": "Guidance only. No check was run and no verification status changed."}
 
 

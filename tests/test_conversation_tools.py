@@ -103,6 +103,9 @@ class SteeringTests(unittest.TestCase):
         self.assertEqual(len(requests), 2)
         self.assertEqual(result["content"], "Updated sidebar answer")
         self.assertTrue(any(message.get("content") == "Use the sidebar instead" for message in requests[1]["messages"]))
+        # the update only adds to the prompt: nothing before it is read again
+        first = requests[0]["messages"]
+        self.assertEqual(requests[1]["messages"][:len(first)], first)
         self.assertFalse(any(event.get("content") == "Outdated answer" for event in events))
         self.assertEqual(inbox.status("steering-loop-test", "update"), "applied")
         self.assertTrue(any(message.get("_steering_id") == "update" for message in result["_appended_intermediate"]))

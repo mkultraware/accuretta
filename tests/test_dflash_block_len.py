@@ -53,12 +53,12 @@ class DflashLaunchTests(unittest.TestCase):
         sandbox_user_files(self)
         self.dir = Path(tempfile.mkdtemp())
 
-    def launch_cmd(self, block_size, extra=""):
+    def launch_cmd(self, block_size, extra="", caps=None, strategy="dflash"):
         model = self.dir / "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
         model.write_bytes(b"GGUF")
         draft = _gguf(self.dir / "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", "dflash", block_size)
         bridge.save_json(bridge.SETTINGS_FILE, {
-            "spec_strategy": "dflash", "spec_draft_model": draft, "mmproj_mode": "off",
+            "spec_strategy": strategy, "spec_draft_model": draft, "mmproj_mode": "off",
             "num_ctx": 131072, "llama_extra_args": extra})
         seen = []
 
@@ -73,7 +73,7 @@ class DflashLaunchTests(unittest.TestCase):
             port = sock.getsockname()[1]
         proc = bridge.LlamaProcess()
         with bridge_patch("find_llama_bin", return_value="llama-server.exe"), \
-             bridge_patch("llama_caps", return_value={"dflash": True}), \
+             bridge_patch("llama_caps", return_value={"dflash": True, **(caps or {})}), \
              bridge_patch("inspect_model", return_value={"architecture": "muse-glimmer", "size_gb": 14.6}), \
              bridge_patch("spec_draft_match", return_value={"matched": True, "reasons": [], "draft": {"ok": True}}), \
              bridge_patch("wait_for_llama", return_value=False), \
@@ -98,6 +98,32 @@ class DflashLaunchTests(unittest.TestCase):
         cmd = self.launch_cmd(16, extra="--spec-draft-n-max 6")
         self.assertEqual(cmd.count("--spec-draft-n-max"), 1)
         self.assertEqual(cmd[cmd.index("--spec-draft-n-max") + 1], "6")
+
+    def test_copying_runs_before_the_draft_network(self):
+        cmd = self.launch_cmd(16, caps={"ngram_mod": True})
+        self.assertEqual(cmd[cmd.index("--spec-type") + 1], "ngram-mod,draft-dflash")
+        self.assertEqual(cmd[cmd.index("--spec-ngram-mod-n-max") + 1], "64")
+        self.assertEqual(cmd[cmd.index("--spec-draft-n-max") + 1], "15")    # still the whole block
+
+    def test_drafts_are_sampled_where_the_build_can(self):
+        cmd = self.launch_cmd(16, caps={"draft_sampling": True})
+        self.assertEqual(cmd[cmd.index("--spec-draft-sampling") + 1], "probabilistic")
+        cmd = self.launch_cmd(16, caps={"draft_sampling": True}, extra="--spec-draft-sampling greedy")
+        self.assertEqual(cmd.count("--spec-draft-sampling"), 1)
+        self.assertEqual(cmd[cmd.index("--spec-draft-sampling") + 1], "greedy")
+
+    def test_a_models_own_drafter_samples_too(self):
+        new = {"ngram_mod": True, "draft_mtp": True, "draft_sampling": True}
+        cmd = self.launch_cmd(16, caps=new, strategy="draft-mtp")
+        self.assertEqual(cmd[cmd.index("--spec-type") + 1], "draft-mtp,ngram-mod")
+        self.assertEqual(cmd[cmd.index("--spec-draft-sampling") + 1], "probabilistic")
+        for strategy in ("ngram-mod", "off"):                   # nothing to sample from
+            self.assertNotIn("--spec-draft-sampling", self.launch_cmd(16, caps=new, strategy=strategy))
+
+    def test_an_older_build_gets_no_flag_it_does_not_know(self):
+        cmd = self.launch_cmd(16)
+        self.assertEqual(cmd[cmd.index("--spec-type") + 1], "draft-dflash")
+        self.assertFalse([a for a in cmd if a.startswith(("--spec-ngram", "--spec-draft-sampling"))])
 
 
 if __name__ == "__main__":

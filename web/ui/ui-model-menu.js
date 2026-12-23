@@ -208,12 +208,15 @@ window.Acc.sections["model-menu"] = ({
         const key = row.dataset.mpGroup;
         if (mp.open.has(key)) mp.open.delete(key);
         else mp.open.add(key);
-        return rerender(`[data-mp-group="${CSS.escape(key)}"] .wb-mp-pick`);
+        rerender(`[data-mp-group="${CSS.escape(key)}"] .wb-mp-pick`);
+        // Low in the list its versions would open out of sight.
+        menu.querySelector(`[data-mp-group="${CSS.escape(key)}"] + .wb-mp-versions`)?.scrollIntoView({ block: "nearest" });
+        return;
       }
       const pick = t.closest("[data-mp-path]") || row?.querySelector("[data-mp-path]");
       if (!pick) return;
       close();
-      if (pick.dataset.mpPath === wbLoadedPath()) return;
+      if (pick.dataset.mpPath === wbLoadedPath() && state.llamaRunning) return;   // named but not running: start it
       await loadModelByPath(pick.dataset.mpPath);
     });
     menu.addEventListener("keydown", (e) => {

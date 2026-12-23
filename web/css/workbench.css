@@ -715,7 +715,10 @@ body.wb-composer #toolbar-overflow-menu :is(#btn-attach-image, #btn-attach-file)
 #app .wb-model-group .effort-pill { border: 0 !important; background: transparent !important; box-shadow: none !important; }
 #app .wb-model-group #ctx-gauge { width: 22px; height: 22px; padding: 0; }
 #app .wb-model-group #ctx-gauge .ctx-ring-label { display: none; }
-#app .wb-model-group #model-pill { padding: 0 4px 0 6px; max-width: 190px; }
+#app .wb-model-group #model-pill { padding: 0 4px 0 6px; max-width: 240px; min-width: 0; }
+/* a long name gives way: the eye, the arrow and the effort always keep their room */
+#app .wb-model-group #model-pill .model-pill-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+#app .wb-model-group #model-pill > :not(.model-pill-name) { flex: none; }
 #app .wb-model-group #model-pill::before { display: none; }
 #app .wb-model-group .effort-pill { min-height: 0; height: 28px; padding: 0 6px 0 0; color: var(--fg-faint); }
 #app .wb-model-group .effort-pill-icon { display: none; }
@@ -2656,7 +2659,7 @@ body.in-desktop-app #btn-shutdown-side { display: none; }
   box-shadow: 0 1px 2px rgba(0, 0, 0, .05); color: var(--fg); font: 500 12.5px/1 var(--font-sans); cursor: pointer;
 }
 .settings-panel-bar > button:hover { background: color-mix(in srgb, var(--fg) 4%, var(--bg-raised)); }
-.settings-panel :is(.usage-shell, .security-shell) { width: auto; max-width: none; margin: 0; padding: 0; }
+.settings-panel :is(.usage-shell) { width: auto; max-width: none; margin: 0; padding: 0; }
 .settings-panel .mcp-head { display: flex; align-items: center; gap: 12px; padding: 0 0 10px; border: 0; background: none; }
 .settings-panel :is(.mcp-head-icon, #mcp-close) { display: none; }
 .settings-panel .mcp-body {
@@ -2665,9 +2668,7 @@ body.in-desktop-app #btn-shutdown-side { display: none; }
 }
 .settings-panel #cmd-history-body { max-height: none; padding: 0; overflow: visible; }
 .settings-panel #gh-activity-body { max-height: none; padding: 0; overflow: visible; }
-#settings-drawer > .security-scan-intro { inset: 0 0 0 236px; z-index: 30; }
 @media (max-width: 760px) {
-  #settings-drawer > .security-scan-intro { inset: 0; }
   .settings-panel .mcp-body { height: auto; grid-template-columns: minmax(0, 1fr); }
 }
 /* a page with nothing to save shows no Save bar */
@@ -3094,7 +3095,8 @@ button.sb-section-empty:hover { background: color-mix(in srgb, var(--fg) 5%, tra
 #app .strip-stack .strip-front.strip-open > .strip-body { display: block; }
 #app .strip-stack .strip-front.strip-open > .strip-body,
 #app .strip-stack .strip-card.strip-shown {
-  order: 1; box-sizing: border-box; width: auto; max-width: none; max-height: min(56vh, 480px); margin: 0 0 8px;
+  /* the strip is one line high: without this a card is squeezed into it */
+  flex: 0 0 auto; order: 1; box-sizing: border-box; width: auto; max-width: none; max-height: min(56vh, 480px); margin: 0 0 8px;
   padding: 12px 14px; overflow: auto; transform: none;
   border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 14px;
   background: var(--bg-raised); box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .45);
@@ -3720,6 +3722,17 @@ body.wb-composer #app .chat-scroll {
   }
   #app #chat-inner .tflow-ico svg { width: 14px; height: 14px; display: block; }
   #app #chat-inner .tflow-item[data-state="err"] .tflow-ico { color: var(--danger); }
+  #app #chat-inner .tflow-text {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  /* As wide as its words while it shimmers, so the sweep crosses the verb and
+     the path as one line and never runs through empty space. */
+  #app #chat-inner .tflow-text.tflow-shimmer { flex: 0 1 auto; margin-right: auto; }
+  #app #chat-inner .tflow-text.tflow-shimmer > * { color: transparent; }
   #app #chat-inner .tflow-verb {
     flex: 0 0 auto;
     color: var(--fg-muted);
@@ -3740,10 +3753,7 @@ body.wb-composer #app .chat-scroll {
      live exploration summary (automatically stops once done — zero idle GPU cost). */
   #app #chat-inner .tcard-flow-summary.shimmer,
   #app #chat-inner .tflow-sum-txt.tflow-shimmer,
-  #app #chat-inner .tflow-verb.tflow-shimmer,
-  #app #chat-inner .tflow-target.tflow-shimmer,
-  #app #chat-inner .tcard.live-activity .tflow-item[data-state="running"] .tflow-target,
-  #app #chat-inner .tcard.live-activity .tflow-item[data-state="waiting"] .tflow-target {
+  #app #chat-inner .tflow-text.tflow-shimmer {
     background-image: linear-gradient(
       90deg,
       var(--fg-muted) 0%,
@@ -3861,32 +3871,39 @@ body.wb-composer #app .chat-scroll {
     color: var(--fg-faint);
   }
 
-  /* 4. Desktop Inline Approval Card (single morphing Nordic card per turn;
-        auto-dismisses cleanly once all pending approvals are decided) */
+  /* 4. Desktop Inline Approval Card: one card per turn, always the last thing in it.
+        It morphs into the next question, and folds away once all are answered.
+        The amber icon is the same "needs you" as the dot on the session's tab. */
   #app #chat-inner .inline-approval-card {
     width: 100%;
     max-width: 720px;
-    margin: 8px 0 10px;
-    padding: 14px 16px;
-    border-radius: 16px;
+    margin: 12px 0;
+    padding: 15px 16px 14px;
+    border-radius: 14px;
     border: 1px solid var(--border-strong);
     background: color-mix(in srgb, var(--fg) 2.5%, var(--bg-raised));
     color: var(--fg);
+    --iac-soft: color-mix(in oklab, var(--fg-muted) 60%, var(--fg));
+    --iac-red: color-mix(in oklab, var(--danger) 60%, var(--fg));
+    --iac-green: color-mix(in oklab, var(--success) 23%, var(--fg));
+    --iac-amber: color-mix(in oklab, var(--warning) 62%, var(--fg));
     font-family: var(--font-sans);
     overflow: hidden;
-    max-height: 480px;
-    transition: border-color 180ms ease, opacity 220ms ease, transform 220ms ease, max-height 240ms ease, margin 240ms ease, padding 240ms ease;
+    animation: iac-morph-in 210ms cubic-bezier(.22, 1, .36, 1) backwards;
+    transition: border-color 180ms ease, opacity 220ms ease, max-height 240ms ease, margin 240ms ease, padding 240ms ease;
+  }
+  /* mid-tone grounds: a colour reads only when it stays close to the text */
+  :is([data-theme="dim"], [data-theme="retro"]) #app #chat-inner .inline-approval-card {
+    --iac-red: color-mix(in oklab, var(--danger) 24%, var(--fg));
+    --iac-green: color-mix(in oklab, var(--success) 9%, var(--fg));
+    --iac-amber: color-mix(in oklab, var(--warning) 24%, var(--fg));
   }
   #app #chat-inner .inline-approval-card[data-decision] {
     border-color: var(--border);
   }
-  #app #chat-inner .inline-approval-card[data-decision="denied"] .iac-status {
-    color: var(--danger);
-  }
   #app #chat-inner .inline-approval-card.iac-dismissing {
     opacity: 0;
-    transform: translateY(-4px);
-    max-height: 0;
+    max-height: 0 !important;
     margin-top: 0;
     margin-bottom: 0;
     padding-top: 0;
@@ -3894,6 +3911,9 @@ body.wb-composer #app .chat-scroll {
     border-width: 0;
   }
   #app #chat-inner .iac-stage {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
     transition: opacity 130ms ease, transform 130ms ease;
   }
   #app #chat-inner .iac-stage.iac-morph-out {
@@ -3901,93 +3921,186 @@ body.wb-composer #app .chat-scroll {
     transform: translateY(-4px);
   }
   #app #chat-inner .iac-stage.iac-morph-in {
-    animation: iac-morph-in 210ms cubic-bezier(.22, 1, .36, 1) both;
-  }
-  #app #chat-inner .iac-title-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  #app #chat-inner .iac-queue-pill {
-    flex: 0 0 auto;
-    padding: 2px 7px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: color-mix(in srgb, var(--fg) 4%, transparent);
-    color: var(--fg-muted);
-    font: 400 11px/1.2 var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-  #app #chat-inner .iac-top {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
+    animation: iac-morph-in 210ms cubic-bezier(.22, 1, .36, 1) backwards;
   }
   #app #chat-inner .iac-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
-    flex: 0 0 24px;
-    margin-top: 1px;
-    color: var(--fg-muted);
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    color: var(--iac-amber);
   }
   #app #chat-inner .iac-icon > svg {
     width: 18px;
     height: 18px;
     display: block;
   }
+  #app #chat-inner .inline-approval-card[data-decision] .iac-icon {
+    color: var(--fg-subtle);
+  }
   #app #chat-inner .iac-copy {
     flex: 1 1 auto;
     min-width: 0;
   }
+  #app #chat-inner .iac-title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
   #app #chat-inner .iac-title {
-    font: 500 13.5px/1.35 var(--font-sans);
+    min-width: 0;
+    font: 600 14px/22px var(--font-sans);
     color: var(--fg);
     letter-spacing: -0.008em;
-  }
-  #app #chat-inner .iac-desc {
-    margin: 3px 0 0;
-    font: 400 12.5px/1.5 var(--font-sans);
-    color: var(--fg-muted);
     overflow-wrap: anywhere;
   }
-  #app #chat-inner .iac-status {
-    flex: 0 0 auto;
-    font: 500 12px/1.2 var(--font-sans);
-    color: var(--fg-muted);
-    padding-top: 2px;
+  #app #chat-inner .iac-queue {
+    flex: none;
+    font: 400 12px/22px var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--iac-soft);
   }
-  #app #chat-inner .inline-approval-card[data-decision="approved"] .iac-status {
-    color: var(--success);
+  #app #chat-inner :is(.iac-desc, .iac-critical) {
+    margin: 2px 0 0;
+    font: 400 13px/1.5 var(--font-sans);
+    color: var(--iac-soft);
+    overflow-wrap: anywhere;
   }
   #app #chat-inner .iac-critical {
-    margin-top: 10px;
+    font-weight: 500;
+    color: var(--iac-red);
   }
+  /* the exact command or file, in full: scrolls when long, never hidden */
+  #app #chat-inner .iac-what {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 10px;
+    padding: 9px 12px;
+    max-height: 104px;
+    overflow: auto;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+    color: var(--fg);
+    font: 400 12.5px/1.55 var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  #app #chat-inner .iac-open .iac-what {
+    max-height: min(38vh, 320px);
+  }
+  #app #chat-inner .iac-size {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  #app #chat-inner .iac-size > :is(b, i) {
+    font: inherit;
+    color: var(--iac-green);
+  }
+  #app #chat-inner .iac-size > i {
+    margin-left: 4px;
+    color: color-mix(in oklab, var(--iac-red) 70%, var(--fg));
+  }
+  /* what the command doesn't say, as plain ruled lines */
   #app #chat-inner .iac-details {
-    margin-top: 12px;
-    padding-top: 10px;
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 220ms cubic-bezier(.22, 1, .36, 1), opacity 160ms ease, margin-top 220ms ease;
+  }
+  #app #chat-inner .iac-open .iac-details {
+    grid-template-rows: 1fr;
+    margin-top: 8px;
+    opacity: 1;
+  }
+  #app #chat-inner .iac-details > div {
+    min-height: 0;
+    max-height: min(38vh, 320px);
+    overflow: hidden;
+  }
+  #app #chat-inner .iac-open .iac-details > div {
+    overflow-y: auto;
+  }
+  #app #chat-inner .iac-details :is(.permission-item, .permission-option-label) {
+    align-items: baseline;
+    gap: 9px;
+    padding: 7px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font: 400 12.5px/1.5 var(--font-sans);
+    color: var(--iac-soft);
+  }
+  #app #chat-inner .iac-details > div > :is(.permission-item, .permission-option-label) + :is(.permission-item, .permission-option-label) {
     border-top: 1px solid var(--border);
+  }
+  #app #chat-inner .iac-details .permission-item-icon {
+    align-self: flex-start;
+    margin: 2px 0 0;
+    font-size: 14px;
+    color: var(--fg-subtle);
+  }
+  #app #chat-inner .iac-details .permission-item-text {
+    font: inherit;
+    color: inherit;
+  }
+  #app #chat-inner .iac-details .permission-item-text strong {
+    font-weight: 500;
+    color: var(--fg);
+  }
+  #app #chat-inner .iac-details .permission-item-text code {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font: 400 12px/1.5 var(--font-mono);
+  }
+  #app #chat-inner .iac-details .permission-item-badge {
+    display: none;
+  }
+  #app #chat-inner .iac-details .permission-option-label {
+    align-items: center;
+  }
+  #app #chat-inner .iac-details .permission-option-label:hover {
+    color: var(--fg);
   }
   #app #chat-inner .iac-foot {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 12px;
+    min-height: 32px;
     margin-top: 12px;
   }
   #app #chat-inner .iac-details-btn {
-    padding: 2px 0;
+    padding: 6px 0;
     border: 0;
     background: transparent;
-    color: var(--fg-subtle);
-    font: 400 12px/1.2 var(--font-sans);
+    color: var(--iac-soft);
+    font: 400 12.5px/1.2 var(--font-sans);
     cursor: pointer;
+  }
+  #app #chat-inner .iac-details-btn[hidden] {
+    display: none;
   }
   #app #chat-inner .iac-details-btn:hover {
     color: var(--fg);
+  }
+  /* the answer takes the buttons' place, so the card doesn't jump */
+  #app #chat-inner :is(.iac-actions, .iac-status) {
+    margin-left: auto;
+  }
+  #app #chat-inner .iac-status {
+    font: 500 12.5px/32px var(--font-sans);
+    color: var(--iac-green);
+  }
+  #app #chat-inner .inline-approval-card[data-decision="denied"] .iac-status {
+    color: var(--iac-red);
   }
   #app #chat-inner .iac-actions {
     display: flex;
@@ -4000,21 +4113,24 @@ body.wb-composer #app .chat-scroll {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 30px;
-    padding: 0 14px;
-    border-radius: 999px;
-    font: 500 12.5px/1 var(--font-sans);
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font: 500 13px/1 var(--font-sans);
     cursor: pointer;
     transition: opacity 120ms ease, background 120ms ease, border-color 120ms ease;
+  }
+  #app #chat-inner :is(.iac-btn, .iac-details-btn, .iac-what):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   #app #chat-inner .iac-btn-deny {
     background: transparent;
     border: 1px solid var(--border-strong);
-    color: var(--fg-muted);
+    color: var(--fg);
   }
   #app #chat-inner .iac-btn-deny:hover {
-    background: color-mix(in srgb, var(--fg) 5%, transparent);
-    color: var(--fg);
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
   }
   #app #chat-inner .iac-btn-approve {
     background: var(--fg);
@@ -4045,18 +4161,18 @@ body.wb-composer #app .chat-scroll {
   #app #chat-inner .tflow-sum-line.in,
   #app #chat-inner .tflow-sum-line.out,
   #app #chat-inner .tcard-flow-icons.is-shifting,
-  #app #chat-inner .tflow-verb.tflow-shimmer,
-  #app #chat-inner .tflow-target.tflow-shimmer,
+  #app #chat-inner .tflow-text.tflow-shimmer,
+  #app #chat-inner .inline-approval-card,
   #app #chat-inner .iac-stage.iac-morph-in {
     animation: none !important;
   }
   #app #chat-inner .tcard-flow-summary.shimmer,
   #app #chat-inner .tflow-sum-txt.tflow-shimmer,
-  #app #chat-inner .tflow-verb.tflow-shimmer,
-  #app #chat-inner .tflow-target.tflow-shimmer {
+  #app #chat-inner .tflow-text.tflow-shimmer {
     background-image: none;
     color: var(--fg-muted);
   }
+  #app #chat-inner .tflow-text.tflow-shimmer > * { color: var(--fg-muted); }
 }
 
 

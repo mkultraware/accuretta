@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64 as _b64
 import hashlib
 import io as _io
+from accuretta.agent.turn_notes import _with_steer_continue_note
 from accuretta.core.optional_imports import Image
 from accuretta.core.optional_imports import _HAVE_PIL
 
@@ -98,6 +99,10 @@ def _replay_wire_msg(m: dict, replay_vision: bool, tool_images: bool | None = No
         out: dict = {"role": role, "content": parts if parts else (txt or "")}
     else:
         out = {"role": role, "content": m.get("content", "") or ""}
+    if role == "user" and m.get("_steer_continue"):
+        # The note the model read with this update. Left out here, the next
+        # message changed this one and the model read everything after it again.
+        out = _with_steer_continue_note(out)
     if role == "assistant" and m.get("tool_calls"):
         out["tool_calls"] = m["tool_calls"]
     if role == "tool":

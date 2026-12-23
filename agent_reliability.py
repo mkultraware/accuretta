@@ -61,12 +61,14 @@ def feedback(name, result):
     return result
 
 
-def verification_advice(path="", kind="change"):
+def verification_advice(path="", kind="change", sees_pictures=True):
     if kind == "bug":
         return "Choose a check that reproduces the reported problem before editing; rerun that same check after the fix. Record pre-existing failures separately."
     if kind == "startup":
         return "Inspect the resulting startup registration and executable path. Process launch and actual sign-in behavior are separate checks; report which was observed."
     if kind == "ui" or Path(path).suffix.lower() in {".html", ".css", ".jsx", ".tsx", ".vue", ".svelte"}:
+        if not sees_pictures:
+            return "Open the page and read its text and console errors, then exercise the affected UI interaction. You can't see pictures, so take no screenshots to check; parsing alone does not verify interaction."
         return "Exercise the affected UI interaction at the relevant size. For a text or color-only change, a focused visual check is enough; parsing alone does not verify interaction."
     return "Choose the smallest check that demonstrates the requested behavior. Use syntax checks for parsing, relevant tests for behavior, and report anything not exercised."
 

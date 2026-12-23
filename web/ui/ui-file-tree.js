@@ -536,19 +536,22 @@ window.Acc.sections["file-tree"] = ({
     `;
   }
 
-  function renderPermissionsChecklist(a) {
+  // inline: the card in the chat shows the command or path itself, so its details
+  // are only what that doesn't say.
+  function renderPermissionsChecklist(a, inline = false) {
     const details = a.details || {};
     const kind = details.kind || "command";
+    const exact = cmd => inline ? "" : `: <code>${esc(cmd)}</code>`;
     let html = "";
     
-    html += `
+    if (!inline) html += `
       <div class="permission-item">
         <span class="permission-item-icon check"><i class="ph ph-check-circle"></i></span>
         <span class="permission-item-text">Read project files</span>
       </div>
     `;
     
-    html += `
+    if (!inline) html += `
       <div class="permission-item">
         <span class="permission-item-icon check"><i class="ph ph-check-circle"></i></span>
         <span class="permission-item-text">Search code and documentation</span>
@@ -558,9 +561,10 @@ window.Acc.sections["file-tree"] = ({
     if (kind === "write_file" || kind === "edit_file") {
       const path = details.path || "file";
       const filename = path.split(/[\/]/).pop();
-      const added = details.added || (a.command ? a.command.split("\n").length : 0);
-      const deleted = details.deleted || 0;
-      html += `
+      const counts = details.diff_counts || {};
+      const added = counts.adds ?? details.added ?? 0;
+      const deleted = counts.dels ?? details.deleted ?? 0;
+      if (!inline) html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-warning"></i></span>
           <span class="permission-item-text">Write to <code>${esc(filename)}</code></span>
@@ -573,7 +577,7 @@ window.Acc.sections["file-tree"] = ({
       // Show WHICH file/folder is going away
       const path = details.path || a.command || "(unknown path)";
       const isDir = details.dir ? "folder" : "file";
-      html += `
+      if (!inline) html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-warning"></i></span>
           <span class="permission-item-text">Delete ${isDir}: <code>${esc(path)}</code></span>
@@ -582,7 +586,7 @@ window.Acc.sections["file-tree"] = ({
     } else if (kind === "git") {
       // Show the real git command line
       const cmd = a.command || "git ...";
-      html += `
+      if (!inline) html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-git-branch"></i></span>
           <span class="permission-item-text">Run: <code>${esc(cmd)}</code></span>
@@ -593,7 +597,7 @@ window.Acc.sections["file-tree"] = ({
       html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-terminal-window"></i></span>
-          <span class="permission-item-text">${details.session_id ? "Send input to" : "Start"} a persistent process on the <strong>Windows host</strong>: <code>${esc(cmd)}</code></span>
+          <span class="permission-item-text">${details.session_id ? "Send input to" : "Start"} a persistent process on the <strong>Windows host</strong>${exact(cmd)}</span>
           <span class="permission-item-badge">HOST</span>
         </div>
         ${details.cwd ? `<div class="permission-item">
@@ -606,9 +610,13 @@ window.Acc.sections["file-tree"] = ({
       html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-warning"></i></span>
-          <span class="permission-item-text">Run on the <strong>Windows host</strong>: <code>${esc(cmd)}</code></span>
+          <span class="permission-item-text">Run on the <strong>Windows host</strong>${exact(cmd)}</span>
           <span class="permission-item-badge">HOST</span>
         </div>
+        ${inline && details.run_cwd ? `<div class="permission-item">
+          <span class="permission-item-icon warning"><i class="ph ph-folder-open"></i></span>
+          <span class="permission-item-text">Working folder: <code>${esc(details.run_cwd)}</code></span>
+        </div>` : ""}
       `;
       if (details.code_preview) {
         html += `
@@ -624,7 +632,7 @@ window.Acc.sections["file-tree"] = ({
       html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-terminal-window"></i></span>
-          <span class="permission-item-text">Run project code on the <strong>Windows host</strong>: <code>${esc(cmd)}</code></span>
+          <span class="permission-item-text">Run project code on the <strong>Windows host</strong>${exact(cmd)}</span>
           <span class="permission-item-badge">HOST</span>
         </div>
         <div class="permission-item">
@@ -637,7 +645,7 @@ window.Acc.sections["file-tree"] = ({
       html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-linux-logo"></i></span>
-          <span class="permission-item-text">Run in the <strong>accuretta-sbx WSL guest</strong>: <code>${esc(cmd)}</code></span>
+          <span class="permission-item-text">Run in the <strong>accuretta-sbx WSL guest</strong>${exact(cmd)}</span>
           <span class="permission-item-badge">WSL GUEST</span>
         </div>
         ${details.cwd ? `<div class="permission-item">
@@ -694,8 +702,12 @@ window.Acc.sections["file-tree"] = ({
           <span class="permission-item-text">Use MCP tool <code>${esc(tool)}</code></span>
           <span class="permission-item-badge">${esc(server)}</span>
         </div>
+        ${inline && details.Arguments && Object.keys(details.Arguments).length ? `<div class="permission-item">
+          <span class="permission-item-icon warning"><i class="ph ph-list-bullets"></i></span>
+          <span class="permission-item-text">With: <code>${esc(JSON.stringify(details.Arguments, null, 1))}</code></span>
+        </div>` : ""}
       `;
-    } else {
+    } else if (!inline) {
       html += `
         <div class="permission-item">
           <span class="permission-item-icon warning"><i class="ph ph-warning"></i></span>
@@ -763,8 +775,18 @@ window.Acc.sections["file-tree"] = ({
       ? state.liveTurn.row.querySelector(".bubble-col")
       : null;
     if (liveCol) return liveCol;
-    const cols = document.querySelectorAll("#chat-inner > .bubble-row:not(.user) > .bubble-col");
-    return cols.length ? cols[cols.length - 1] : null;
+    // No reply under the last message yet: the strip over the box carries it until
+    // there is one, rather than an older reply further up.
+    const rows = document.querySelectorAll("#chat-inner > .bubble-row");
+    const last = rows[rows.length - 1];
+    return last && !last.classList.contains("user") ? last.querySelector(":scope > .bubble-col") : null;
+  }
+  // What waits for an answer is the latest thing in the chat: under every line, picture
+  // and text the turn has shown, above only the turn's own foot line.
+  function _dockInlineCard(host, card) {
+    const foot = host.querySelector(":scope > .bubble-meta, :scope > .bubble-actions");
+    if (foot ? card.nextElementSibling === foot : host.lastElementChild === card) return;
+    host.insertBefore(card, foot);
   }
   function _bindHoldButtons(scope, approvalId) {
     scope.querySelectorAll(".perm-btn-hold").forEach(holdBtn => {
@@ -798,56 +820,55 @@ window.Acc.sections["file-tree"] = ({
       holdBtn.addEventListener("click", (e) => e.stopPropagation());
     });
   }
+  // The exact thing being asked about: the command, or the file.
+  function _approvalSubjectHtml(a) {
+    const d = a.details || {};
+    const file = ["write_file", "edit_file", "replace_ast_node", "delete"].includes(d.kind) && d.path;
+    const text = String(file || a.command || "").trim();
+    if (!text) return "";
+    const counts = d.diff_counts || {};
+    const added = counts.adds ?? d.added, deleted = counts.dels ?? d.deleted;
+    const size = file && (added || deleted)
+      ? `<span class="iac-size"><b>+${Number(added) || 0}</b> <i>-${Number(deleted) || 0}</i></span>` : "";
+    return `<div class="iac-what" tabindex="0"><span>${esc(text)}</span>${size}</div>`;
+  }
   function _inlineApprovalStageHtml(a, queuedCount = 0) {
-    const checklistHtml = renderPermissionsChecklist(a);
-    const softReasons = Array.isArray(a.details?.soft_reasons) ? a.details.soft_reasons.map(String) : [];
-    const desc = softReasons.length
-      ? `Asks because it ${softReasons[0]}${softReasons.length > 1 ? ` (+${softReasons.length - 1} more)` : ""}.`
-      : (a.command ? String(a.command).slice(0, 160) : "Review and confirm before this action runs.");
-    const reasonsHtml = softReasons.length
-      ? `<div class="permissions-soft-reasons">
-          <div class="permissions-soft-reasons-title">Why it asked</div>
-          ${softReasons.map(r => `<div class="permission-item">
-            <span class="permission-item-icon warning"><i class="ph ph-warning"></i></span>
-            <span class="permission-item-text">It ${esc(r)}</span>
-          </div>`).join("")}
-        </div>`
-      : "";
+    const d = a.details || {};
+    const reasons = Array.isArray(d.soft_reasons) ? d.soft_reasons.map(String) : [];
+    const note = d.critical ? String(d.critical_note || "Protected operation - press and HOLD to confirm.") : "";
+    const why = reasons.filter(r => !note.includes(r));   // the note may already say it
+    const said = why.length > 1 ? `${why.slice(0, -1).join(", ")} and ${why[why.length - 1]}` : why[0];
+    const subject = _approvalSubjectHtml(a);
+    const desc = [said ? `Asks because it ${said}.` : "",
+      d.kind === "delete" && d.dir ? "This deletes the whole folder and everything in it." : ""].filter(Boolean).join(" ")
+      || (subject || note ? "" : "Review and confirm before this action runs.");
+    const facts = renderPermissionsChecklist(a, true).trim();
     const rememberId = `iac-remember-${String(a.id).replace(/[^A-Za-z0-9_-]/g, "")}`;
-    const queuePill = queuedCount > 1
-      ? `<span class="iac-queue-pill">1 of ${queuedCount}</span>`
-      : "";
+    const remember = d.allow_always ? `<label class="permission-option-label">
+              <input type="checkbox" class="iac-remember" id="${esc(rememberId)}">
+              <span class="custom-checkbox"></span>
+              <span>${esc(d.allow_always_label || "Remember this action for this session")}</span>
+            </label>` : "";
     return `
-      <div class="iac-top">
-        <span class="iac-icon" aria-hidden="true">${approvalIconSvg(a)}</span>
-        <div class="iac-copy">
-          <div class="iac-title-row">
-            <span class="iac-title">${esc(a.title || "Review requested action")}</span>
-            ${queuePill}
-          </div>
-          <p class="iac-desc">${esc(desc)}</p>
+      <span class="iac-icon" aria-hidden="true">${approvalIconSvg(a)}</span>
+      <div class="iac-copy">
+        <div class="iac-title-row">
+          <span class="iac-title">${esc(a.title || "Review requested action")}</span>
+          ${queuedCount > 1 ? `<span class="iac-queue">1 of ${queuedCount}</span>` : ""}
         </div>
-        <span class="iac-status" hidden></span>
-      </div>
-      ${a.details && a.details.critical ? `<div class="permissions-critical iac-critical"><i class="ph ph-warning-octagon"></i> ${esc(a.details.critical_note || "Protected operation - press and HOLD to confirm.")}</div>` : ""}
-      <div class="iac-details" hidden>
-        ${reasonsHtml}
-        <div class="permissions-checklist">${checklistHtml}</div>
-        ${a.details && a.details.allow_always ? `<div class="permissions-options">
-          <label class="permission-option-label">
-            <input type="checkbox" class="iac-remember" id="${esc(rememberId)}">
-            <span class="custom-checkbox"></span>
-            <span>${esc(a.details.allow_always_label || "Remember this action for this session")}</span>
-          </label>
-        </div>` : ""}
-      </div>
-      <div class="iac-foot">
-        <button type="button" class="iac-details-btn" aria-expanded="false">Details</button>
-        <div class="iac-actions">
-          <button type="button" class="iac-btn iac-btn-deny" data-act="deny">Deny</button>
-          ${a.details && a.details.critical
-            ? `<button type="button" class="iac-btn iac-btn-approve perm-btn-hold"><span class="hold-fill"></span><span class="hold-label">Hold to approve</span></button>`
-            : `<button type="button" class="iac-btn iac-btn-approve" data-act="approve">Approve</button>`}
+        ${desc ? `<p class="iac-desc">${esc(desc)}</p>` : ""}
+        ${note ? `<p class="iac-critical">${esc(note)}</p>` : ""}
+        ${subject}
+        ${facts || remember ? `<div class="iac-details" inert><div>${facts}${remember}</div></div>` : ""}
+        <div class="iac-foot">
+          <button type="button" class="iac-details-btn" aria-expanded="false">Details</button>
+          <span class="iac-status" hidden></span>
+          <div class="iac-actions">
+            <button type="button" class="iac-btn iac-btn-deny" data-act="deny">Deny</button>
+            ${d.critical
+              ? `<button type="button" class="iac-btn iac-btn-approve perm-btn-hold"><span class="hold-fill"></span><span class="hold-label">Hold to approve</span></button>`
+              : `<button type="button" class="iac-btn iac-btn-approve" data-act="approve">Approve</button>`}
+          </div>
         </div>
       </div>`;
   }
@@ -855,14 +876,23 @@ window.Acc.sections["file-tree"] = ({
   function _wireInlineApprovalStage(card, a) {
     const detBtn = card.querySelector(".iac-details-btn");
     const detBox = card.querySelector(".iac-details");
-    if (detBtn && detBox) {
-      detBtn.addEventListener("click", () => {
-        const open = detBox.hidden;
-        detBox.hidden = !open;
-        detBtn.textContent = open ? "Hide details" : "Details";
-        detBtn.setAttribute("aria-expanded", String(open));
-      });
-    }
+    const what = card.querySelector(".iac-what");
+    card.classList.remove("iac-open");
+    // A long command is cut to a few lines while closed; the button says so.
+    const label = () => {
+      if (card.classList.contains("iac-open")) return;
+      const cut = !!what && what.scrollHeight > what.clientHeight + 2;
+      detBtn.textContent = cut ? "Show all" : "Details";
+      detBtn.hidden = !cut && !detBox;
+    };
+    requestAnimationFrame(label);   // measured once it is on the page
+    detBtn.addEventListener("click", () => {
+      const open = card.classList.toggle("iac-open");
+      if (detBox) detBox.inert = !open;
+      detBtn.setAttribute("aria-expanded", String(open));
+      if (open) detBtn.textContent = "Show less";
+      else { if (what) what.scrollTop = 0; requestAnimationFrame(label); }
+    });
     _bindHoldButtons(card, a.id);
     card.querySelectorAll('[data-act="approve"]').forEach(b => b.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -883,6 +913,7 @@ window.Acc.sections["file-tree"] = ({
     card._removeTimer = 0;
     delete card.dataset.decision;
     card.classList.remove("iac-dismissing");
+    card.style.maxHeight = "";
     card.dataset.approvalId = String(a.id);
     let stage = card.querySelector(":scope > .iac-stage");
     if (!stage) {
@@ -913,17 +944,24 @@ window.Acc.sections["file-tree"] = ({
   function _buildInlineApprovalCard(a, queuedCount = 0) {
     const card = document.createElement("div");
     card.className = "inline-approval-card";
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", "Waiting for your approval");
     _paintInlineApprovalCard(card, a, queuedCount, false);
     return card;
   }
 
   function renderApprovals() {
     renderChatList();
+    placeApprovals();
+  }
+
+  // Also run whenever the chat is redrawn (opened, reloaded, its live reply put back):
+  // that clears the page, and a turn can wait minutes for a card nobody sees.
+  function placeApprovals() {
     const deck = $("#revealer-deck");
     if (!deck) return;
 
     const allApprovals = [...state.approvals.values()];
-    const liveIds = new Set(allApprovals.map(a => String(a.id)));
 
     // Group desktop active-chat approvals by their turn host so ONE single card
     // handles every gate in that turn, morphing smoothly from one to the next.
@@ -939,13 +977,12 @@ window.Acc.sections["file-tree"] = ({
       }
     });
 
-    // Clean up stale undecided inline cards (resolved externally or on resize to phone).
+    // Clean up undecided inline cards that are answered elsewhere, or belong further
+    // down by now, and all of them on a resize to phone.
     document.querySelectorAll("#chat-inner .inline-approval-card").forEach(card => {
-      const host = card.parentElement;
-      const hostList = inlineByHost.get(host);
       if (_isApprovalPhone()) { card.remove(); return; }
       if (card.dataset.decision) return; // settled card stays (or morphs below)
-      if (!hostList && !liveIds.has(card.dataset.approvalId)) card.remove();
+      if (!inlineByHost.has(card.parentElement)) card.remove();
     });
 
     // Mount or morph the single card per host.
@@ -954,32 +991,27 @@ window.Acc.sections["file-tree"] = ({
       let card = host.querySelector(":scope > .inline-approval-card");
       if (!card) {
         card = _buildInlineApprovalCard(front, list.length);
-        const plan = host.querySelector(":scope > #plan-panel");
-        const stack = host.querySelector(":scope > .tool-stack");
-        const bubble = host.querySelector(":scope > .bubble");
-        const anchor = (stack && stack.parentElement === host) ? stack : plan;
-        if (anchor && anchor.nextSibling) host.insertBefore(card, anchor.nextSibling);
-        else if (bubble) host.insertBefore(card, bubble);
-        else host.appendChild(card);
       } else if (card.dataset.approvalId === String(front.id) && !card.dataset.decision) {
-        // Same gate still pending: only refresh queue pill without touching open details.
+        // Same gate still pending: only refresh the count without touching open details.
         const titleRow = card.querySelector(".iac-title-row");
-        let pill = card.querySelector(".iac-queue-pill");
+        let count = card.querySelector(".iac-queue");
         if (list.length > 1) {
-          if (!pill && titleRow) {
-            pill = document.createElement("span");
-            pill.className = "iac-queue-pill";
-            titleRow.appendChild(pill);
+          if (!count && titleRow) {
+            count = document.createElement("span");
+            count.className = "iac-queue";
+            titleRow.appendChild(count);
           }
-          if (pill) pill.textContent = `1 of ${list.length}`;
-        } else if (pill) {
-          pill.remove();
+          if (count) count.textContent = `1 of ${list.length}`;
+        } else if (count) {
+          count.remove();
         }
       } else {
         // Smoothly morph the existing card into the next gated approval!
         _paintInlineApprovalCard(card, front, list.length, true);
       }
+      _dockInlineCard(host, card);
     }
+    window.Acc.makeRoomForApproval?.([...inlineByHost.values()].flat().map(a => String(a.id)));
 
     const approvals = deckApprovals;
     const deckIds = new Set(approvals.map(a => String(a.id)));
@@ -1128,14 +1160,17 @@ window.Acc.sections["file-tree"] = ({
       const status = card.querySelector(".iac-status");
       if (status) { status.textContent = normDec === "approved" ? "Approved" : "Denied"; status.hidden = false; }
       card.querySelector(".iac-actions")?.remove();
-      card.querySelector(".iac-queue-pill")?.remove();
+      card.querySelector(".iac-queue")?.remove();
       // Briefly show Approved / Denied, then collapse cleanly out of chat if no
       // next approval morphs into this card (never leave a settled summary bar).
       clearTimeout(card._settleTimer);
       clearTimeout(card._removeTimer);
       card._settleTimer = setTimeout(() => {
         card._settleTimer = 0;
-        if (!card.isConnected || !card.dataset.decision) return;
+        if (!card.dataset.decision) return;
+        if (!card.isConnected) { card.remove(); return; }   // answered, then another chat was opened
+        card.style.maxHeight = `${card.offsetHeight}px`;   // so it folds from its own height
+        void card.offsetHeight;
         card.classList.add("iac-dismissing");
         card._removeTimer = setTimeout(() => {
           card._removeTimer = 0;
@@ -1198,7 +1233,7 @@ window.Acc.sections["file-tree"] = ({
     "attack-rail": [".ar-kicker", ".ar-target-title", ".ar-state-text"],
     "osint-card": [".oc-kicker", ".oc-target-title", ".oc-live-text"],
     "secret-rail": [".sr-kicker", ".sr-target", ".sr-state"],
-    "research-rail": [".research-rail-label", ".research-rail-activity", ".research-rail-count"],
+    "research-rail": [".research-rail-label", ".research-rail-topic", ".research-rail-activity"],
   };
   const STRIP_CLASSES = ["strip-front", "strip-queued", "strip-open", "strip-card", "strip-shown", "tray-first", "tray-last"];
 
@@ -1213,6 +1248,8 @@ window.Acc.sections["file-tree"] = ({
     const opened = new Set();  // queue and progress cards opened from the strip
     let managed = new Set();
     let trayOpen = false;
+    let aside = null;          // what was open when an approval in the chat needed the room
+    let askedFor = "";
     let pinned = null;         // a row picked from the list holds the line while its details are open
     let restTimer = 0;
     let settleTimer = 0;
@@ -1361,10 +1398,31 @@ window.Acc.sections["file-tree"] = ({
     function closeAll() {
       trayOpen = false;
       pinned = null;
+      aside = null;
       opened.clear();
       deck.querySelectorAll(":scope > .revealer-card:not(.collapsed)").forEach(card => {
         if (card.querySelector(":scope > .revealer-card-body")) card.classList.add("collapsed");
       });
+      sync();
+    }
+    // An open card lies over the end of the chat, right where an approval shows up.
+    // It folds to its line when a new one arrives and opens again once it's answered,
+    // as it already does for an approval in the strip. Opening it meanwhile is up to the user.
+    function makeRoomForApproval(ids) {
+      const now = ids[0] || "";
+      if (now === askedFor) return;
+      askedFor = now;
+      if (now) {
+        if (!opened.size && !trayOpen) return;
+        aside = new Set([...(aside || []), ...opened]);
+        opened.clear();
+        trayOpen = false;
+        pinned = null;
+      } else {
+        if (!aside) return;
+        aside.forEach(el => { if (stack.contains(el)) opened.add(el); });
+        aside = null;
+      }
       sync();
     }
     more?.addEventListener("click", () => {
@@ -1380,6 +1438,7 @@ window.Acc.sections["file-tree"] = ({
       const target = cardLineEl?._card || (queueHead && queueHead.parentElement);
       const fromList = trayOpen && e.target.closest(".strip-queued");
       if (target) {
+        aside = null;
         if (fromList || !opened.has(target)) opened.add(target);
         else opened.delete(target);
       }
@@ -1405,6 +1464,7 @@ window.Acc.sections["file-tree"] = ({
     // Opening another chat changes which approval belongs to the box, with no
     // change in the strip itself: renderMessages calls this.
     window.Acc.syncComposerInbox = sync;
+    window.Acc.makeRoomForApproval = makeRoomForApproval;
     sync();
   }
 
@@ -1429,7 +1489,7 @@ window.Acc.sections["file-tree"] = ({
     fileIconFor, folderLeafName, fetchFolderListing, fileExt, relPathFromRoot, renderTreeNode,
     renderWorkspace, addWorkspaceFolder, fmtToolDuration, executionTarget, executionActivity,
     appendExecutionText, buildWritesCardHtml, buildCommandsCardHtml, buildMcpCardHtml,
-    reflectApprovalInLiveTurn, renderApprovals, decidedApprovals, receiveApproval, decideApproval,
+    reflectApprovalInLiveTurn, renderApprovals, placeApprovals, decidedApprovals, receiveApproval, decideApproval,
     loadApprovals, startApprovalSync,
   };
 };

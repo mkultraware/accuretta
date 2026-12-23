@@ -12,6 +12,7 @@ import threading
 from accuretta.agent.execution_target import _execution_target_allows_tool
 from accuretta.agent.execution_target import _ready_remote_machines
 from accuretta.agent.execution_target import _selected_execution_target
+from accuretta.agent.no_vision import tool_description
 from accuretta.agent.tool_sets import _TOOL_BUNDLES
 from accuretta.agent.tool_sets import _base_core_tool_names
 from accuretta.agent.tool_sets import _excluded_tools
@@ -298,7 +299,7 @@ def tool_list_more_tools(args: dict) -> dict:
     if bundle not in enabled:
         return {"error": f"unknown bundle '{bundle}' — available: {sorted(enabled)}"}
     names = enabled[bundle]
-    details = {n: (TOOLS[n].get("description", "") or "")[:400] for n in names}
+    details = {n: tool_description(TOOLS[n])[:400] for n in names}
     loaded_now = _unlock_bundle(chat_id, bundle)
     return {
         "bundle": bundle,

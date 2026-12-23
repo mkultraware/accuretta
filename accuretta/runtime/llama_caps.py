@@ -36,7 +36,7 @@ def llama_caps(bin_path: str = "") -> dict:
             # Newer flags: fail-closed until seen in --help (an unknown flag
             # hard-exits the server at boot).
             "moe_cache": False, "fit_target": False, "no_mmproj_offload": False,
-            "lazy_mode": False,
+            "lazy_mode": False, "draft_sampling": False,
             # Behaviour without a flag, from the build number: off until known,
             # so an unknown build is priced the old (larger) way.
             "draft_shares_compute": False}
@@ -72,6 +72,8 @@ def llama_caps(bin_path: str = "") -> dict:
             # an unknown --spec-type value makes the server exit at boot.
             caps["dflash"] = "dflash" in help_txt
             caps["dspark"] = "dspark" in help_txt
+            # Drafting by sampling, checked by rejection sampling (#30663).
+            caps["draft_sampling"] = "--spec-draft-sampling" in help_txt
             caps["rope_scaling"] = "--rope-scaling" in help_txt
             caps["flash_attn"] = ("--flash-attn" in help_txt) or ("-fa" in help_txt)
             caps["ctx_checkpoints"] = ("--ctx-checkpoints" in help_txt) or ("--swa-checkpoints" in help_txt)

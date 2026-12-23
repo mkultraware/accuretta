@@ -53,7 +53,8 @@ window.Acc.sections["llama-update"] = ({ api, confirmModal, refreshModels, toast
     else if (!st.path) text = "No llama.cpp found. The setup downloads one.";
     else if (["done", "failed", "up_to_date"].includes(job.status) && job.message) text = job.message;
     else if (st.check_error) text = `Couldn't check for updates: ${st.check_error}`;
-    else if (st.available) text = `${st.latest} is out. Updating tests it first and keeps your current build if your model doesn't start on it.`;
+    else if (st.available) text = `${st.latest} is out. Updating tests it first and keeps your current build`
+      + (st.folder ? ` beside it. It goes into ${st.folder}.` : " if your model doesn't start on it.");
     else if (st.latest) text = "This is the newest llama.cpp.";
     hint.textContent = text;
     hint.classList.toggle("err", job.status === "failed" && !running);
@@ -103,7 +104,8 @@ window.Acc.sections["llama-update"] = ({ api, confirmModal, refreshModels, toast
     const ok = await confirmModal({
       title: `Update llama.cpp to ${st.latest}?`,
       message: `This downloads the official ${st.latest} build${size}, tests it, and restarts your model on it `
-        + "once any reply in progress has finished. If your model doesn't start on it, your current build comes back.",
+        + "once any reply in progress has finished. If your model doesn't start on it, your current build comes back."
+        + (st.folder ? ` It goes into ${st.folder}, and your current build is kept in a folder beside it.` : ""),
       confirmText: "Update",
       icon: "ph-arrow-circle-up",
     });

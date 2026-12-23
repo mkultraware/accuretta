@@ -80,7 +80,8 @@ def _soft_temp_roots() -> list[str]:
 
 def _soft_depth_under(path: str, root: str) -> int:
     """Path components below root, or -1 when path is not inside root."""
-    rel = os.path.relpath(path, root) if os.path.splitdrive(path)[0] == os.path.splitdrive(root)[0] else ".."
+    same_drive = os.path.normcase(os.path.splitdrive(path)[0]) == os.path.normcase(os.path.splitdrive(root)[0])
+    rel = os.path.relpath(path, root) if same_drive else ".."
     if rel == ".":
         return 0
     if rel.startswith(".."):

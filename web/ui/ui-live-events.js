@@ -145,6 +145,7 @@ window.Acc.sections["live-events"] = ({
       wbDecorateLiveRow(agentRow);
       foreignTurn = { chatId: id, row: agentRow, ctx, userMsg: null };
       state.liveTurn = { chatId: id, row: agentRow, userMsg: null };
+      renderApprovals();   // one may already be waiting in this turn
       // Same bookkeeping as an own turn: the composer offers a correction,
       // Stop cancels the notch's turn server-side, and a send is queued.
       state.streaming = true;
@@ -274,7 +275,8 @@ window.Acc.sections["live-events"] = ({
       } else if (evt.type === "settings:update") {
         loadSettings().then(renderStatus).then(renderModelPill);
       } else if (evt.type === "security:update") {
-        if ($("#security-page")?.classList.contains("open")) loadSecurityOverview();
+        // the popup too: it may have been answered on another screen
+        if ($("#security-page")?.classList.contains("open") || !$("#security-attention")?.hidden) loadSecurityOverview();
       } else if (evt.type === "security:attention") {
         // Notable scheduled-scan finding: refresh regardless of page state so
         // the popup near the security button appears while the user is active.
@@ -415,6 +417,9 @@ window.Acc.sections["live-events"] = ({
       } else if (evt.type === "reasoning_capability") {
         state.reasoningCapability = evt.capability || { supported: false, mode: "none" };
         renderReasoningEffort();
+      } else if (evt.type === "models:load") {
+        state.modelLoad = { path: evt.path, state: evt.state, error: evt.error };
+        renderModelPill();
       } else if (evt.type === "models:update") {
         // A load swaps per-model settings (tune flags, sampling profile), so re-read
         // them; a later Settings save must not post the previous model's sampling.
@@ -432,6 +437,7 @@ window.Acc.sections["live-events"] = ({
         if (_lastSnapshotId > 0 && snap < _lastSnapshotId) {
           _lastEventId = snap;
           toast("Bridge restarted — reconnected.", "info", 3500, "sse-hello");
+          loadModels().then(renderModelPill);   // a load it was showing ended with the bridge
         } else {
           if (snap > _lastEventId) _lastEventId = snap;
           if (evt.replayed_from && _lastSnapshotId > 0) {
@@ -444,6 +450,7 @@ window.Acc.sections["live-events"] = ({
         // The disconnect outlasted the bridge's 256-event ring buffer, so some events
         // are gone; tell the user to reload if things look stale.
         const lost = (evt.lost_to || 0) - (evt.lost_from || 0) + 1;
+        loadModels().then(renderModelPill);   // a model may have loaded meanwhile
         toast(
           `Connection dropped for too long — ${lost} event${lost === 1 ? "" : "s"} missed. ` +
           `Reload the page if anything looks half-finished.`,

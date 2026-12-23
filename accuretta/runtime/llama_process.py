@@ -104,6 +104,20 @@ _LLAMA_PROPS_DATA_CACHE: tuple[str, dict] | None = None
 _REASONING_CAP_CACHE: dict[tuple, dict] = {}
 
 
+# Drafting by copying: when the last 24 tokens appeared before in the chat, up
+# to 64 tokens that followed them there are proposed at once.
+_NGRAM_MOD_ARGS = ["--spec-ngram-mod-n-match", "24", "--spec-ngram-mod-n-min", "48",
+                   "--spec-ngram-mod-n-max", "64"]
+
+
+def _sampled_drafts(caps: dict, extra_args: str) -> list[str]:
+    """The flag that makes a draft network draft by sampling, where this build has
+    it and the user's own arguments don't already say."""
+    if not caps.get("draft_sampling") or "--spec-draft-sampling" in extra_args:
+        return []
+    return ["--spec-draft-sampling", "probabilistic"]
+
+
 def _llama_props_data() -> dict:
     """Return a cached /props snapshot for the currently running server."""
     global _LLAMA_PROPS_DATA_CACHE
@@ -1017,12 +1031,7 @@ class LlamaProcess:
             # actually understands; with neither, speculative turns itself off
             # instead of hard-exiting the server at startup.
             if caps.get("ngram_mod", False):
-                cmd += [
-                    "--spec-type", "ngram-mod",
-                    "--spec-ngram-mod-n-match", "24",
-                    "--spec-ngram-mod-n-min", "48",
-                    "--spec-ngram-mod-n-max", "64",
-                ]
+                cmd += ["--spec-type", "ngram-mod", *_NGRAM_MOD_ARGS]
             elif caps.get("ngram_legacy"):
                 cmd += [
                     "--spec-type", "ngram-mod",
@@ -1057,16 +1066,16 @@ class LlamaProcess:
                 # spec_strategy=draft-mtp is the safe fallback.
                 cmd += [
                     "--spec-type", "draft-mtp,ngram-mod",
-                    "--spec-draft-n-max", str(spec_n_max),
-                    "--spec-ngram-mod-n-match", "24",
-                    "--spec-ngram-mod-n-min", "48",
-                    "--spec-ngram-mod-n-max", "64",
+                    "--spec-draft-n-max", str(spec_n_max), *_NGRAM_MOD_ARGS,
                 ]
             else:
                 cmd += [
                     "--spec-type", "draft-mtp",
                     "--spec-draft-n-max", str(spec_n_max),
                 ]
+            # Sampled drafts (see the block drafters below): Qwen4 IQ3_S on a 4090
+            # writes 235 tok/s instead of 214 over edits, code, prose and reviews.
+            cmd += _sampled_drafts(caps, extra_args_raw)
         elif spec_strategy in ("dflash", "dspark"):
             # DFlash and DSpark use a separate draft network trained for the exact target
             # model. Validate a configured path against the target before trusting it,
@@ -1107,15 +1116,26 @@ class LlamaProcess:
             if caps.get(spec_strategy) and resolved_draft:
                 # CLI type names are prefixed draft- (draft-dflash / draft-dspark)
                 # even though the settings value is the short form.
+                # n-gram copying goes first where the build has it: text already in
+                # the chat (code being edited, quoted lines) is proposed 64 tokens at
+                # a time for free, and the draft network does the rest.
+                _spec_type = {"dflash": "draft-dflash", "dspark": "draft-dspark"}.get(
+                    spec_strategy, spec_strategy)
+                _ngram = _NGRAM_MOD_ARGS if caps.get("ngram_mod") else []
                 cmd += ["--spec-draft-model", resolved_draft, "--spec-type",
-                        {"dflash": "draft-dflash", "dspark": "draft-dspark"}.get(
-                            spec_strategy, spec_strategy)]
+                        f"ngram-mod,{_spec_type}" if _ngram else _spec_type, *_ngram]
                 # A block draft proposes its whole trained block per step; left
                 # alone, llama-server's --spec-draft-n-max default (3) cuts it to 3.
                 _block_len = spec_draft_block_len(resolved_draft)
                 if _block_len and "--spec-draft-n-max" not in extra_args_raw:
                     cmd += ["--spec-draft-n-max", str(_block_len)]
                     _RUNTIME_LAUNCH["spec_draft_n"] = _block_len
+                # Draft by sampling instead of always the likeliest token, checked by
+                # rejection sampling: at a temperature above 0 more of each draft is
+                # kept, and the text still comes out with exactly the model's own odds
+                # (llama.cpp #30663). Measured on a 4090 (2026-12-21): Muse Glimmer 1.5
+                # keeps ~13% more tokens a step on new code and prose.
+                cmd += _sampled_drafts(caps, extra_args_raw)
                 print(f"[llama] speculative decoding: {spec_strategy} ({os.path.basename(resolved_draft)}"
                       + (f", {_block_len} tokens a step" if _block_len else "") + ")",
                       file=sys.stderr)

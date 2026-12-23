@@ -368,13 +368,11 @@
 #app .iconbtn:active { background: var(--bg-inset) !important; }
 #app .heartbeat-icon { animation: none !important; opacity: 0.7 !important; transform: none !important; }
 #app .welcome-suggest-btn,
-#app .toolbar-overflow-menu,
-#app .security-dialog {
+#app .toolbar-overflow-menu {
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-#app .security-dialog { background-image: none !important; }
 #app .composer-tools > .toolbar-overflow-menu { border-radius: 8px !important; }
 
 /* Custom tooltips. Same card treatment as the dropdown menus: flat

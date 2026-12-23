@@ -135,7 +135,8 @@ def update_email_settings(updates: dict) -> dict:
                     raise ValueError("A contact needs a name")
                 contacts[clean] = _email_address(address, f"Address for {clean}")
             cfg["contacts"] = contacts
-        EMAIL_PLUGIN_DIR.mkdir(parents=True, exist_ok=True)
+        # Its own folder, not the app's: an installed copy keeps the two apart.
+        EMAIL_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
         save_json(EMAIL_CONFIG_FILE, cfg)
     return email_settings()
 

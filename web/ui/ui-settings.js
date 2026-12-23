@@ -660,7 +660,7 @@ window.Acc.sections["settings"] = ({
           // A section-title match shows the whole section, so searching a
           // section's name ("key" -> Keyboard shortcuts) shows its controls.
           const match = !searching || ((titleHit || rowHaystack(row).includes(q))
-            && !away && !(phone && row.classList.contains("desk-only")));
+            && !away && !row.classList.contains(phone ? "desk-only" : "phone-only"));
           row.hidden = searching && !match;
           if (searching && match) sectionHits++;
         });

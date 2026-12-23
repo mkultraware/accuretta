@@ -12,7 +12,7 @@ import urllib.request
 from accuretta.core.chats import _current_chat_id
 from accuretta.core.chats import _current_rt_chat
 from accuretta.core.chats import _get_current_chat
-from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 
 
 def _rt_url_host(u: str) -> str:
@@ -50,8 +50,7 @@ def _rt_context_chat() -> dict | None:
         return live
     try:
         chat_id = _current_chat_id.get() or _get_current_chat() or ""
-        return ((get_chats().get("chats", {}) or {}).get(chat_id)
-                if chat_id else None)
+        return read_chat(chat_id) if chat_id else None
     except Exception:
         return None
 

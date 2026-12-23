@@ -120,9 +120,86 @@ _STATE_NOTE_REFRESH_EVERY = 4
 _STATE_NOTE_FULL_EVERY = 16
 
 
-# Old notes stay where they were sent. Past this many tokens of them, they are
-# all dropped once and the note starts fresh (one cache re-read, bounded size).
+# Old notes stay where they were sent. Past _STATE_NOTE_KEEP_TOKENS of them they
+# are dropped the next time earlier text changes anyway (a fold, a reasoning
+# cleanup, the trimmer): the model reads the rest again then, so it costs nothing.
+# Dropping them on their own makes it read the whole chat again. At 4% of the
+# context that hit Nano in the middle of a 70-step task: 150,000 tokens, four
+# minutes, for 8,000 tokens of notes (2026-12-22). Without it the next fold comes
+# about five steps sooner. _STATE_NOTE_HARD_SHARE of the context is only a safety
+# net; a fold comes long before it.
 _STATE_NOTE_KEEP_TOKENS = 6000
+_STATE_NOTE_HARD_SHARE = 0.15
+
+
+def _state_note_hard_limit(ctx: int = 0) -> int:
+    """How many tokens of old task-state notes force a drop, re-read or not."""
+    return max(_STATE_NOTE_KEEP_TOKENS, int((ctx or 0) * _STATE_NOTE_HARD_SHARE))
+
+
+def _first_change(before: list[dict], now: list[dict]) -> int | None:
+    """The first message of `before` that `now` no longer repeats, or None when
+    `now` only adds to it."""
+    for i, m in enumerate(before):
+        if i >= len(now) or (now[i] is not m and now[i] != m):
+            return i
+    return None
+
+
+def _note_reply_counts(stats: dict, obj: dict) -> None:
+    """Take the token counts from one streamed chunk into `stats`.
+
+    prompt_eval_count is what was read fresh and prompt_cache_n what the server
+    still had; together they are the prompt. llama.cpp's "timings" say exactly
+    that and win. OpenAI's "usage" gives the whole prompt instead, with the
+    cached part of it apart. Maya sends both in one chunk: its whole prompt was
+    taken for the fresh part and the cached part added again, so Nano's context
+    looked twice as full and a 117K-token chat was folded as 228K (2026-12-21)."""
+    usage = obj.get("usage")
+    if isinstance(usage, dict) and usage:
+        stats.setdefault("eval_count", usage.get("completion_tokens"))
+        whole = usage.get("prompt_tokens")
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        if isinstance(whole, int) and isinstance(cached, int) and 0 <= cached <= whole:
+            if "prompt_eval_count" not in stats:
+                stats["prompt_eval_count"], stats["prompt_cache_n"] = whole - cached, cached
+        else:
+            stats.setdefault("prompt_eval_count", whole)
+    t = obj.get("timings")
+    if isinstance(t, dict):
+        counts = {"eval_count": t.get("predicted_n"), "prompt_eval_count": t.get("prompt_n"),
+                  "prompt_cache_n": t.get("cache_n"),
+                  # Speculative acceptance feeds the tuner's per-model
+                  # draft-length choice (absent when spec is off).
+                  "draft_n": t.get("draft_n"), "draft_n_accepted": t.get("draft_n_accepted")}
+        for name, ms in (("eval_duration", "predicted_ms"), ("prompt_eval_duration", "prompt_ms")):
+            counts[name] = int((t.get(ms) or 0) * 1e6)
+        for name, value in counts.items():
+            if value is not None or name not in stats:
+                stats[name] = value
+
+
+_LIVE_SPEED_EVERY_MS = 400
+
+
+def _live_speed(obj: dict, shown: dict) -> dict:
+    """{"tps": x} for the event a streamed chunk becomes, about twice a second, else {}.
+
+    From the engine's own running count ("timings" on every chunk, asked for with
+    timings_per_token), so it ends on the same number as the finished reply. The
+    window used to guess from letters / 4 since the first visible word: 241 shown
+    for a real 86 (2026-12-22). An engine that sends no running count (Maya)
+    gets no live number rather than a guess."""
+    t = obj.get("timings")
+    if not isinstance(t, dict):
+        return {}
+    n, ms = t.get("predicted_n"), t.get("predicted_ms")
+    if not isinstance(n, (int, float)) or not isinstance(ms, (int, float)) or n <= 0:
+        return {}
+    if ms - shown.get("ms", 0) < _LIVE_SPEED_EVERY_MS:
+        return {}
+    shown.update(ms=ms, tps=round(1000 * n / ms, 1))
+    return {"tps": shown["tps"]}
 
 
 # Notes carried from one turn to the next, per chat (in memory and in the
@@ -237,6 +314,8 @@ class _StateNotes:
             self.pending = list(_CARRIED_STATE_NOTES[self.chat_id]
                                 if self.chat_id in _CARRIED_STATE_NOTES
                                 else _load_saved_state_notes(self.chat_id))
+        # The messages of the last request, to see when earlier text changes.
+        self.last_wire: list[dict] = []
         # What the chat's file holds, so _save writes only a change.
         self._on_disk: list[dict] = list(self.pending)
 
@@ -285,8 +364,9 @@ class _StateNotes:
 
     def apply(self, wire: list[dict], header: str, sections: list[str], role: str,
               round_no: int, allow_new: bool = True,
-              brief: list[str] | None = None) -> list[dict]:
-        """`brief`, when given, is what an unchanged note's periodic refresh
+              brief: list[str] | None = None, ctx: int = 0) -> list[dict]:
+        """`ctx`, the context size, sets how many notes may pile up (see
+        _state_note_hard_limit). `brief`, when given, is what an unchanged note's periodic refresh
         carries while a full note is still in the prompt: a short reminder
         instead of the whole note. A full note is sent when the text changed,
         when none survives (trimmed, folded, or the pile-up reset) and every
@@ -298,20 +378,28 @@ class _StateNotes:
         one run went to those re-reads."""
         if self.pending:
             self._restore(wire)
-        out = self._apply(wire, header, sections, role, round_no, allow_new, brief)
+        out = self._apply(wire, header, sections, role, round_no, allow_new, brief, ctx)
         if self.carry:
             self._save(wire)
         return out
 
     def _apply(self, wire: list[dict], header: str, sections: list[str], role: str,
-               round_no: int, allow_new: bool, brief: list[str] | None) -> list[dict]:
+               round_no: int, allow_new: bool, brief: list[str] | None,
+               ctx: int = 0) -> list[dict]:
         ids = {id(m) for m in wire}
         # Notes whose message was trimmed or folded away are gone with it.
         self.placed = [p for p in self.placed if id(p["anchor"]) in ids
                        and any(m is p["anchor"] for m in wire)]
         fast = "\n\n".join(s for s in sections if not s.startswith(_STATE_NOTE_SLOW_PREFIXES))
-        if self.kept_tokens() > _STATE_NOTE_KEEP_TOKENS:
+        changed_at = _first_change(self.last_wire, wire)
+        self.last_wire = list(wire)
+        kept = self.kept_tokens()
+        if kept > _state_note_hard_limit(ctx):
             self.placed = []
+        elif changed_at is not None and kept > _STATE_NOTE_KEEP_TOKENS:
+            # Read again from there on anyway: the notes past it go for free.
+            still = {id(m) for m in wire[:changed_at]}
+            self.placed = [p for p in self.placed if id(p["anchor"]) in still]
         if allow_new and sections and wire:
             changed = not self.placed or fast != self.fast
             stale = changed or round_no - self.sent_round >= _STATE_NOTE_REFRESH_EVERY

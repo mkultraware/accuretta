@@ -6,7 +6,7 @@ Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 from __future__ import annotations
 
 from accuretta.core.chats import _get_current_chat
-from accuretta.core.chats import get_chats
+from accuretta.core.chats import read_chat
 from accuretta.core.paths import DATA
 from deep_research import ResearchStore
 
@@ -27,7 +27,7 @@ def _research_context(chat_id: str = "") -> tuple[str, str]:
         return "", ""
     if chat_id in _research_runs:
         return chat_id, _research_runs[chat_id]
-    chat = (get_chats().get("chats") or {}).get(chat_id) or {}
+    chat = read_chat(chat_id) or {}
     return chat_id, str(chat.get("research_id") or "") if chat.get("last_mode") == "research" else ""
 
 

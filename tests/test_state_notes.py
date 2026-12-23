@@ -95,6 +95,55 @@ class StateNotesTests(unittest.TestCase):
         self.assertLessEqual(notes.kept_tokens(),
                              bridge._STATE_NOTE_KEEP_TOKENS + bridge._approx_tokens(big) + 200)
 
+    def long_task(self, steps, ctx, note=900, change=None):
+        """A task whose plan changes every fourth step. Returns the notes, the
+        conversation and how often a request rewrote what an earlier one sent."""
+        notes, conv, before, rewrites = bridge._StateNotes(), [{"role": "user", "content": "do it"}], [], 0
+        for i in range(steps):
+            conv = conv + [asst(i), tool(i)]
+            if change:
+                conv = change(i, conv)
+            plan = f"=== ACTIVE PLAN ===\n- active: step {i // 4}\n" + "word " * note
+            out = notes.apply(list(conv), HEADER, [VERIFY, plan], "user", i, brief=["=== TASK STATE ==="], ctx=ctx)
+            rewrites += out[:len(before)] != before
+            before = out
+        return notes, conv, rewrites
+
+    def test_a_long_task_is_never_read_again_for_the_notes_alone(self):
+        # Nano, 2026-12-22: 71 steps, 262,144 context. The notes passed 4% of it
+        # and were dropped: 150,000 tokens read again, four minutes.
+        notes, _, rewrites = self.long_task(80, 262144)
+        self.assertGreater(notes.kept_tokens(), 262144 * 0.04)
+        self.assertEqual(rewrites, 0)
+
+    def test_old_notes_go_when_earlier_text_changes_anyway(self):
+        def fold(i, conv):          # step 50: the start of the chat becomes a summary
+            return ([{"role": "user", "content": "summary"}] + conv[-32:]) if i == 50 else conv
+        notes, _, rewrites = self.long_task(51, 262144, note=1500, change=fold)
+        self.assertEqual(rewrites, 1)                       # the fold's own
+        self.assertEqual(len(notes.placed), 1)
+        # few enough of them stay: nothing to win by sending the note again
+        notes, _, _ = self.long_task(51, 262144, note=100, change=fold)
+        self.assertGreater(len(notes.placed), 1)
+
+    def test_notes_before_the_change_stay(self):
+        def late(i, conv):          # an old message near the end changes
+            return conv[:101] + [dict(conv[101], content="shorter")] + conv[102:] if i == 60 else conv
+        notes, conv, _ = self.long_task(61, 262144, change=late)
+        at = {id(m): n for n, m in enumerate(conv)}
+        places = [at[id(p["anchor"])] for p in notes.placed]
+        self.assertGreater(sum(n < 101 for n in places), 5)
+        self.assertEqual([n for n in places if n >= 101], [len(conv) - 1])
+
+    def test_the_safety_net_grows_with_the_context(self):
+        limit = bridge._state_note_hard_limit
+        self.assertEqual(limit(0), bridge._STATE_NOTE_KEEP_TOKENS)
+        self.assertEqual(limit(32768), bridge._STATE_NOTE_KEEP_TOKENS)
+        self.assertEqual(limit(262144), int(262144 * 0.15))
+        notes, _, rewrites = self.long_task(40, 0)
+        self.assertGreater(rewrites, 0)
+        self.assertLess(notes.kept_tokens(), 2 * bridge._STATE_NOTE_KEEP_TOKENS)
+
     def test_no_new_note_while_a_tool_call_is_carried(self):
         notes = bridge._StateNotes()
         conv = [{"role": "user", "content": "do it"}, asst(1), tool(1)]

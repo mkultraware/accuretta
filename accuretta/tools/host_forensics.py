@@ -158,6 +158,13 @@ def _netsnap_ip_hint(ip: str) -> str:
     return ""
 
 
+def _is_public_ip(ip: str) -> bool:
+    try:
+        return ipaddress.ip_address(str(ip).split("%")[0]).is_global
+    except ValueError:
+        return False
+
+
 def _netsnap_debug_dump(stdout: str, stderr: str, exit_code=None, reason: str = "") -> str:
     """Write the raw PowerShell stdout/stderr to ./data/netsnap-debug.log so we
     can see exactly what came back when the JSON parse fails. Returns the path."""
@@ -472,9 +479,12 @@ def tool_network_snapshot(args: dict, *, approved: bool = False) -> dict:
     # group by remote endpoint so destinations with many connections rise to the top.
     from collections import Counter
     remotes = Counter()
+    outside = Counter()             # per process: connections that leave this network
     for c in tcp:
         addr = c.get("RemoteAddress") or ""
         port = c.get("RemotePort") or 0
+        if _is_public_ip(addr):
+            outside[c.get("process") or "?"] += 1
         if addr and addr not in ("0.0.0.0", "::", "127.0.0.1", "::1"):
             remotes[(addr, int(port))] += 1
     top_remotes = []
@@ -528,6 +538,7 @@ def tool_network_snapshot(args: dict, *, approved: bool = False) -> dict:
         detail = {
             "process": name,
             "connections": cnt,
+            "outside": outside.get(name, 0),
             "signed": meta.get("signed"),
         }
         label = _netsnap_process_label(name, meta.get("company"))

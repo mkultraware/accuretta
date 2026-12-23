@@ -459,6 +459,7 @@ class NoThinkPrefillTests(unittest.TestCase):
 
     PREFILL = "<think>\n\n</think>\n\n"
     EMPTY = {"role": "assistant", "content": ""}
+    EMPTY_PART = {"role": "assistant", "content": [{"type": "text", "text": ""}]}
 
     # Qwen4-like: the template writes the effort into its own system block and
     # refuses thinking off next to any effort but "off".
@@ -479,6 +480,10 @@ class NoThinkPrefillTests(unittest.TestCase):
         self.assertEqual(retry["messages"][-1], self.EMPTY)
         self.assertEqual(retry["continue_final_message"], "content")
         self.assertFalse(retry["add_generation_prompt"])
+        # The form newer llama.cpp needs goes out as it is, with the same flags.
+        normal, retry = self.retry_request(dict(self.EMPTY_PART))
+        self.assertEqual(retry["messages"][-1], self.EMPTY_PART)
+        self.assertEqual(retry["continue_final_message"], "content")
         # The template flags are the turn's own, so the system block is unchanged.
         self.assertEqual(retry.get("chat_template_kwargs", {}).get("enable_thinking"),
                          normal.get("chat_template_kwargs", {}).get("enable_thinking"))
@@ -518,7 +523,7 @@ class NoThinkPrefillTests(unittest.TestCase):
         self.assertEqual(retry["messages"][-1], self.EMPTY)
 
     @staticmethod
-    def server(on, off, continued):
+    def server(on, off, continued, drops_empty=False):
         """A fake /apply-template: `continued(content)` renders a continued reply.
         Like Qwen4's template, thinking off next to an effort level fails."""
         def post(path, payload, timeout=None):
@@ -526,13 +531,18 @@ class NoThinkPrefillTests(unittest.TestCase):
             if kw.get("enable_thinking") is False and kw.get("reasoning_effort") not in (None, "off"):
                 raise RuntimeError("Conflicting thinking settings")
             if payload.get("continue_final_message"):
-                return {"prompt": continued(payload["messages"][-1]["content"])}
+                content = payload["messages"][-1]["content"]
+                if drops_empty and content == "":
+                    return {"prompt": on.split("<|im_start|>assistant")[0]}
+                if not isinstance(content, str):
+                    content = "".join(part["text"] for part in content)
+                return {"prompt": continued(content)}
             return {"prompt": on if kw["enable_thinking"] else off}
         return post
 
-    def detect(self, on, off, continued=None, flags=None):
+    def detect(self, on, off, continued=None, flags=None, drops_empty=False):
         bridge._no_think_prefill_cache.clear()
-        with bridge_patch("llama_post", self.server(on, off, continued or (lambda c: ""))), \
+        with bridge_patch("llama_post", self.server(on, off, continued or (lambda c: ""), drops_empty)), \
                 patch.object(bridge._llama, "is_running", return_value=True), \
                 patch.object(bridge._llama, "loaded_model", return_value="m"):
             return bridge._no_think_prefill({"enable_thinking": True, **(flags or {})})
@@ -573,7 +583,21 @@ class NoThinkPrefillTests(unittest.TestCase):
         newer = lambda c: on + "</think>" + c
         # The off probe drops the effort (the fake server fails the pair, like the template).
         self.assertEqual(self.detect(on, off, newer, flags={"reasoning_effort": "low"}), self.EMPTY)
+        # llama.cpp b13489 leaves out a last message whose content is "": every retry
+        # without thinking then re-read the whole chat, twice (2026-12-23, 200,000 tokens).
+        self.assertEqual(self.detect(on, off, newer, flags={"reasoning_effort": "low"}, drops_empty=True),
+                         self.EMPTY_PART)
         bridge._no_think_prefill_cache.clear()
+
+    def test_a_probe_that_got_no_answer_is_tried_again(self):
+        def silent(*a, **kw):
+            raise TimeoutError("busy")
+        bridge._no_think_prefill_cache.clear()
+        with bridge_patch("llama_post", silent), \
+                patch.object(bridge._llama, "is_running", return_value=True), \
+                patch.object(bridge._llama, "loaded_model", return_value="m"):
+            self.assertIsNone(bridge._no_think_prefill({"enable_thinking": True}))
+        self.assertEqual(bridge._no_think_prefill_cache, {})
 
 
 class ModelLoadingTests(unittest.TestCase):

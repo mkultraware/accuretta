@@ -412,6 +412,7 @@
   -webkit-text-fill-color: var(--fg) !important;
 }
 
+[data-theme="showcase"] #app .bubble.user pre { background: var(--bg) !important; }   /* the same ink slab as in a reply */
 [data-theme="showcase"] #app .bubble.user :not(pre) > code {
   background: rgba(74, 28, 8, 0.12) !important;
   color: var(--fg) !important;

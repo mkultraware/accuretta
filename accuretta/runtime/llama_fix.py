@@ -12,9 +12,10 @@ with that change for each new release and publishes it on the "llama-fix" releas
 with status.json. Every Windows zip of a llama.cpp release takes llama.dll from
 the same build, so the one file fits any of them; only CUDA builds get it for now.
 
-The swap only happens in a build under bin/llama/releases/<tag>/<kind> whose
-llama.dll is still the exact official file of that release; a build the user put
-elsewhere or built themselves is never touched. The new file is downloaded and
+The swap only happens in a build the app downloaded (under
+bin/llama/releases/<tag>/<kind>, or put into the user's own folder by an update)
+whose llama.dll is still the exact official file of that release; a build the user
+brought or built themselves is never touched. The new file is downloaded and
 checked in the background ("staged" next to llama.dll), and swapped in right
 before llama-server starts, because a running server holds llama.dll open. The
 official file stays beside it as llama.dll.official and comes back, for good for
@@ -39,6 +40,7 @@ from typing import Callable
 
 from accuretta.core.settings import _offline_active
 from accuretta.core.updates import _UPDATE_REPO
+from accuretta.runtime.llama_download import IN_PLACE_MARKER
 from accuretta.runtime.llama_download import MANAGED_LLAMA_DIR
 
 
@@ -72,13 +74,23 @@ def _managed(server: str) -> tuple[int, Path] | None:
     try:
         rel = Path(server).resolve().relative_to(MANAGED_LLAMA_DIR.resolve())
     except (OSError, ValueError):
-        return None
+        return _updated_in_place(server)
     if len(rel.parts) < 3 or rel.parts[1].lower() not in _KINDS:
         return None
     m = re.fullmatch(r"b(\d+)", rel.parts[0])
     if not m:
         return None
     return int(m.group(1)), Path(server).resolve().parent
+
+
+def _updated_in_place(server: str) -> tuple[int, Path] | None:
+    """The same for a build an update put into the user's own folder."""
+    folder = Path(server).resolve().parent
+    info = _read_json(folder / IN_PLACE_MARKER)
+    build = info.get("build")
+    if str(info.get("kind") or "").lower() not in _KINDS or not isinstance(build, int) or build <= 0:
+        return None
+    return build, folder
 
 
 def _fetch_status(force: bool = False) -> dict:
