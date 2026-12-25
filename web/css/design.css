@@ -270,15 +270,17 @@ body.wb-composer #app .chat-scroll { -webkit-mask-image: none; mask-image: none;
 #app .bubble-action.copied { color: var(--good); }
 
 /* a reply's text */
-#app .bubble.agent > * { margin: 0; }
-#app .bubble.agent > * + * { margin-top: var(--s12); }
-#app .bubble.agent > :is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 640px; }
+/* a reply that is being written stands in two holders, the part that is done and its last block:
+   the same width and spaces there, or the whole text shifts when it is finished */
+#app :is(.bubble.agent, .stream-frozen, .stream-tail) > * { margin: 0; }
+#app :is(.bubble.agent, .stream-frozen, .stream-tail) > * + *, #app .stream-tail > * { margin-top: var(--s12); }
+#app :is(.bubble.agent, .stream-frozen, .stream-tail) > :is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 640px; }
 #app .bubble :is(p, li) { font: var(--read); color: var(--ink); text-wrap: pretty; overflow-wrap: anywhere; }
 #app .bubble strong { font-weight: 600; color: inherit; }
 #app .bubble :is(h1, h2, .md-h1, .md-h2) { padding: 0; border: 0; font: var(--title); color: var(--ink); letter-spacing: normal; }
 #app .bubble :is(h3, h4, h5, h6, .md-h3, .md-h4, .md-h5, .md-h6) { padding: 0; border: 0; font: var(--read-b); color: var(--ink); letter-spacing: normal; }
-#app .bubble.agent > :is(h1, h2, h3, h4) { margin-top: var(--s24); }
-#app .bubble.agent > :first-child { margin-top: 0; }
+#app :is(.bubble.agent, .stream-frozen, .stream-tail) > :is(h1, h2, h3, h4) { margin-top: var(--s24); }
+#app :is(.bubble.agent, .stream-frozen) > :first-child, #app .stream-frozen:empty + .stream-tail > :first-child { margin-top: 0; }
 #app .bubble :is(ul, ol).md-list { display: grid; gap: var(--s8); padding: 0 0 0 var(--s24); margin-bottom: 0; }
 #app .bubble .md-list .md-list { margin-top: var(--s8); }
 #app .bubble .md-list li { margin: 0; padding: 0; }
@@ -373,13 +375,19 @@ body.wb-composer #app .composer-wrap > .composer::before, body.wb-composer #app 
 #app .model-pill .model-pill-vision { margin: 0; border-radius: 0; background: none; color: var(--quiet); }
 #app .composer #reasoning-effort-pill, #app .composer #reasoning-effort-pill * { color: var(--quiet); font: var(--body); }
 #app .composer #reasoning-effort-pill { padding-left: 0; }
-#app .wb-act, #app .wb-act > .btn { width: var(--ctl); min-width: 0; height: var(--ctl); min-height: 0; }
+/* one button, or Steer beside Stop while you write to a model at work: as wide as what is in it */
+#app .wb-act { flex: none; height: var(--ctl); }
+#app .wb-act > .btn { width: var(--ctl); min-width: 0; height: var(--ctl); min-height: 0; }
 #app .wb-act > .btn { padding: 0; border: 0; border-radius: var(--r8); background: var(--accent); color: var(--on-accent); box-shadow: none; opacity: 1; transform: none; }
 #app .wb-act > .btn:hover { background: var(--accent-hover); }
 #app .wb-act > .btn .ph, #app .wb-act > .btn .ph-bold { color: inherit; font-size: 16px; }
 #app .wb-act[data-state="empty"] > .btn { background: var(--hover); color: var(--quiet); }
-#app .wb-act[data-state="stop"] > .btn { background: var(--hover); color: var(--ink); }
-#app .wb-act[data-state="stop"] > .btn:hover { background: var(--on); }
+#app .wb-act[data-state="stop"] > .btn, #app .wb-act[data-state="steer"] > #btn-stop { background: var(--hover); color: var(--ink); }
+#app .wb-act[data-state="stop"] > .btn:hover, #app .wb-act[data-state="steer"] > #btn-stop:hover { background: var(--on); }
+#app .wb-act[data-state="steer"] > #btn-send { width: auto; padding: 0 var(--s12); }
+#app .wb-act[data-state="steer"] > #btn-send > i:first-child { display: none; }
+#app .wb-act[data-state="steer"] > #btn-send > :is(.wb-steer-icon, .wb-steer-label) { display: inline-block; }
+#app .wb-act .wb-steer-label { font: var(--body-m); }
 #app .wb-act svg { display: none; }
 
 /* ---------- 7 Menus: one shape for everything that opens from a button ---------- */

@@ -181,6 +181,35 @@ class InPlace(unittest.TestCase):
         self.assertIn('Acc.sections["steady"]({ $, state });', read("web/js/app.js"))
 
 
+
+class KeepsAFastScreensPace(unittest.TestCase):
+    """A 240 Hz screen draws a picture every 4 ms. Fades wrapped again on every paint made
+    a line of text cost 40 ms, and the page scrolled at 47 pictures a second."""
+    def test_a_word_that_is_fading_is_not_wrapped_again(self):
+        skip = re.search(r'STREAM_FADE_SKIP = "([^"]+)"', STREAM).group(1)
+        self.assertIn(".stream-fresh", [s.strip() for s in skip.split(",")])
+
+    def test_a_finished_fade_leaves_plain_text(self):
+        self.assertIn('bubble.addEventListener("animationend", endStreamFade)', STREAM)
+        end = STREAM[STREAM.index("function endStreamFade"):STREAM.index("function applyStreamFade")]
+        self.assertIn("span.replaceWith(...span.childNodes)", end)
+        self.assertIn("marked.containsNode(block, true)) return;", end, "words somebody is selecting stay as they are")
+
+    def test_the_fade_makes_no_layers(self):
+        fade = re.search(r"@keyframes stream-fresh-in \{(.*?)\n\}", APP, re.S).group(1)
+        self.assertNotIn("opacity", fade)
+        self.assertRegex(APP, r"\.stream-fresh \{ animation: stream-fresh-in [^;]*\); \}")   # nothing held after the end
+
+    def test_the_jump_arrow_stays_away_while_the_page_follows(self):
+        self.assertIn("const visible = distance > 140 && !(chatFollowBottom && followLag);", UTIL)
+
+    def test_a_reply_has_its_finished_layout_while_it_is_written(self):
+        holders = "#app :is(.bubble.agent, .stream-frozen, .stream-tail) > "
+        for rule in ("* { margin: 0; }", ":is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 640px; }",
+                     ":is(h1, h2, h3, h4) { margin-top: var(--s24); }"):
+            self.assertIn(holders + rule, DESIGN)
+        self.assertNotIn("#app .bubble.agent > ", DESIGN)
+
 @unittest.skipUnless(shutil.which("node"), "needs node")
 class TheWorkingLine(unittest.TestCase):
     def said(self, body):

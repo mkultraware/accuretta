@@ -265,6 +265,13 @@ class WorkbenchContractTests(unittest.TestCase):
         # app.css hides every span inside #btn-send with !important.
         self.assertIn('<b class="wb-steer-label">Steer</b>', APP)
 
+    def test_steer_and_stop_stay_inside_the_message_box(self):
+        # The holder was as wide as one button, so Steer stood over the edge of the box.
+        design = (bridge.ROOT / "web/css/design.css").read_text(encoding="utf-8")
+        self.assertIn("#app .wb-act { flex: none; height: var(--ctl); }", design)
+        self.assertIn('#app .wb-act[data-state="steer"] > #btn-send { width: auto; padding: 0 var(--s12); }', design)
+        self.assertIn('#app .wb-act[data-state="steer"] > #btn-stop { background: var(--hover); color: var(--ink); }', design)
+
     def test_collapse_all_also_folds_the_open_session(self):
         # The open session used to pin its group open, so "Collapse all"
         # left the active project expanded.

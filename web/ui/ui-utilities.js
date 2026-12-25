@@ -680,8 +680,9 @@ window.Acc.sections["utilities"] = ({
   function setChatFollowBottom(on) { chatFollowBottom = on; }
   // Following a reply down. A box that opens or folds (ui-steady.js) is kept up with in the
   // same frame, so nothing under it moves; new text is caught up with in one glide, that
-  // starts and stops softly and only goes on when the next line comes.
-  const GLIDE_MS = 65;
+  // starts and stops softly and only goes on when the next line comes. Long enough that
+  // the lines of a fast model run into one even movement instead of a pulse per line.
+  const GLIDE_MS = 90;
   const followCalm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   let followLag = 0, followSpeed = 0;      // how far above the end the glide still is, in px and px/ms
   let followFrame = 0, followAt = 0, followHeight = 0, followInner = 0, followLiveAt = 0;
@@ -785,7 +786,8 @@ window.Acc.sections["utilities"] = ({
       updateFrame = requestAnimationFrame(() => {
         updateFrame = 0;
         const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-        const visible = distance > 140;
+        // not while the page is on its way down by itself
+        const visible = distance > 140 && !(chatFollowBottom && followLag);
         button.classList.toggle("is-visible", visible);
         button.setAttribute("aria-hidden", visible ? "false" : "true");
         button.tabIndex = visible ? 0 : -1;

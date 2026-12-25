@@ -113,8 +113,11 @@ _FAMILY_BY_ARCH = (
     ("baichuan", "baichuan"), ("grok", "grok"), ("jamba", "jamba"), ("arcee", "arcee"),
     ("lfm", "lfm"), ("arctic", "arctic"), ("dbrx", "dbrx"), ("stablelm", "stablelm"),
     ("openelm", "openelm"), ("rwkv", "rwkv"), ("jina", "jina"), ("bailing", "ling"),
-    ("mimo", "mimo"), ("pangu", "pangu"), ("longcat", "longcat"), ("inkling", "inkling"),
-    ("muse-glimmer", "muse"),
+    ("mimo", "mimo"), ("sensenova", "sensenova"), ("pangu", "pangu"), ("longcat", "longcat"), ("inkling", "inkling"),
+    ("muse-glimmer", "muse"), ("muse-spark", "muse"),
+    # Architectures that don't carry their maker's name. NemoChonk is Mistral 5.
+    ("nemochonk", "mistral"), ("kimi", "kimi"), ("hy_v", "hunyuan"), ("afmoe", "arcee"),
+    ("cogvlm", "glm"), ("paddleocr", "ernie"), ("arwkv", "rwkv"),
 )
 
 
@@ -122,7 +125,8 @@ _FAMILY_BY_ARCH = (
 # "DeepSeek-R1-Distill-Llama" stays DeepSeek), then finetune brands.
 _FAMILY_BY_NAME = tuple((re.compile(pattern), family) for pattern, family in (
     (r"qwen|qwq", "qwen"), (r"gemma", "gemma"),
-    (r"mistral|mixtral|ministral|devstral|magistral|codestral|pixtral|voxtral", "mistral"),
+    (r"mistral|mixtral|ministral|devstral|magistral|codestral|pixtral|voxtral|mathstral|leanstral", "mistral"),
+    (r"nemochonk", "mistral"),
     (r"deepseek", "deepseek"), (r"\bphi-?\d", "phi"), (r"\bglm|chatglm", "glm"), (r"kimi", "kimi"),
     (r"granite", "granite"), (r"nemotron", "nemotron"), (r"command-?r|\baya-", "command"),
     (r"gpt-oss", "gpt-oss"), (r"hunyuan", "hunyuan"), (r"ernie", "ernie"), (r"minimax", "minimax"),
@@ -136,7 +140,7 @@ _FAMILY_BY_NAME = tuple((re.compile(pattern), family) for pattern, family in (
     (r"codegeex", "codegeex"), (r"llava", "llava"), (r"longcat", "longcat"), (r"\bkat-", "kat"),
     (r"\bling-|\bring-", "ling"), (r"\brnj-", "essential"), (r"pharia", "pharia"),
     (r"yandexgpt", "yandexgpt"), (r"pangu", "pangu"), (r"cerebras", "cerebras"), (r"inkling", "inkling"),
-    (r"muse-?glimmer", "muse"),
+    (r"muse-?(?:glimmer|spark)", "muse"),
     (r"llama", "llama"),
     (r"hermes", "hermes"), (r"dolphin", "dolphin"), (r"cogito", "cogito"), (r"openchat", "openchat"),
     (r"r1-1776", "perplexity"), (r"phind", "phind"), (r"\bjan-", "jan"),

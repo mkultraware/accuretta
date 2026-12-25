@@ -236,7 +236,7 @@ def _read_app_version() -> str:
             return m.group(1)
     except Exception:
         pass
-    return "2.0.8"
+    return "2.0.9"
 
 
 def _build_splash_html(failed: bool = False) -> str:

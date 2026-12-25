@@ -29,14 +29,39 @@ window.Acc.sections["streaming-fade"] = ({
 }) => {
   // New answer text fades in tinted with the theme accent, then settles into
   // the normal text colour, so the last few words always trail a soft accent.
-  // The bubble is re-rendered from markdown on every paint, so the fade can't
-  // live on the DOM: each paint records when the visible text grew, and the
+  // The end of the bubble is re-rendered from markdown on every paint, so its fade
+  // can't live on the DOM: each paint records when the visible text grew, and the
   // stretches younger than STREAM_FADE_MS are re-wrapped after the paint with a
   // negative animation-delay, which resumes each fade where it left off.
+  // The blocks before it stay on the page: a stretch that is fading there goes on by
+  // itself. Wrapped again on every paint, one sentence sat in 60 fades inside each
+  // other, 1,700 on the page, and a line of text took 40 ms to lay out.
   const STREAM_FADE_MS = 900;
-  const STREAM_FADE_SKIP = "pre, svg, .katex, math, button, .stream-code-hint";
+  const STREAM_FADE_STEP = 33;   // what comes in this close together fades as one
+  const STREAM_FADE_SKIP = "pre, svg, .katex, math, button, .stream-code-hint, .stream-fresh";
+  const fadeCalm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+
+  // The last fade of a paragraph is over: its words are plain text again.
+  function endStreamFade(evt) {
+    if (!evt.target.classList?.contains("stream-fresh")) return;
+    const bubble = evt.currentTarget, now = performance.now();
+    let block = evt.target;
+    while (block.parentElement && block.parentElement !== bubble && !block.parentElement.matches(".stream-frozen, .stream-tail")) block = block.parentElement;
+    const spans = block === evt.target ? [block] : [...block.querySelectorAll(".stream-fresh")];
+    if (spans.some(span => span._fadeEnd > now + 20)) return;
+    const marked = window.getSelection?.();   // somebody is copying these words
+    if (marked && !marked.isCollapsed && marked.containsNode(block, true)) return;
+    const parents = new Set(spans.map(span => span.parentNode));
+    spans.forEach(span => span.replaceWith(...span.childNodes));
+    parents.forEach(parent => parent.normalize());
+  }
+
   function applyStreamFade(bubble, opts = {}) {
-    if (!bubble || !bubble.isConnected) return;
+    if (!bubble || !bubble.isConnected || fadeCalm?.matches) return;
+    if (!bubble._fadeEnds) {
+      bubble._fadeEnds = true;
+      bubble.addEventListener("animationend", endStreamFade);
+    }
     const now = performance.now();
     const total = bubble.textContent.length;
     const f = bubble._fade || (bubble._fade = { len: 0, marks: [] });
@@ -46,7 +71,9 @@ window.Acc.sections["streaming-fade"] = ({
     } else if (total > f.len && !opts.settle) {
       // settle (the final render) only finishes fades already running; text
       // it adds (code-card chrome, etc.) isn't new output.
-      f.marks.push({ from: f.len, to: total, t: now });
+      const last = f.marks[f.marks.length - 1];
+      if (last && last.to === f.len && now - last.t < STREAM_FADE_STEP) last.to = total;
+      else f.marks.push({ from: f.len, to: total, t: now });
     }
     f.len = total;
     f.marks = f.marks.filter(m => now - m.t < STREAM_FADE_MS && m.to > m.from);
@@ -86,6 +113,7 @@ window.Acc.sections["streaming-fade"] = ({
         const span = document.createElement("span");
         span.className = "stream-fresh";
         span.style.animationDelay = `-${Math.round(age)}ms`;
+        span._fadeEnd = now + STREAM_FADE_MS - age;
         span.textContent = s;
         frag.appendChild(span);
       }

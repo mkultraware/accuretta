@@ -82,6 +82,24 @@ class FamilyTests(unittest.TestCase):
     def test_maker_beats_a_borrowed_architecture(self):
         self.assertEqual(self.family("Kimi-K2-Instruct-Q2_K.gguf", meta("deepseek2", "moonshotai")), "kimi")
 
+    def test_mistral_5_shows_the_mistral_logo(self):
+        # The files say "nemochonk" and nothing about Mistral, so the menu drew an
+        # "N" for the model and an "M" for its helper file ("mtp-...").
+        for name in ("NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf",
+                     "mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf"):
+            for m in (meta("nemochonk"), {}):
+                with self.subTest(name=name, header=bool(m)):
+                    info = bridge.model_display_info(name, m)
+                    self.assertEqual((info["family"], info["family_label"], info["family_logo"]),
+                                     ("mistral", "Mistral", "mistral"))
+
+    def test_architectures_without_their_makers_name(self):
+        for arch, family in {"kimi-k3": "kimi", "kimi-linear": "kimi", "hy_v4_flash": "hunyuan",
+                             "muse-spark": "muse", "afmoe": "arcee", "cogvlm": "glm", "paddleocr": "ernie",
+                             "arwkv7": "rwkv", "sensenova_u1": "sensenova"}.items():
+            with self.subTest(arch=arch):
+                self.assertEqual(self.family("Model-Q4_K_M.gguf", meta(arch)), family)
+
     def test_bare_llama_architecture_is_not_assumed_meta(self):
         self.assertEqual(self.family("DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf", meta("llama")), "deepseek")
         self.assertEqual(self.family("Llama-3.1-8B-Instruct-Q4_K_M.gguf", meta("llama")), "llama")

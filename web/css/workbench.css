@@ -774,11 +774,6 @@ body.wb-composer #toolbar-overflow-menu :is(#btn-attach-image, #btn-attach-file)
 }
 #app .wb-act[data-state="stop"] #btn-stop i { transition: transform .12s ease; }
 #app .wb-act[data-state="stop"] #btn-stop:active i { transform: scale(.85); }
-/* steer: the send button widens to "Steer", stop sits right beside it */
-#app .wb-act[data-state="steer"] #btn-send { width: auto !important; padding: 0 var(--s12); }
-#app .wb-act[data-state="steer"] #btn-send > i:first-child { display: none; }
-#app .wb-act[data-state="steer"] #btn-send :is(.wb-steer-icon, .wb-steer-label) { display: inline-block !important; }
-#app .wb-act[data-state="steer"] .wb-steer-label { font: 600 var(--t-cap)/var(--l-cap) var(--font-sans); }
 @media (prefers-reduced-motion: reduce) {
   #app .wb-act[data-state="stop"] #btn-stop { animation: none; }
   #app .wb-act #btn-stop .wb-ring-arc { animation: none; stroke-dasharray: none; opacity: .7; }

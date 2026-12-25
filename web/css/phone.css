@@ -92,6 +92,9 @@
   #app .composer .composer-tools > #project-chip .ph { font-size: 16px; }
   #app .composer #btn-perms > :not(.ph) { display: none; }
   #app .composer #btn-perms { width: var(--ctl); padding: 0; justify-content: center; }
+  /* beside Stop there is room for the arrow alone, or nothing is left of the model's name */
+  #app .wb-act[data-state="steer"] > #btn-send { width: var(--ctl); padding: 0; }
+  #app .wb-act[data-state="steer"] > #btn-send > .wb-steer-label { display: none; }
   body.wb-composer #app .composer-wrap > .composer { row-gap: 0; }
   #app .composer :is(.composer-tools, .composer-foot) { gap: 0; }
   #app .composer .wb-model-group #ctx-gauge, #app .composer .wb-model-group .effort-pill, #app .composer .model-pill-vision { display: none; }

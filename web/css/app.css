@@ -1735,15 +1735,18 @@ button {
   animation: plan-sheen 2.4s linear infinite;
 }
 /* Streaming answer text: each new stretch fades in tinted with the theme
-   accent and settles into the normal text colour (see applyStreamFade). The
-   last keyframe leaves colour out, so it lands on whatever the text inherits:
-   body, heading or link. */
-.stream-fresh { animation: stream-fresh-in .9s cubic-bezier(.25, .6, .3, 1) both; }
+   accent and settles into the normal text colour (see applyStreamFade). There
+   is no last keyframe, so it lands on whatever the text inherits: body, heading
+   or link. Only the colour changes: fading opacity gave every stretch a layer of
+   its own, dozens at a time, and the chat couldn't scroll at a fast monitor's pace. */
+.stream-fresh { animation: stream-fresh-in .9s cubic-bezier(.25, .6, .3, 1); }
 @keyframes stream-fresh-in {
-  0%   { opacity: 0; color: color-mix(in srgb, var(--accent) 70%, currentColor); }
-  30%  { opacity: 1; color: color-mix(in srgb, var(--accent) 65%, currentColor); }
-  100% { opacity: 1; }
+  0%   { color: transparent; }
+  30%  { color: color-mix(in srgb, var(--accent) 65%, currentColor); }
 }
+/* a link's line isn't part of its text colour */
+a .stream-fresh { animation-name: stream-fresh-in, stream-fresh-line; }
+@keyframes stream-fresh-line { 0% { opacity: 0; } 30% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .stream-fresh { animation: none; } }
 @keyframes plan-sheen {
   from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
