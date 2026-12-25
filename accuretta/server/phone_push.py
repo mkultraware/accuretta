@@ -7,11 +7,15 @@ Google, Mozilla), and this PC posts to it. The text is encrypted for that one ph
 is made, until someone turns it on in the phone's settings (web/ui/ui-lock-notes.js); the
 part that shows the message on the phone is web/js/push-worker.js.
 
-The phone stays quiet while the person is already there: using the PC, or with Accuretta
-open on the phone. Then the message waits, is dropped if they deal with it, and is sent
-once they leave. presence_notify.py does the waiting; what differs here is that a phone
-put down a second ago counts as away, and that an Accuretta window left in front on an
-empty desk doesn't count as someone looking.
+The phone stays quiet while the person is already there: with Accuretta in front on the
+phone, or using the PC for a task they gave there. Then the message waits, is dropped if
+they deal with it, and is sent once they leave.
+
+Whether they are there is asked, not remembered. A phone that is locked or swiped away often
+doesn't get to say goodbye, and used to count as in front for up to 90 seconds more, so a
+question that came up right after was held back. Now every open page is asked at the moment
+something happens ("presence:ask", web/ui/ui-presence.js); a phone that is away can't answer.
+A task given from the phone doesn't wait for the PC's mouse and keyboard either.
 """
 from __future__ import annotations
 
@@ -28,6 +32,8 @@ import urllib.parse
 import urllib.request
 
 from accuretta.core.chats import get_chats
+from accuretta.core.errors import _error_store
+from accuretta.core.events import broadcast_event
 from accuretta.core.events import subscribe
 from accuretta.core.paths import DATA
 from accuretta.core.persistence import load_json
@@ -36,7 +42,6 @@ from accuretta.core.public_tls import _public_source_tls
 from accuretta.core.settings import _offline_active
 from accuretta.core.updates import _UPDATE_REPO
 from accuretta.security.approval_list import list_approvals
-from presence_notify import PresenceNotify
 from presence_notify import _windows_input_idle_seconds
 
 
@@ -47,17 +52,24 @@ STORE = DATA / "phone_push.json"      # this PC's signing key and the phones tha
 _PUSH_HOSTS = ("push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com")
 
 _MAX_PHONES = 8
+_MAX_STEPS = 24            # the last things phones did on the way to a notification
+_SETTING_UP_S = 1800.0     # from "add it to the Home Screen" to the icon being opened
 _LONG_TASK_S = 40.0        # shorter ones end without a word, as with the sound
 _NEXT_TASK_S = 3.0         # a queued message starts right after: then it isn't finished yet
 _APPROVAL_AFTER_S = 120.0  # someone is there but hasn't answered (approvals expire after 5-10 min)
 _DONE_AFTER_S = 600.0
 _TEST_DELAY_S = 5.0        # time to lock the phone
+_ANSWER_S = 3.0            # an open page answers "are you in front?" well within this
+_ASK_AGAIN_S = 5.0         # someone is there: look again after this
+_AT_DESK_S = 150.0         # the PC's mouse or keyboard was used this recently
+_RETRY_S, _RETRIES = 15.0, 20   # the push service couldn't be reached
 
 _store_lock = threading.RLock()
-_presence = PresenceNotify(recent_focus_s=-1)
 _idle_seconds = _windows_input_idle_seconds
 _seen_at = 0.0             # when someone last had Accuretta in front of them, on any device
-_in_front: set[str] = set()   # the phones and other PCs that show it right now
+_away_seen_at = 0.0        # the same, on a phone or another PC
+_answered = threading.Event()
+_given_here: dict[str, bool] = {}   # chat -> its last message or answer came from this PC
 _running: dict[str, dict] = {}
 _watcher: threading.Thread | None = None
 
@@ -142,6 +154,7 @@ def add_phone(subscription) -> dict:
         phones.append({"endpoint": endpoint, "p256dh": _b64(public), "auth": _b64(auth), "added": int(time.time())})
         data["phones"] = phones[-_MAX_PHONES:]
         save_json(STORE, data)
+    note_step("signed up", urllib.parse.urlsplit(endpoint).hostname or "")
     start_phone_push()
     return {"ok": True}
 
@@ -154,6 +167,32 @@ def remove_phone(endpoint: str) -> dict:
             data["phones"] = kept
             save_json(STORE, data)
     return {"ok": True}
+
+
+def note_step(step: str, detail: str = "", *, failed: bool = False) -> dict:
+    """Write down how far a phone got. Signing up is done on the phone, over several screens,
+    and a phone shows nobody its errors: without this, "it doesn't work" can't be looked up.
+    A failure is also listed with the app's other errors.
+
+    "setting_up" is for the freshly made Home Screen icon: it starts with no memory of the
+    page that asked for it, so this PC tells it to carry on with the setting."""
+    step, detail = " ".join(str(step or "").split())[:40], " ".join(str(detail or "").split())[:300]
+    now = time.time()
+    with _store_lock:
+        data = _load()
+        steps = [s for s in (data.get("steps") or []) if isinstance(s, dict)]
+        last = next((s for s in reversed(steps) if s.get("step") in ("add the icon", "signed up")), {})
+        setting_up = last.get("step") == "add the icon" and now - float(last.get("at") or 0) < _SETTING_UP_S
+        steps.append({"at": round(now), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "step": step, "detail": detail})
+        data["steps"] = steps[-_MAX_STEPS:]
+        save_json(STORE, data)
+    print(f"[phone] {step} {detail}".rstrip(), flush=True)
+    if failed:
+        try:
+            _error_store.record("interface", "LockScreenNotification", f"{step}: {detail}"[:500], "phone", "")
+        except Exception:
+            pass
+    return {"ok": True, "setting_up": setting_up}
 
 
 # ---- one message ---------------------------------------------------------
@@ -220,14 +259,15 @@ def _deliver(phone: dict, message: dict, ttl: int, topic: str = "") -> tuple[boo
     try:
         status, detail = _post(phone["endpoint"], body, headers)
     except Exception as err:
-        print(f"[phone] notification not sent: {err}", flush=True)
+        note_step("not sent", str(err), failed=True)
         return False, "This PC couldn't reach the phone's notification service."
     if 200 <= status < 300:
         return True, ""
     if status in (404, 410):
         remove_phone(phone["endpoint"])
+        note_step("sign-up ended", str(status))
         return False, "This phone's sign-up has ended. Turn the switch off and on again."
-    print(f"[phone] notification refused: {status} {detail[:200]}", flush=True)
+    note_step("refused", f"{status} {detail}", failed=True)
     return False, f"The phone's notification service said no ({status}). {detail[:120]}".strip()
 
 
@@ -244,23 +284,65 @@ def send_test(endpoint: str) -> dict:
         return {"ok": False, "error": "This phone isn't signed up. Turn the switch off and on again."}
     time.sleep(_TEST_DELAY_S)
     ok, error = _deliver(phone, {"title": "Accuretta", "body": "This is where you'll hear from your agent.", "tag": "test"}, 60)
+    if ok:
+        note_step("test sent")
     return {"ok": ok, "error": error}
 
 
 # ---- is anyone there -----------------------------------------------------
 
-def note_page(client_id: str, focused: bool, at_this_pc: bool) -> None:
-    """A page's "I'm in front" signal (web/ui/ui-presence.js). At this PC it only counts as
-    far as the mouse and keyboard back it up."""
-    global _seen_at
+def note_page(focused: bool, at_this_pc: bool) -> None:
+    """A page says it's in front (web/ui/ui-presence.js), by itself or because it was asked.
+    At this PC that only counts as far as the mouse and keyboard back it up: a window left
+    open on an empty desk is nobody looking."""
+    global _seen_at, _away_seen_at
+    if not focused:
+        return
+    now = time.monotonic()
     idle = _idle_seconds() if at_this_pc else None
     if idle is None:
-        _presence.note_web(client_id, focused)
-        if focused or client_id in _in_front:      # leaving it means it was there until now
-            _seen_at = time.monotonic()
-        (_in_front.add if focused else _in_front.discard)(client_id)
-    elif focused:
-        _seen_at = max(_seen_at, time.monotonic() - idle)
+        _seen_at = _away_seen_at = now
+        _answered.set()
+    else:
+        _seen_at = max(_seen_at, now - idle)
+
+
+def note_given(chat_id: str, at_this_pc: bool) -> None:
+    """Where the person is with this chat: the last place they wrote or answered from."""
+    _given_here.pop(chat_id, None)
+    _given_here[chat_id] = at_this_pc
+    while len(_given_here) > 200:
+        _given_here.pop(next(iter(_given_here)))
+
+
+def _someone_there(chat_id: str) -> bool:
+    # The page that runs the task hears of an approval first, down its own stream, and may
+    # have answered a moment before it is asked here.
+    since = time.monotonic() - 1.0
+    _answered.clear()
+    broadcast_event({"type": "presence:ask"})
+    if _away_seen_at < since:
+        _answered.wait(_ANSWER_S)
+    if _away_seen_at >= since:
+        return True
+    if not _given_here.get(chat_id, True):
+        return False
+    idle = _idle_seconds()
+    return idle is not None and idle <= _AT_DESK_S
+
+
+def _tell_when_away(chat_id: str, over, send, limit_s: float) -> None:
+    """Send it as soon as nobody is there, or after limit_s in any case; not at all once
+    over() says it has been dealt with. Runs on a thread of its own."""
+    until, tries = time.monotonic() + limit_s, 0
+    while not over():
+        if time.monotonic() < until and _someone_there(chat_id):
+            time.sleep(_ASK_AGAIN_S)
+            continue
+        if over() or send() or tries >= _RETRIES:
+            return
+        tries += 1
+        time.sleep(_RETRY_S)
 
 
 # ---- what is worth a message ---------------------------------------------
@@ -292,10 +374,7 @@ def _announce_approval_wait(entry: dict) -> None:
         return _send_all({"title": _named("Needs your OK", chat_id), "body": body[:220], "tag": f"ok:{chat_id}",
                           "chat": chat_id, "badge": len(list_approvals())}, 600, f"ok:{chat_id}")
 
-    _presence.post_external(
-        key=f"approval:{aid}", kind="approval", title="", body="", send=send,
-        resolved=lambda: all(str(a.get("id")) != aid for a in list_approvals()),
-        escalate_after_s=_APPROVAL_AFTER_S)
+    _tell_when_away(chat_id, lambda: all(str(a.get("id")) != aid for a in list_approvals()), send, _APPROVAL_AFTER_S)
 
 
 def _announce_end(chat_id: str, turn: dict, ended: float) -> None:
@@ -308,22 +387,17 @@ def _announce_end(chat_id: str, turn: dict, ended: float) -> None:
         return _send_all({"title": _named(what, chat_id), "body": _plain(turn["error"] or turn["text"]) or "Tap to open it.",
                           "tag": f"end:{chat_id}", "chat": chat_id, "badge": len(list_approvals())}, 4 * 3600, f"end:{chat_id}")
 
-    _presence.post_external(
-        key=f"end:{chat_id}:{ended:.0f}", kind="finished", title="", body="", send=send,
-        resolved=lambda: chat_id in _running or _seen_at >= ended,
-        escalate_after_s=_DONE_AFTER_S)
+    _tell_when_away(chat_id, lambda: chat_id in _running or _seen_at >= ended, send, _DONE_AFTER_S)
 
 
 def _on_event(evt: dict) -> None:
     kind = evt.get("type")
-    if kind not in ("chat_start", "final", "error", "chat_end", "approval:new", "approval:decided"):
+    if kind not in ("chat_start", "final", "error", "chat_end", "approval:new"):
         return
     chat_id = str(evt.get("chat_id") or "")
     turn = _running.get(chat_id)
     if kind == "approval:new" and _load()["phones"]:
         threading.Thread(target=_announce_approval_wait, args=(evt.get("approval") or {},), daemon=True).start()
-    elif kind == "approval:decided":
-        _presence.resolve(f"approval:{evt.get('id')}")
     elif kind == "chat_start":
         _running[chat_id] = {"started": time.monotonic(), "text": "", "error": "", "stopped": False}
     elif turn and kind == "error":

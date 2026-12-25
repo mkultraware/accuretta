@@ -11,9 +11,7 @@ window.Acc.sections["composer-context"] = ({ $, esc, state, wbChatFolder, wbGitE
     const folder = wbChatFolder(chat);
     const gitInfo = info || (folder ? wbGitEntryFor(folder) : null);
     const branch = chat?.github_worktree?.branch || (folder ? gitInfo?.branch : "") || "";
-    const target = $("#execution-target-select")?.selectedOptions?.[0]?.textContent?.trim() || "";
-    row.innerHTML = (branch ? `<span title="Git branch"><i class="ph ph-git-branch" aria-hidden="true"></i>${esc(branch)}</span>` : "")
-      + (target ? `<span title="Where commands and file edits run"><i class="ph ph-desktop" aria-hidden="true"></i>${esc(target)}</span>` : "");
+    row.innerHTML = (branch ? `<span title="Git branch"><i class="ph ph-git-branch" aria-hidden="true"></i>${esc(branch)}</span>` : "");
   }
   return { wbRenderContextRow };
 };

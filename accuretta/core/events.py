@@ -45,7 +45,7 @@ def unsubscribe(q: Queue) -> None:
 
 # Event types forwarded live but excluded from the resume ring buffer (see
 # broadcast_event). ctx_fill fires once per agentic round.
-_TRANSIENT_EVENT_TYPES = frozenset({"ctx_fill", "summary_folding"})
+_TRANSIENT_EVENT_TYPES = frozenset({"ctx_fill", "summary_folding", "presence:ask"})
 
 
 # Token deltas normally travel over the chat POST response, but the notch

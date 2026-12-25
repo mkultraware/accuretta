@@ -51,7 +51,9 @@ def template_shows_earlier_reasoning() -> bool:
     try:
         out = llama_post("/apply-template", {"messages": _probe_messages()}, timeout=10)
         shown = _PROBE in str((out or {}).get("prompt") or "")
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as e:
+        if e.code == 503:       # still loading: ask again next time
+            return False
         shown = False           # the server answered: this build or template refuses it
     except Exception:
         return False

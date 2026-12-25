@@ -16,7 +16,9 @@ window.Acc.sections["send-stream"] = ({
   function stoppedTurnMarkup() {
     return `<div class="turn-stopped" role="status">` +
       `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.25"/></svg>` +
-      `<strong>Stopped</strong><small>Turn ended before completion</small>` +
+      `<strong>Stopped.</strong><small>What is done so far is kept.</small>` +
+      `<span class="turn-stopped-acts"><button type="button" class="btn accent sm" data-stopped="go">Go on</button>` +
+      `<button type="button" class="btn sm" data-stopped="undo">Undo the changes</button></span>` +
     `</div>`;
   }
 
@@ -43,9 +45,23 @@ window.Acc.sections["send-stream"] = ({
     const title = think?.querySelector(".think-title");
     const icon = think?.querySelector(".think-check-icon");
     const seconds = row._workStart ? Math.max(1, Math.round((Date.now() - row._workStart) / 1000)) : 0;
-    if (title) title.textContent = seconds ? `Stopped after ${seconds}s` : "Stopped";
+    if (title) settleThinking(think, seconds ? `Stopped after ${seconds} s` : "Stopped");
     if (icon) icon.className = "ph ph-stop-circle think-check-icon done";
+    window.Acc.syncPlanState?.();
   }
+
+  // Go on takes the stopped task up again; Undo is the changed files card's own.
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-stopped]");
+    if (!button) return;
+    if (button.dataset.stopped === "undo") {
+      button.closest(".bubble-col")?.querySelector(".turn-changes .tc-undo")?.click();
+      return;
+    }
+    button.disabled = true;
+    Promise.resolve(send({ prompt: "Go on from where you stopped. Look at what is already done first and don't repeat it." }))
+      .finally(() => { button.disabled = false; });
+  });
 
   document.addEventListener('accuretta:resume-research', event => {
     const notebook = event.detail;
@@ -225,7 +241,7 @@ window.Acc.sections["send-stream"] = ({
       // a failed upload redraws them without the half-drawn rings.
       state.uploadingFiles = true;
       if (onTray) $("#image-tray")?.classList.add("uploading");
-      else toast(`uploading ${files.length} file${files.length === 1 ? "" : "s"}…`, "info", 60000, "client-upload");
+      else toast(`Uploading ${files.length} file${files.length === 1 ? "" : "s"}…`, "info", 60000, "client-upload");
       try {
         uploadedFiles = await uploadClientFiles(files, onTray ? setAttachProgress : null);
       } catch (e) {
@@ -290,7 +306,6 @@ window.Acc.sections["send-stream"] = ({
       userRow = renderBubble(userMsg);
       $("#chat-inner").appendChild(userRow);
     }
-    scrollToBottom(true);
     renderCtxGauge();
 
     // placeholder agent bubble
@@ -307,17 +322,18 @@ window.Acc.sections["send-stream"] = ({
           <div class="think-header" style="cursor: pointer;">
             <i class="ph ph-caret-right think-caret"></i>
             <i class="ph ph-brain think-check-icon"></i>
-            <span class="think-title shimmer">Thinking…</span>
+            <span class="think-title">Thinking…</span>
           </div>
           <div class="think-content hidden"></div>
         </div>
         <div class="tool-stack" id="tool-stack"></div>
         <div class="bubble agent hidden" id="stream-bubble"></div>
-        <div class="bubble-meta streaming">streaming<span class="typing"><span></span><span></span><span></span></span></div>
+        <div class="bubble-meta streaming"></div>
       </div>`;
+    sayThinking(agentRow.querySelector(".think-line"));
     $("#chat-inner").appendChild(agentRow);
     window.AccurettaOrb?.setState(agentRow, "thinking");
-    scrollToBottom(true);
+    scrollToBottom(true, true);
 
     state.streaming = true;
     state.abortCtl = new AbortController();
@@ -362,7 +378,7 @@ window.Acc.sections["send-stream"] = ({
           agentRow._notificationError = e.message;
           // The live bubble stays hidden until text arrives; an error is text.
           b.classList.remove("hidden");
-          b.innerHTML = `<span style="color: var(--danger)">error: ${esc(e.message)}</span>`;
+          b.innerHTML = `<span class="reply-error">${esc(e.message)}</span>`;
         }
       }
     } finally {
@@ -406,7 +422,7 @@ window.Acc.sections["send-stream"] = ({
     $("#composer-input").disabled = false; // always allow typing next message
     $("#composer-input").placeholder = on
       ? "Add a correction or more context…"
-      : (document.body.classList.contains("m-now") ? "Start a new chat…" : "ask, build, or instruct…");
+      : "Ask, build or instruct";
     const comp = document.querySelector(".composer");
     if (comp) comp.classList.toggle("status-thinking", on);
     renderStatus(0, on ? "streaming" : "idle");
@@ -545,14 +561,12 @@ window.Acc.sections["send-stream"] = ({
     const heartbeat = setInterval(() => {
       const line = agentRow.querySelector(".think-line");
       if (!line || line.classList.contains("done")) return;
-      const span = line.querySelector("span");
-      if (!span || !span.classList.contains("shimmer")) return;
       const idle = Math.floor((Date.now() - lastActivity) / 1000);
       const total = Math.floor((Date.now() - started) / 1000);
       if (idle < 3) return;
       const phase = line.dataset.progressLabel
         || (line.dataset.phase === "writing" ? "Still writing response" : "Still thinking");
-      span.textContent = `${phase} · ${total}s`;
+      sayThinking(line, `${phase} · ${total}s`);
     }, 250);
 
     // Until the read loop below owns it, any way out must stop the heartbeat,
@@ -650,10 +664,7 @@ window.Acc.sections["send-stream"] = ({
         if (agentRow) {
           updateThinkLine(agentRow, false);
           const meta = agentRow.querySelector(".bubble-meta");
-          if (meta) {
-            meta.classList.remove("streaming");
-            meta.querySelectorAll(".typing").forEach(d => d.remove());
-          }
+          if (meta) meta.classList.remove("streaming");
           // Move tool strip below the bubble + apply faded "done-pill" styling
           // so it looks like a footnote, not part of the answer.
           finalizeToolGroup(agentRow);
@@ -694,15 +705,15 @@ window.Acc.sections["send-stream"] = ({
                 bubble.innerHTML =
                   `<i class="quiet-icon ph ph-info"></i>` +
                   `<div class="quiet-text">` +
-                    renderMarkdown("> The model closed its reply inside its **thinking block** — the full text is below (the collapsed block above holds the same).\n\n" + thinking) +
+                    renderMarkdown("> The model wrote its answer as **thinking**. The full text is below.\n\n" + thinking) +
                   `</div>`;
               } else {
                 const tail = thinking.length > 900 ? "…" + thinking.slice(-900) : thinking;
                 bubble.innerHTML =
                   `<i class="quiet-icon ph ph-info"></i>` +
                   `<div class="quiet-text">` +
-                    `<div style="margin-bottom:6px;opacity:0.85;font-size:12px;">model spent its whole budget thinking — here's the tail</div>` +
-                    `<pre style="white-space:pre-wrap;font-family:inherit;margin:0;font-style:normal;">${esc(tail)}</pre>` +
+                    `<div>The model used its whole reply on thinking. This is where it ended:</div>` +
+                    `<pre class="think-tail">${esc(tail)}</pre>` +
                   `</div>`;
               }
             } else {
@@ -939,12 +950,124 @@ window.Acc.sections["send-stream"] = ({
     return "working";
   }
 
+  // While a model works, the arrow before "Thinking" draws itself and the word lights up
+  // behind it, letter by letter; then both fade and it starts over. The lit word is a second
+  // copy laid exactly over the quiet one, so nothing changes place. Every part starts at the
+  // same moment of the page's clock: a new word or a redrawn row joins in, it never restarts.
+  const THINK_BEAT = 2600;
+  const thinkCalm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const loopThink = (el, frames) => {
+    el.animate(frames, { duration: THINK_BEAT, iterations: Infinity }).startTime = 0;
+  };
+  function drawThinkArrow(container) {
+    const caret = container.querySelector(".think-caret");
+    if (!caret || caret.querySelector(".think-draw:not(.leaving)")) return;
+    caret.insertAdjacentHTML("beforeend",
+      '<svg class="think-draw" viewBox="0 0 256 256" aria-hidden="true"><path pathLength="100" d="M96 48l80 80-80 80"/></svg>');
+    loopThink(caret.lastElementChild.firstElementChild, [
+      { strokeDashoffset: 110, easing: "cubic-bezier(.4,0,.2,1)" }, { strokeDashoffset: 0, offset: .26 },
+      { strokeDashoffset: 0, offset: .62, easing: "cubic-bezier(.4,0,.2,1)" },
+      { strokeDashoffset: -110, offset: .88 }, { strokeDashoffset: -110 }]);
+  }
+  /** What the line says while the model works; without a text, what it says already. */
+  function sayThinking(container, text) {
+    const title = container?.querySelector(".think-title");
+    if (!title) return;
+    text = String(text ?? title.textContent);
+    container._said = text;
+    if (container.classList.contains("think-line")) sayBeside(container, /^Writing\b/.test(text) ? "" : text);
+    if (thinkCalm?.matches || !title.animate) {
+      if (title.textContent !== text) title.textContent = text;
+      return;
+    }
+    container.classList.add("think-live");
+    drawThinkArrow(container);
+    let lit = title.querySelector(".think-lit");
+    if (!lit) {
+      title.textContent = "";
+      title._letters = [];
+      lit = document.createElement("span");
+      lit.className = "think-lit";
+      lit.setAttribute("aria-hidden", "true");
+      title.appendChild(lit);
+    }
+    // Only what changed is written again: "Still thinking · 12s" swaps its last digits.
+    const letters = [...text], had = title._letters;
+    let same = 0;
+    while (same < had.length && had[same][0].textContent === letters[same]) same++;
+    had.splice(same).forEach(pair => pair.forEach(el => el.remove()));
+    for (let n = same; n < letters.length; n++) {
+      const quiet = document.createElement("span"), bright = document.createElement("span");
+      quiet.textContent = bright.dataset.c = letters[n];
+      lit.before(quiet);
+      lit.appendChild(bright);
+      const at = Math.min(.55, (260 + n * 42) / THINK_BEAT);
+      loopThink(bright, [{ opacity: 0 }, { opacity: 0, offset: at }, { opacity: 1, offset: at + .06 },
+        { opacity: 1, offset: .64 }, { opacity: 0, offset: .86 }, { opacity: 0 }]);
+      had.push([quiet, bright]);
+    }
+  }
+  // A finished plan is one line, and the thinking is folded into it. Until the reply starts
+  // that line goes on with what the model does, so it never looks finished too early.
+  function sayBeside(container, text) {
+    const now = container.parentElement?.querySelector(":scope > #plan-panel.plan-complete .plan-done-now");
+    if (!now || text === (now._now || "")) return;
+    now._now = text;
+    now.classList.toggle("on", !!text);
+    if (text) sayThinking(now, text);
+    else setTimeout(() => {   // faded out: nothing goes on moving unseen
+      if (now._now) return;
+      now.firstElementChild.textContent = "";
+      now.firstElementChild._letters = null;
+    }, 200);
+  }
+  /** Done or stopped: the drawn arrow fades into the quiet one and the last words come in. */
+  function settleThinking(container, text) {
+    const title = container?.querySelector(".think-title");
+    if (!title) return;
+    sayBeside(container, "");
+    title.textContent = text;
+    title._letters = null;
+    if (!container.classList.contains("think-live")) return;
+    container.classList.remove("think-live");
+    if (thinkCalm?.matches) { container.querySelectorAll(".think-draw").forEach(el => el.remove()); return; }
+    title.animate([{ opacity: 0 }, { opacity: 1 }], 200);
+    container.querySelectorAll(".think-draw").forEach(svg => {
+      const path = svg.firstElementChild, reached = getComputedStyle(path).strokeDashoffset;
+      path.getAnimations().forEach(a => a.cancel());
+      path.style.strokeDashoffset = reached;
+      svg.classList.add("leaving");
+      svg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: "forwards" }).finished
+        .catch(() => {}).then(() => svg.remove());
+    });
+  }
+  window.Acc.sayThinking = sayThinking;
+  window.Acc.settleThinking = settleThinking;
+
+  // The words change when the work does, not at every short step in between ("Working…" for
+  // a file read in 5 ms): a new word comes once something else has been true for a moment.
+  const SAY_AFTER_MS = 450;
+  function sayInTime(container, label) {
+    const next = container._sayNext;
+    if (!label || label === container._said || container.classList.contains("done")) {
+      clearTimeout(next?.timer);
+      container._sayNext = null;
+      sayThinking(container, label || undefined);
+    } else if (next) next.label = label;
+    else {
+      const wait = container._sayNext = { label };
+      wait.timer = setTimeout(() => {
+        container._sayNext = null;
+        if (!container.classList.contains("done")) sayThinking(container, wait.label);
+      }, SAY_AFTER_MS);
+    }
+  }
+
   function updateThinkLine(row, running, label) {
     const writing = /^Writing\b/.test(label || "");
     window.AccurettaOrb?.setState(row, running ? (writing ? "composing" : "thinking") : "idle");
     const container = row.querySelector(".think-container");
     if (!container) return;
-    const span = container.querySelector(".think-title");
     const icon = container.querySelector(".think-check-icon");
     // A tool_progress label stays until any other status replaces it.
     if (!running || label !== container.dataset.progressLabel) delete container.dataset.progressLabel;
@@ -954,17 +1077,18 @@ window.Acc.sections["send-stream"] = ({
       if (!container._phaseStart) container._phaseStart = Date.now();
       container.dataset.phase = writing ? "writing" : "thinking";
       // Re-entering activity (a new thinking phase, or a tool after some answer
-      // text): clear the finished look so the label shimmers again.
+      // text): clear the finished look so the line comes alive again.
+      if (writing) sayBeside(container, "");   // at once: the reply is here
+      sayInTime(container, label);
       container.classList.remove("done");
-      if (span) span.classList.add("shimmer");
-      if (label && span) span.textContent = label;
       if (icon) icon.className = "ph ph-brain think-check-icon";
       return;
     }
     // Close the current phase and retain accumulated time if reasoning resumes
     // after a tool result.
+    clearTimeout(container._sayNext?.timer);
+    container._sayNext = null;
     container.classList.add("done");
-    if (span) span.classList.remove("shimmer");
     if (container._phaseStart) {
       container._thinkElapsed = (container._thinkElapsed || 0) + (Date.now() - container._phaseStart);
       container._phaseStart = 0;
@@ -974,10 +1098,11 @@ window.Acc.sections["send-stream"] = ({
     const fmt = elapsed >= 60
       ? `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`
       : `${elapsed}s`;
-    const finalLabel = elapsed > 0
+    // With tools the line ends as "Worked for", at once: not one text and then another.
+    const finalLabel = window.Acc.workedLabel?.(row) || (elapsed > 0
       ? `Thought for ${fmt}`
-      : (label || "Thought for a moment");
-    if (span) span.textContent = finalLabel;
+      : (label || "Thought for a moment"));
+    settleThinking(container, finalLabel);
     if (icon) icon.className = "ph ph-check-circle think-check-icon done";
   }
   return {

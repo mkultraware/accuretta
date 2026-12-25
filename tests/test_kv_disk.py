@@ -123,7 +123,8 @@ class KvDiskTests(unittest.TestCase):
     def test_saved_after_a_turn_and_loaded_after_a_restart(self):
         self.launch(pid=1)
         self.finish_turn(CHAT, 50_000)
-        self.assertEqual(self.llama.actions, [("save", f"{CHAT}.bin")])
+        self.assertEqual(self.llama.actions, [("save", f"{CHAT}.new.bin")])
+        self.assertFalse((self.dir / f"{CHAT}.new.bin").exists())      # moved into place
         meta = json.loads((self.dir / f"{CHAT}.json").read_text())
         self.assertEqual(meta["n_tokens"], 50_000)
         self.assertEqual(meta["fp"]["build"], "b-test")
@@ -172,6 +173,39 @@ class KvDiskTests(unittest.TestCase):
         self.assertEqual(json.loads((self.dir / f"{CHAT}.json").read_text())["n_tokens"], 52_000)
         self.assertIsNone(kv_disk.claim(CHAT, self.sig))   # stopped: nothing more happens
 
+    def test_a_slot_that_holds_something_else_never_replaces_the_chat(self):
+        """2026-12-24: 158 tokens of another request were saved over a 61,000-token chat."""
+        self.launch(pid=7)
+        self.finish_turn(CHAT, 61_000)
+        kv_disk.claim(CHAT, self.sig)
+        with mock.patch.object(kv_disk.threading, "Timer"):
+            kv_disk.turn_done(CHAT, 63_000)
+        self.llama.tokens = 158                      # a program asked the server directly
+        kv_disk.server_stopping(7)
+        self.assertEqual(json.loads((self.dir / f"{CHAT}.json").read_text())["n_tokens"], 61_000)
+        self.assertFalse((self.dir / f"{CHAT}.new.bin").exists())
+        self.launch(pid=8)
+        self.assertEqual(kv_disk.claim(CHAT, self.sig)["tokens"], 61_000)
+
+    def test_a_file_saved_that_way_earlier_is_not_loaded(self):
+        self.launch(pid=7)
+        self.finish_turn(CHAT, 61_000)
+        meta = json.loads((self.dir / f"{CHAT}.json").read_text())
+        (self.dir / f"{CHAT}.bin").write_bytes(b"k" * 1580)
+        (self.dir / f"{CHAT}.json").write_text(json.dumps({**meta, "n_tokens": 158, "bytes": 1580}))
+        self.launch(pid=8)
+        self.assertIsNone(kv_disk.claim(CHAT, self.sig))
+
+    def test_save_and_close_saves_the_chat_before_the_summary_takes_its_place(self):
+        self.launch(pid=7)
+        kv_disk.claim(CHAT, self.sig)
+        self.llama.tokens = 50_000
+        with mock.patch.object(kv_disk.threading, "Timer"):
+            kv_disk.turn_done(CHAT, 50_000)          # closed before the idle save
+        kv_disk.save_before_close()
+        kv_disk.other_use(self.llama.base)
+        self.assertEqual(json.loads((self.dir / f"{CHAT}.json").read_text())["n_tokens"], 50_000)
+
     def test_another_servers_stop_changes_nothing(self):
         self.launch(pid=7)
         kv_disk.claim(CHAT, self.sig)
@@ -204,6 +238,7 @@ class KvDiskTests(unittest.TestCase):
         self.finish_turn(CHAT, 50_000)
         self.finish_turn(OTHER, 50_000)
         (self.dir / "discord.bin").write_bytes(b"x" * 10)        # saved, then cut short: no meta
+        (self.dir / f"{CHAT}.new.bin").write_bytes(b"x" * 10)    # its newer save was cut short
         kv_disk._S.on = False
         self.assertEqual(kv_disk.sweep({CHAT}), 2)                # OTHER was deleted; discord cut short
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), [f"{CHAT}.bin", f"{CHAT}.json"])
@@ -225,7 +260,7 @@ class KvDiskTests(unittest.TestCase):
         with mock.patch.object(kv_disk.threading, "Timer"):
             kv_disk.turn_done(OTHER, 40_000)                      # not idle long enough to save
         kv_disk.claim(CHAT, self.sig)
-        self.assertEqual(self.llama.actions[-2:], [("save", f"{OTHER}.bin"), ("restore", f"{CHAT}.bin")])
+        self.assertEqual(self.llama.actions[-2:], [("save", f"{OTHER}.new.bin"), ("restore", f"{CHAT}.bin")])
 
     def test_stop_saves_before_the_process_ends(self):
         proc = mock.Mock(spec=["pid", "poll", "terminate", "wait", "kill"], pid=43)

@@ -7,7 +7,7 @@ window.Acc.sections["file-tree"] = ({
   $, SOURCE_VIEW_LANGS, SVG_BOOK, SVG_EYE, SVG_PYCHECK,
   api, appendSandboxText, appendTerminalText, approvalIconSvg,
   downloadWorkspaceFile, esc, notifyApproval, previewWorkspaceHtml, previewWorkspaceMarkdown,
-  previewWorkspaceSource, renderChatList, runPythonCheck, shortPath, state, tcardSync, toast,
+  previewWorkspaceSource, renderChatList, renderStatus, runPythonCheck, sendPresence, shortPath, state, tcardSync, toast,
   toolLabel, wbFileKind, wbGitCodeFor, wbGitLabel, wbLoadGit, wbOpenWorkspaceFile,
 }) => {
   const FILE_ICON = {
@@ -227,7 +227,7 @@ window.Acc.sections["file-tree"] = ({
     const wrap = $("#ws-list");
     wrap.innerHTML = "";
     if (!state.workspace.folders.length) {
-      wrap.innerHTML = `<div style="padding: 10px 12px; font-size: 11px; color: var(--fg-faint);">no folders. add one to let the agent read/write files.</div>`;
+      wrap.innerHTML = `<div class="ws-empty">No folder yet. Add one and the model can read and change the files in it.</div>`;
       return;
     }
     for (const f of state.workspace.folders) {
@@ -328,12 +328,12 @@ window.Acc.sections["file-tree"] = ({
   function getFileIcon(path) {
     const ext = String(path || "").split(".").pop().toLowerCase();
     switch (ext) {
-      case "py": return '<i class="ph ph-file-code" style="color:#ffd43b"></i>';
-      case "html": case "htm": return '<i class="ph ph-file-html" style="color:#e34f26"></i>';
-      case "css": return '<i class="ph ph-file-css" style="color:#1572b6"></i>';
-      case "js": case "jsx": case "ts": case "tsx": return '<i class="ph ph-file-js" style="color:#f7df1e"></i>';
-      case "json": return '<i class="ph ph-braces" style="color:#f9a825"></i>';
-      default: return '<i class="ph ph-file" style="color:var(--fg-muted)"></i>';
+      case "py": return '<i class="ph ph-file-code"></i>';
+      case "html": case "htm": return '<i class="ph ph-file-html"></i>';
+      case "css": return '<i class="ph ph-file-css"></i>';
+      case "js": case "jsx": case "ts": case "tsx": return '<i class="ph ph-file-js"></i>';
+      case "json": return '<i class="ph ph-braces"></i>';
+      default: return '<i class="ph ph-file"></i>';
     }
   }
 
@@ -410,7 +410,7 @@ window.Acc.sections["file-tree"] = ({
     killCurrentCommand().then(ok => {
       if (!ok) {
         btn.disabled = false;
-        toast("no running command to stop", "warn", 2500);
+        toast("No running command to stop", "warn", 2500);
       }
     });
   }, true);
@@ -423,8 +423,8 @@ window.Acc.sections["file-tree"] = ({
     
     const bodyHtml = writes.map(w => {
       const filename = w.path.split(/[\/]/).pop();
-      const statusIcon = w.status === "running" ? '<i class="ph ph-circle-notch spinning" style="color:var(--accent)"></i>'
-        : (w.status === "err" ? '<i class="ph ph-x-circle" style="color:var(--danger)"></i>' : '<i class="ph ph-check-circle" style="color:var(--success)"></i>');
+      const statusIcon = w.status === "running" ? '<i class="ph ph-circle-notch spinning" style="color:var(--m-run)"></i>'
+        : (w.status === "err" ? '<i class="ph ph-x-circle" style="color:var(--bad)"></i>' : '<i class="ph ph-check-circle" style="color:var(--good)"></i>');
       const diffBar = buildDiffBar(w.added, w.deleted);
       return `
         <div class="revealer-row file-row">
@@ -463,10 +463,10 @@ window.Acc.sections["file-tree"] = ({
     if (!commands || !commands.length) return "";
     const count = commands.length;
     const bodyHtml = commands.map(c => {
-      const statusIcon = c.status === "running" ? '<i class="ph ph-circle-notch spinning" style="color:var(--accent)"></i>'
-        : c.status === "requested" ? '<i class="ph ph-shield" style="color:var(--warning)"></i>'
-        : c.status === "err" ? '<i class="ph ph-x-circle" style="color:var(--danger)"></i>'
-        : '<i class="ph ph-check-circle" style="color:var(--success)"></i>';
+      const statusIcon = c.status === "running" ? '<i class="ph ph-circle-notch spinning" style="color:var(--m-run)"></i>'
+        : c.status === "requested" ? '<i class="ph ph-shield" style="color:var(--warn)"></i>'
+        : c.status === "err" ? '<i class="ph ph-x-circle" style="color:var(--bad)"></i>'
+        : '<i class="ph ph-check-circle" style="color:var(--good)"></i>';
       const shortCmd = c.command.length > 60 ? c.command.slice(0, 57) + "..." : c.command;
       return `
         <div class="revealer-row command-row">
@@ -507,8 +507,8 @@ window.Acc.sections["file-tree"] = ({
     }
     
     const bodyHtml = mcp.map(m => {
-      const statusIcon = m.status === "running" ? '<i class="ph ph-circle-notch spinning" style="color:var(--accent)"></i>'
-        : (m.status === "err" ? '<i class="ph ph-x-circle" style="color:var(--danger)"></i>' : '<i class="ph ph-check-circle" style="color:var(--success)"></i>');
+      const statusIcon = m.status === "running" ? '<i class="ph ph-circle-notch spinning" style="color:var(--m-run)"></i>'
+        : (m.status === "err" ? '<i class="ph ph-x-circle" style="color:var(--bad)"></i>' : '<i class="ph ph-check-circle" style="color:var(--good)"></i>');
       const cleanName = m.name.replace(/^mcp_[^_]+_/, "");
       return `
         <div class="revealer-row mcp-row">
@@ -727,6 +727,40 @@ window.Acc.sections["file-tree"] = ({
     return html;
   }
 
+  // What the model asks, as a question in plain words. Other titles stay as they are.
+  const ASK_TITLES = [
+    [/^(host code execution|command on windows host)$/i, "Run this on your PC?"],
+    [/^write file$/i, "Write this file?"],
+    [/^append to file$/i, "Add to this file?"],
+    [/^edit file$/i, "Change this file?"],
+    [/^ast replace$/i, "Change this code?"],
+    [/^delete$/i, "Delete this?"],
+    [/^launch program$/i, "Start this program?"],
+    [/^run project tests on windows host$/i, "Run the tests on your PC?"],
+    [/^start persistent process on windows host$/i, "Start this and keep it running?"],
+    [/^send input to persistent windows host process$/i, "Type this into the running program?"],
+    [/^(execute code|command) in wsl guest$/i, "Run this in the sandbox?"],
+    [/^registry edit \(user hive\)$/i, "Change the Windows registry?"],
+    [/^registry edit \(system hive.*\)$/i, "Change the system part of the Windows registry?"],
+    [/^save skill$/i, "Save this skill?"],
+    [/^extract archive$/i, "Unpack this archive?"],
+    [/^run on (.+)$/i, "Run this on $1?"],
+    [/^copy file to (.+)$/i, "Copy this file to $1?"],
+    [/^copy file from (.+)$/i, "Copy this file from $1?"],
+  ];
+  // The line beside the question: which chat asks, or what it wants to run when
+  // that chat is the one on screen.
+  function askedIn(a) {
+    const from = a.details?.chat_id || a.chat_id || "";
+    const title = from && from !== state.chatId ? state.chats?.chats?.[from]?.title : "";
+    return title ? `From "${title}"` : String(a.command || "").split("\n")[0].slice(0, 160);
+  }
+  function askTitle(approval) {
+    const title = String(approval?.title || "").trim();
+    const hit = ASK_TITLES.find(([pattern]) => pattern.test(title));
+    return hit ? title.replace(hit[0], hit[1]) : title || "Is this OK?";
+  }
+
   function reflectApprovalInLiveTurn(approval, decision = "pending") {
     const row = state.liveTurn?.row;
     if (!row || !approval) return;
@@ -744,10 +778,10 @@ window.Acc.sections["file-tree"] = ({
         const action = kind === "edit_file" ? `Edit ${shortPath(path)}`
           : kind === "write_file" ? `Write ${shortPath(path)}`
             : (approval.title || "requested action");
-        label.textContent = `Waiting for approval · ${action}`;
+        label.textContent = `Waiting for you: ${action}`;
       } else if (decision === "deny") {
         label.classList.remove("shimmer");
-        label.textContent = `Approval denied · ${approval.title || "action"}`;
+        label.textContent = `Not allowed: ${approval.title || "action"}`;
       } else if (kind) {
         label.textContent = toolLabel(kind, details);
       }
@@ -766,10 +800,8 @@ window.Acc.sections["file-tree"] = ({
   // Desktop inline approval cards live directly inside the active turn's chat
   // flow (matching the calm Scandinavian Flow layout), while phones and
   // background-session approvals stay in #revealer-deck untouched.
-  const _approvalPhoneMq = window.matchMedia ? window.matchMedia("(max-width: 600px)") : null;
-  function _isApprovalPhone() { return !!(_approvalPhoneMq && _approvalPhoneMq.matches); }
   function _inlineApprovalHost(a) {
-    if (_isApprovalPhone() || !a) return null;
+    if (!a) return null;
     if (a.chat_id && state.chatId && String(a.chat_id) !== String(state.chatId)) return null;
     const liveCol = (state.liveTurn?.row?.isConnected && (!a.chat_id || String(state.liveTurn.chatId) === String(a.chat_id)))
       ? state.liveTurn.row.querySelector(".bubble-col")
@@ -843,32 +875,29 @@ window.Acc.sections["file-tree"] = ({
       d.kind === "delete" && d.dir ? "This deletes the whole folder and everything in it." : ""].filter(Boolean).join(" ")
       || (subject || note ? "" : "Review and confirm before this action runs.");
     const facts = renderPermissionsChecklist(a, true).trim();
-    const rememberId = `iac-remember-${String(a.id).replace(/[^A-Za-z0-9_-]/g, "")}`;
-    const remember = d.allow_always ? `<label class="permission-option-label">
-              <input type="checkbox" class="iac-remember" id="${esc(rememberId)}">
-              <span class="custom-checkbox"></span>
-              <span>${esc(d.allow_always_label || "Remember this action for this session")}</span>
-            </label>` : "";
+    const always = d.allow_always && !d.critical
+      ? `<button type="button" class="iac-btn iac-btn-always" data-act="always" title="${esc(d.allow_always_label || "Remember this action for this session")}">Allow in this session</button>` : "";
     return `
       <span class="iac-icon" aria-hidden="true">${approvalIconSvg(a)}</span>
       <div class="iac-copy">
         <div class="iac-title-row">
-          <span class="iac-title">${esc(a.title || "Review requested action")}</span>
+          <span class="iac-title">${esc(askTitle(a))}</span>
           ${queuedCount > 1 ? `<span class="iac-queue">1 of ${queuedCount}</span>` : ""}
         </div>
         ${desc ? `<p class="iac-desc">${esc(desc)}</p>` : ""}
         ${note ? `<p class="iac-critical">${esc(note)}</p>` : ""}
         ${subject}
-        ${facts || remember ? `<div class="iac-details" inert><div>${facts}${remember}</div></div>` : ""}
+        ${facts ? `<div class="iac-details" inert><div>${facts}</div></div>` : ""}
         <div class="iac-foot">
-          <button type="button" class="iac-details-btn" aria-expanded="false">Details</button>
           <span class="iac-status" hidden></span>
           <div class="iac-actions">
-            <button type="button" class="iac-btn iac-btn-deny" data-act="deny">Deny</button>
             ${d.critical
-              ? `<button type="button" class="iac-btn iac-btn-approve perm-btn-hold"><span class="hold-fill"></span><span class="hold-label">Hold to approve</span></button>`
-              : `<button type="button" class="iac-btn iac-btn-approve" data-act="approve">Approve</button>`}
+              ? `<button type="button" class="iac-btn iac-btn-approve perm-btn-hold"><span class="hold-fill"></span><span class="hold-label">Hold to allow</span></button>`
+              : `<button type="button" class="iac-btn iac-btn-approve" data-act="approve">Allow once</button>`}
+            ${always}
+            <button type="button" class="iac-btn iac-btn-deny" data-act="deny">Don't allow</button>
           </div>
+          <button type="button" class="iac-details-btn" aria-expanded="false">Details</button>
         </div>
       </div>`;
   }
@@ -896,9 +925,12 @@ window.Acc.sections["file-tree"] = ({
     _bindHoldButtons(card, a.id);
     card.querySelectorAll('[data-act="approve"]').forEach(b => b.addEventListener("click", (e) => {
       e.stopPropagation();
-      const remember = !!card.querySelector(".iac-remember")?.checked;
-      decideApproval(a.id, "approve", remember);
+      decideApproval(a.id, "approve");
     }));
+    card.querySelector('[data-act="always"]')?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      decideApproval(a.id, "approve", true);
+    });
     card.querySelectorAll('[data-act="deny"]').forEach(b => b.addEventListener("click", (e) => {
       e.stopPropagation();
       decideApproval(a.id, "deny");
@@ -908,12 +940,10 @@ window.Acc.sections["file-tree"] = ({
   // Paint or smoothly morph the single inline approval card for this turn.
   function _paintInlineApprovalCard(card, a, queuedCount, animateMorph) {
     clearTimeout(card._settleTimer);
-    clearTimeout(card._removeTimer);
     card._settleTimer = 0;
-    card._removeTimer = 0;
     delete card.dataset.decision;
     card.classList.remove("iac-dismissing");
-    card.style.maxHeight = "";
+    window.Acc.steady?.stop(card);   // it was folding away: the next question takes it over
     card.dataset.approvalId = String(a.id);
     let stage = card.querySelector(":scope > .iac-stage");
     if (!stage) {
@@ -935,7 +965,11 @@ window.Acc.sections["file-tree"] = ({
     if (animateMorph && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
       stage.classList.add("iac-morph-out");
       clearTimeout(card._morphTimer);
-      card._morphTimer = setTimeout(() => { card._morphTimer = 0; apply(); }, 130);
+      card._morphTimer = setTimeout(() => {
+        card._morphTimer = 0;
+        if (window.Acc.steady) window.Acc.steady.resize(card, apply);
+        else apply();
+      }, 130);
     } else {
       apply();
     }
@@ -953,6 +987,7 @@ window.Acc.sections["file-tree"] = ({
   function renderApprovals() {
     renderChatList();
     placeApprovals();
+    renderStatus();   // a phone says "Waiting for you" under the name
   }
 
   // Also run whenever the chat is redrawn (opened, reloaded, its live reply put back):
@@ -978,9 +1013,8 @@ window.Acc.sections["file-tree"] = ({
     });
 
     // Clean up undecided inline cards that are answered elsewhere, or belong further
-    // down by now, and all of them on a resize to phone.
+    // down by now.
     document.querySelectorAll("#chat-inner .inline-approval-card").forEach(card => {
-      if (_isApprovalPhone()) { card.remove(); return; }
       if (card.dataset.decision) return; // settled card stays (or morphs below)
       if (!inlineByHost.has(card.parentElement)) card.remove();
     });
@@ -1011,6 +1045,7 @@ window.Acc.sections["file-tree"] = ({
       }
       _dockInlineCard(host, card);
     }
+    window.Acc.syncPlanState?.();
     window.Acc.makeRoomForApproval?.([...inlineByHost.values()].flat().map(a => String(a.id)));
 
     const approvals = deckApprovals;
@@ -1063,7 +1098,7 @@ window.Acc.sections["file-tree"] = ({
       const softReasons = Array.isArray(a.details?.soft_reasons) ? a.details.soft_reasons.map(String) : [];
       const statsHtml = softReasons.length
         ? `<span class="revealer-card-stats perm-soft-reason" title="${esc(softReasons.join("\n"))}">Asks because it ${esc(softReasons[0])}${softReasons.length > 1 ? ` (+${softReasons.length - 1} more)` : ""}</span>`
-        : `<span class="revealer-card-stats">Review and confirm the actions the agent will take.</span>`;
+        : `<span class="revealer-card-stats">${esc(askedIn(a))}</span>`;
       const reasonsHtml = softReasons.length
         ? `<div class="permissions-soft-reasons">
             <div class="permissions-soft-reasons-title">Why it asked</div>
@@ -1077,21 +1112,21 @@ window.Acc.sections["file-tree"] = ({
       card.innerHTML = `
         <div class="revealer-card-head">
           <span class="revealer-card-icon">${approvalIconSvg(a)}</span>
-          <span class="revealer-card-title">${esc(a.title || "Review requested action")}</span>
+          <span class="revealer-card-title">${esc(askTitle(a))}</span>
           ${statsHtml}
           <span class="grow"></span>
           ${depth === 0 && approvals.length > 1 ? `<span class="approval-stack-count">${approvals.length} pending</span>` : ""}
           <div class="perm-head-actions">
-            <button class="perm-quick perm-quick-deny" data-act="deny" type="button" title="Deny">Deny</button>
+            <button class="perm-quick perm-quick-deny" data-act="deny" type="button" title="Don't allow">Don't allow</button>
             ${a.details && a.details.critical
-              ? `<button class="perm-quick perm-btn-hold" type="button" title="Press and hold to approve"><span class="hold-fill"></span><span class="hold-label">Hold to approve</span></button>`
-              : `<button class="perm-quick perm-quick-approve" data-act="approve" type="button" title="Approve">Approve</button>`}
+              ? `<button class="perm-quick perm-btn-hold" type="button" title="Press and hold to allow"><span class="hold-fill"></span><span class="hold-label">Hold to allow</span></button>`
+              : `<button class="perm-quick perm-quick-approve" data-act="approve" type="button" title="Allow once">Allow once</button>`}
           </div>
           <button class="revealer-card-toggle" type="button"><i class="ph ph-caret-down"></i></button>
         </div>
         <div class="revealer-card-body">
           ${reasonsHtml}
-          <div class="permissions-intro">Review the requested actions:</div>
+          <div class="permissions-intro">What it wants to do</div>
           <div class="permissions-checklist">
             ${checklistHtml}
           </div>
@@ -1104,10 +1139,10 @@ window.Acc.sections["file-tree"] = ({
             </label>
           </div>` : ``}
           <div class="permissions-actions">
-            <button class="perm-btn perm-btn-cancel" data-act="deny">Deny</button>
+            <button class="perm-btn perm-btn-cancel" data-act="deny">Don't allow</button>
             ${a.details && a.details.critical
-              ? `<button class="perm-btn perm-btn-hold" type="button"><span class="hold-fill"></span><span class="hold-label">Hold to approve</span></button>`
-              : `<button class="perm-btn perm-btn-continue" data-act="approve">Approve</button>`}
+              ? `<button class="perm-btn perm-btn-hold" type="button"><span class="hold-fill"></span><span class="hold-label">Hold to allow</span></button>`
+              : `<button class="perm-btn perm-btn-continue" data-act="approve">Allow once</button>`}
           </div>
         </div>
       `;
@@ -1136,7 +1171,6 @@ window.Acc.sections["file-tree"] = ({
       deck.appendChild(card);
     });
   }
-  _approvalPhoneMq?.addEventListener?.("change", () => renderApprovals());
 
   // A new approval can arrive twice (the turn's own stream and the shared
   // one); only the first draws the card and plays the sound. One already
@@ -1146,9 +1180,10 @@ window.Acc.sections["file-tree"] = ({
     const id = approval.id;
     if (state.approvals.has(id) || decidedApprovals.has(id)) return;
     state.approvals.set(id, approval);
+    if (document.visibilityState === "visible") sendPresence();   // on screen here: no need for the lock screen
     reflectApprovalInLiveTurn(approval, "pending");
     renderApprovals();
-    notifyApproval();
+    notifyApproval({ ...approval, title: askTitle(approval) });
   }
 
   async function decideApproval(id, decision, always) {
@@ -1158,24 +1193,20 @@ window.Acc.sections["file-tree"] = ({
     document.querySelectorAll(`#chat-inner .inline-approval-card[data-approval-id="${CSS.escape(String(id))}"]`).forEach(card => {
       card.dataset.decision = normDec;
       const status = card.querySelector(".iac-status");
-      if (status) { status.textContent = normDec === "approved" ? "Approved" : "Denied"; status.hidden = false; }
+      if (status) { status.textContent = normDec === "approved" ? "Allowed" : "Not allowed"; status.hidden = false; }
       card.querySelector(".iac-actions")?.remove();
       card.querySelector(".iac-queue")?.remove();
       // Briefly show Approved / Denied, then collapse cleanly out of chat if no
       // next approval morphs into this card (never leave a settled summary bar).
       clearTimeout(card._settleTimer);
-      clearTimeout(card._removeTimer);
       card._settleTimer = setTimeout(() => {
         card._settleTimer = 0;
         if (!card.dataset.decision) return;
         if (!card.isConnected) { card.remove(); return; }   // answered, then another chat was opened
-        card.style.maxHeight = `${card.offsetHeight}px`;   // so it folds from its own height
-        void card.offsetHeight;
         card.classList.add("iac-dismissing");
-        card._removeTimer = setTimeout(() => {
-          card._removeTimer = 0;
-          if (card.classList.contains("iac-dismissing")) card.remove();
-        }, 250);
+        const gone = () => { if (card.classList.contains("iac-dismissing")) card.remove(); };
+        if (window.Acc.steady) window.Acc.steady.close(card, gone);
+        else gone();
       }, 600);
     });
     decidedApprovals.add(id);
@@ -1207,7 +1238,7 @@ window.Acc.sections["file-tree"] = ({
         for (const approval of pending) {
           if (known.has(approval.id)) continue;
           reflectApprovalInLiveTurn(approval, "pending");
-          notifyApproval();
+          notifyApproval({ ...approval, title: askTitle(approval) });
         }
       }
     })();
@@ -1252,7 +1283,6 @@ window.Acc.sections["file-tree"] = ({
     let askedFor = "";
     let pinned = null;         // a row picked from the list holds the line while its details are open
     let restTimer = 0;
-    let settleTimer = 0;
 
     const setClass = (el, name, on) => {
       if (el.classList.contains(name) !== on) el.classList.toggle(name, on);
@@ -1369,27 +1399,6 @@ window.Acc.sections["file-tree"] = ({
           restTimer = setTimeout(() => strip.classList.remove("strip-rest-in"), 320);
         }
         setClass(strip, "inbox-on", on);
-        // On a phone an approval takes the prompt box's place: the box grows
-        // into the whole request and folds back once it's answered
-        // (workbench.css, ".composer-wrap.asking"). A class, not :has(), for
-        // the Safari reason above.
-        const wrap = strip.closest(".composer-wrap");
-        if (wrap) {
-          // Only an approval for the chat on screen takes the box; one from
-          // another chat stays on the strip (and the phone's Now screen lists it).
-          const front = items[0]?.el;
-          const request = front?.classList.contains("permissions")
-            ? [...state.approvals.values()].find(a => String(a.id) === front.dataset.approvalId) : null;
-          const asking = !!request && (!request.chat_id || request.chat_id === state.chatId);
-          if (!asking && wrap.classList.contains("asking")) {
-            // Answered: the box settles back in.
-            wrap.classList.add("settle");
-            clearTimeout(settleTimer);
-            settleTimer = setTimeout(() => wrap.classList.remove("settle"), 420);
-          }
-          setClass(wrap, "asking", asking);
-          setClass(document.body, "m-asking", asking);
-        }
       }
     }
 

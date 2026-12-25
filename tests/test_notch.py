@@ -419,11 +419,13 @@ class NotchSessionDiscoverabilityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = frontend_source()
 
-    def test_island_born_chat_keeps_the_sidebar_visible(self):
-        seg = self.app[self.app.index("else if (isCompactViewport()) {"):]
-        seg = seg[:seg.index('app.classList.add("sidebar-collapsed")')]
-        self.assertIn('chat.origin === "island"', seg)
-        self.assertIn('app.classList.remove("sidebar-collapsed")', seg)
+    def test_a_chat_from_the_notch_keeps_the_way_to_the_others(self):
+        # Opening any chat folds the sidebar to its rail on a small window; it never
+        # goes away, so a chat that began in the notch still shows where it sits.
+        seg = self.app[self.app.index("} else if (isNarrowShell()) {"):]
+        self.assertIn('app.classList.add("sidebar-collapsed")', seg[:120])
+        phone = (bridge.ROOT / "web/css/phone.css").read_text(encoding="utf-8")
+        self.assertIn("#app:not(.sidebar-collapsed) > .center { margin-left: 64px; }", phone)
 
     def test_rail_resyncs_on_focus_and_visibility(self):
         self.assertIn('"visibilitychange"', self.app)

@@ -10,10 +10,6 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLoad, scrollToBottom }) => {
-  const isNearBottom = () => {
-    const s = $("#chat-scroll");
-    return !!s && s.scrollHeight - s.scrollTop - s.clientHeight < 120;
-  };
   const WORKING = new Set(["reading", "saved", "launching", "signin", "tools", "waiting"]);
   const LABELS = {
     reading: "Reading the setup",
@@ -287,10 +283,9 @@ window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLo
     const row = liveRow(chatId);
     const stack = stackFor(row);
     if (!stack) return null;
-    const follow = isNearBottom();
     card = cardShell(server, { callId });
     stack.appendChild(card);
-    if (follow) requestAnimationFrame(() => scrollToBottom(true));
+    scrollToBottom();
     return card;
   }
 

@@ -121,7 +121,9 @@ def tool_images_supported() -> bool:
         prompt = str((out or {}).get("prompt") or "")
         at = prompt.find(_PROBE_TEXT)
         ok = at >= 0 and bool(_MEDIA_MARKER_RE.search(prompt, at))
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as e:
+        if e.code == 503:       # still loading: ask again next time
+            return False
         ok = False              # the server answered: this build or template refuses it
     except Exception:
         return False

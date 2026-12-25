@@ -21,16 +21,16 @@ window.Acc.sections["turn-changes"] = ({
     injectMobilePreviewCard({ filename: page.name, size: page.after_size || 0, url: wsFileUrl(root, rel) });
   }
 
-  function renderTurnChanges(row, evt) {
+  function renderTurnChanges(row, evt, latest = true) {
     if (!row || !evt || !Array.isArray(evt.files) || !evt.files.length) return;
     const col = row.querySelector(".bubble-col");
     if (!col) return;
     const n = evt.files.length;
     const files = evt.files.map(f => {
-      const tag = f.created ? `<span class="tc-tag tc-new">new</span>`
-                : (f.removed ? `<span class="tc-tag tc-del-tag">deleted</span>` : "");
+      const tag = f.created ? `<span class="tc-tag tc-new">New</span>`
+                : (f.removed ? `<span class="tc-tag tc-del-tag">Deleted</span>` : "");
       const action = taskFileAction(f);
-      return `<div class="tc-file" title="${esc(f.path || f.name)}"><i class="ph ph-file-text"></i><span class="tc-name">${esc(f.name)}</span>${tag}<span class="tc-stat">${f.text_diff === false ? "File changed" : `<span class="tc-add">+${f.added|0}</span> <span class="tc-del">−${f.deleted|0}</span>`}</span>${action ? `<button type="button" class="tc-file-open" data-file-index="${evt.files.indexOf(f)}">${action}</button>` : ""}</div>`;
+      return `<div class="tc-file" title="${esc(f.path || f.name)}"><i class="ph ph-file-text"></i><span class="tc-name">${esc(f.name)}</span>${tag}<span class="tc-stat">${f.text_diff === false ? "File changed" : `<span class="tc-add">+${f.added|0}</span> <span class="tc-del">−${f.deleted|0}</span>`}</span>${action ? `<button type="button" class="tc-file-open" data-file-index="${evt.files.indexOf(f)}" title="${action}" aria-label="${action}: ${esc(f.name)}"><i class="ph ph-caret-right" aria-hidden="true"></i></button>` : ""}</div>`;
     }).join("");
     // Normalize separators and Windows case before the root check: f.path uses
     // "/" while a saved root may use "\", and a raw startsWith would reject an
@@ -67,9 +67,9 @@ window.Acc.sections["turn-changes"] = ({
         <span class="tc-title">${n} file${n === 1 ? "" : "s"} changed</span>
         <span class="tc-verification ${check.cls}" title="${esc(checkTitle)}">${check.cls ? `<i class="ph ph-${check.cls === "failed" ? "x" : "check"}"></i>` : ""}${esc(check.text)}</span>
         <span class="tc-actions">
-          <button class="tc-review" type="button">Review</button>
           <button class="tc-openfolder" type="button" title="Open folder" aria-label="Open folder"><i class="ph ph-folder-open"></i></button>
-          <button class="tc-undo" type="button" title="Undo file edits. Commands, external actions, and files edited again are kept." aria-label="Undo file edits" ${evt.undone || evt.files.every(f => f.restorable === false) ? "hidden" : ""}><i class="ph ph-arrow-counter-clockwise"></i></button>
+          <button class="tc-undo" type="button" title="Undo file edits. Commands, external actions, and files edited again are kept." aria-label="Undo file edits" ${evt.undone || evt.files.every(f => f.restorable === false) ? "hidden" : ""}>Undo</button>
+          <button class="tc-review" type="button">Review</button>
         </span>
       </div>
       <div class="tc-files">${files}</div>
@@ -81,7 +81,11 @@ window.Acc.sections["turn-changes"] = ({
       col.querySelector(".turn-changes")?.remove();
       col.appendChild(bar);
       requestAnimationFrame(syncFade);
-      if (row.parentElement?.id === "chat-inner") renderTurnPageCard(evt);
+      if (latest && row.parentElement?.id === "chat-inner") {
+        renderTurnPageCard(evt);
+        window.Acc.latestChanges = { chatId, evt };
+        if (document.getElementById("preview")?.classList.contains("shows-changes")) window.Acc.showChanges?.();
+      }
     });
     bar.querySelector(".tc-review").onclick = () => reviewTaskChanges(evt, chatId);
     bar.querySelectorAll(".tc-file-open").forEach(button => button.addEventListener("click", async () => {
@@ -147,12 +151,12 @@ window.Acc.sections["turn-changes"] = ({
         } else {
           toast(r && r.error ? r.error : "Undo failed", "err", 4000);
           btn.disabled = false;
-          btn.innerHTML = `<i class="ph ph-arrow-counter-clockwise"></i>`;
+          btn.textContent = "Undo";
         }
       } catch (e) {
         toast("Undo failed: " + (e.message || e), "err", 4000);
         btn.disabled = false;
-        btn.innerHTML = `<i class="ph ph-arrow-counter-clockwise"></i>`;
+        btn.textContent = "Undo";
       }
     });
     // No explicit scroll here: the finish-batch flush scrolls once (follow-

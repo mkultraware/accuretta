@@ -20,6 +20,7 @@ from accuretta.agent.token_budget import _count_msg_tokens
 from accuretta.agent.turn_journal import _refresh_continuity_state
 from accuretta.agent.user_anchor import _ensure_user_anchor
 from accuretta.agent.visible_text import _thinking_wire_view
+from accuretta.agent.steady_head import carry_head_update
 from accuretta.agent.wire_replay import _replay_wire_msg
 from accuretta.tools.tool_images import retire_stored_tool_pictures
 from accuretta.tools.tool_images import stored_tool_fields
@@ -329,6 +330,7 @@ def _maybe_roll_summary_unlocked(chat: dict, ctx_limit: int, force: bool = False
         _summary_last_fail_by_chat.pop(chat_id, None)
         chat["rolling_summary"] = new_summary
         chat["summary_through"] = cut
+        carry_head_update(chat, msgs[through:cut], cut)
         chat["compaction_memory"] = candidate_memory
         _refresh_continuity_state(chat)
         # Persistent fold marker for the UI's inline divider at this boundary. It

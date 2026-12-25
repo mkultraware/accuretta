@@ -121,6 +121,7 @@ window.Acc.sections["settings"] = ({
       moveSettingsHeadingMeta(chunk.nodes[0], content);
       chunk.nodes.slice(1).forEach(node => content.appendChild(node));
       section.appendChild(content);
+      section.classList.toggle("is-lone", chunk.title === "Appearance" || chunk.title === "Approvals" || chunk.title === "Model");
       fragment.appendChild(section);
     });
 
@@ -129,7 +130,7 @@ window.Acc.sections["settings"] = ({
     // own row right above a toggle row moves into that row.
     body.querySelectorAll(".settings-section-content > .form-row").forEach(row => {
       const label = row.nextElementSibling?.matches(".form-row.inline") && row.nextElementSibling.querySelector(":scope > label");
-      if (label && row.children.length && [...row.children].every(child => child.matches("span.hint"))) {
+      if (label && row.children.length && [...row.children].every(child => child.matches("span.hint:not([data-stays])"))) {
         label.after(...row.children);
         row.remove();
       }
@@ -166,6 +167,7 @@ window.Acc.sections["settings"] = ({
     if (tab) settingsUsageTab = tab;
     const drawer = $("#settings-drawer");
     if (drawer?.classList.contains("open") && drawer.querySelector(".settings-pages")) {
+      drawer.classList.add("has-page");
       showSettingsPage(pageId);
       return;
     }
@@ -285,7 +287,7 @@ window.Acc.sections["settings"] = ({
       + `<button type="button" class="btn sm" id="settings-avatar-pick">Upload</button>`
       + `<button type="button" class="btn sm" id="settings-avatar-remove" hidden>Remove</button></div></div>`
       + `<div class="settings-card-row"><div class="settings-card-text"><b>Name</b><small>Shown at the top of the sidebar.</small></div>`
-      + `<input type="text" id="settings-profile-name" maxlength="40" placeholder="Your name" autocomplete="off" spellcheck="false"></div></div>`);
+      + `<input type="text" id="settings-profile-name" aria-label="Your name" maxlength="40" placeholder="Your name" autocomplete="off" spellcheck="false"></div></div>`);
     profile.querySelector("#settings-avatar-pick").addEventListener("click", () => $("#usage-avatar-file")?.click());
     profile.querySelector("#settings-avatar-remove").addEventListener("click", () => $("#usage-avatar-remove")?.click());
     const nameInput = profile.querySelector("#settings-profile-name");
@@ -418,12 +420,12 @@ window.Acc.sections["settings"] = ({
 
   function showEmailStatus(data) {
     const status = $("#email-conn-status");
-    if (status) status.textContent = data.configured ? `set up for ${data.from}` : "not set up";
+    if (status) status.textContent = data.configured ? `Set up for ${data.from}` : "Not set up";
     const pw = $("#set-email-password");
     if (pw) pw.placeholder = data.password_set ? "saved. type a new one to replace it" : "mailbox password";
     EMAIL_INPUTS.forEach(sel => { const el = $(sel); if (el) el.disabled = data.can_edit === false; });
     const result = $("#email-test-result");
-    if (result && data.can_edit === false) result.textContent = "the email account can only be changed on the machine running Accuretta.";
+    if (result && data.can_edit === false) result.textContent = "The email account can only be changed on the machine running Accuretta.";
   }
 
   function fillEmailSettings(data) {
@@ -477,7 +479,7 @@ window.Acc.sections["settings"] = ({
       const btn = e.currentTarget, result = $("#email-test-result");
       btn.disabled = true;
       result.className = "hint";
-      result.textContent = "signing in…";
+      result.textContent = "Signing in…";
       try {
         const out = await api("/api/email/test", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
@@ -509,45 +511,40 @@ window.Acc.sections["settings"] = ({
       { id: "appearance", label: "Appearance", icon: "ph-palette", sections: ["appearance"] },
       { id: "usage", label: "Usage", icon: "ph-chart-bar", sections: [] },
       { id: "memory", label: "Memory & rules", icon: "ph-notebook", sections: ["machine-context", "preferences-and-memory"] },
-      { id: "tools", desk: true, label: "Tools", icon: "ph-wrench", sections: ["mcp-servers", "analysis-tools", "desktop-automation", "sandbox"] },
-      { id: "storage", desk: true, label: "Storage", icon: "ph-database", sections: [] },
+      { id: "tools", label: "Tools", icon: "ph-wrench", sections: ["mcp-servers", "analysis-tools", "desktop-automation", "sandbox"] },
+      { id: "storage", label: "Storage", icon: "ph-database", sections: [] },
     ] },
     { group: "Models", pages: [
-      { id: "model", desk: true, label: "Model", icon: "ph-cpu", sections: ["model"] },
-      { id: "performance", desk: true, label: "Performance", icon: "ph-gauge", sections: ["auto-tune", "model-health"] },
-      { id: "generation", desk: true, label: "Generation", icon: "ph-sliders-horizontal", sections: ["sampling", "reasoning", "sub-agents"] },
-      { id: "developer", desk: true, label: "Developer", icon: "ph-terminal-window", sections: ["advanced-llama-server"] },
+      { id: "model", label: "Model", icon: "ph-cpu", sections: ["model"] },
+      { id: "performance", label: "Performance", icon: "ph-gauge", sections: ["auto-tune", "model-health"] },
+      { id: "generation", label: "Generation", icon: "ph-sliders-horizontal", sections: ["sampling", "reasoning", "sub-agents"] },
+      { id: "developer", label: "Developer", icon: "ph-terminal-window", sections: ["advanced-llama-server"] },
     ] },
     { group: "Security", pages: [
       { id: "approvals", label: "Approvals", icon: "ph-shield-check", sections: ["approvals"] },
-      { id: "security", desk: true, label: "Security scans", icon: "ph-shield-star", sections: ["scheduled-security-overview"] },
-      { id: "red-team", desk: true, label: "Red team", icon: "ph-crosshair", sections: ["red-team-tools", "red-team-stealth"] },
+      { id: "security", label: "Security scans", icon: "ph-shield-star", sections: ["scheduled-security-overview"] },
+      { id: "red-team", label: "Red team", icon: "ph-crosshair", sections: ["red-team-tools", "red-team-stealth"] },
     ] },
     { group: "Connections", pages: [
       { id: "skills", label: "Skills", icon: "ph-book-open-text", sections: [] },
-      { id: "github", desk: true, label: "GitHub", icon: "ph-github-logo", sections: ["github-integration"] },
-      { id: "email", desk: true, label: "Email", icon: "ph-envelope-simple", sections: ["email"] },
-      { id: "remote", desk: true, label: "Remote", icon: "ph-device-mobile", sections: ["tailscale-remote-access", "discord-remote-bridge"] },
+      { id: "github", label: "GitHub", icon: "ph-github-logo", sections: ["github-integration"] },
+      { id: "email", label: "Email", icon: "ph-envelope-simple", sections: ["email"] },
+      { id: "remote", label: "Remote", icon: "ph-device-mobile", sections: ["tailscale-remote-access", "discord-remote-bridge"] },
     ] },
   ];
   const SETTINGS_PAGE_KEY = "accuretta:settings-page";
   const settingsPageList = () => SETTINGS_PAGES.flatMap(group => group.pages);
-  // Phones show only what's used away from the desk: offline mode and sound,
-  // profile, look, usage, memory, approvals and skills. `desk: true` pages and
-  // these sections are set-up done at the PC (models, tuning, tools, keys and
-  // accounts, pairing, shortcuts); phone.css hides everything marked data-desk
-  // or .desk-only, and a phone never opens on such a page.
+  // A phone has every page too. These sections only make sense at the PC
+  // itself; phone.css hides them and the rows marked .desk-only.
   const SETTINGS_DESK_SECTIONS = ["keyboard-shortcuts", "preview", "machine-context"];
-  const settingsOnPhone = () => window.matchMedia("(max-width: 600px)").matches;
+  const settingsOnPhone = () => window.matchMedia("(max-width: 599px)").matches;
 
   function showSettingsPage(pageId) {
     const body = $("#settings-body");
     const drawer = $("#settings-drawer");
     if (!body || !drawer) return;
     const pages = settingsPageList();
-    let page = pages.find(p => p.id === pageId) || pages[0];
-    const fallback = page.desk && settingsOnPhone();
-    if (fallback) page = pages.find(p => !p.desk);
+    const page = pages.find(p => p.id === pageId) || pages[0];
     body.querySelectorAll(":scope > [data-settings-page]").forEach(el => {
       el.classList.toggle("off-page", el.dataset.settingsPage !== page.id);
     });
@@ -561,9 +558,29 @@ window.Acc.sections["settings"] = ({
     if (title) title.textContent = page.label;
     drawer.dataset.settingsPage = page.id;
     body.scrollTop = 0;
-    // a phone's stand-in page doesn't replace the page the desktop remembers
-    if (!fallback) try { localStorage.setItem(SETTINGS_PAGE_KEY, page.id); } catch (_) {}
+    try { localStorage.setItem(SETTINGS_PAGE_KEY, page.id); } catch (_) {}
     if (drawer.classList.contains("open")) SETTINGS_PAGE_SHOWN[page.id]?.();
+  }
+
+  // Every switch answers to its name and to the keyboard, like a real one.
+  function nameSwitches(root) {
+    root.querySelectorAll(".sw").forEach(sw => {
+      const label = sw.closest(".form-row")?.querySelector("label, .form-label");
+      const name = [...(label?.childNodes || [])].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join(" ").trim() || label?.textContent.trim();
+      if (name && !sw.getAttribute("aria-label")) sw.setAttribute("aria-label", name);
+      const own = sw.getAttribute("role") === "switch";
+      sw.setAttribute("role", "switch");
+      const say = () => { const on = String(sw.classList.contains("on")); if (sw.getAttribute("aria-checked") !== on) sw.setAttribute("aria-checked", on); };
+      say();
+      new MutationObserver(say).observe(sw, { attributes: true, attributeFilter: ["class"] });
+      if (own || sw.matches("button")) return;
+      sw.tabIndex = 0;
+      sw.addEventListener("keydown", (e) => {
+        if (e.key !== " " && e.key !== "Enter") return;
+        e.preventDefault();
+        sw.click();
+      });
+    });
   }
 
   function initSettingsNav() {
@@ -586,7 +603,7 @@ window.Acc.sections["settings"] = ({
       }
       const page = pages.find(p => p.sections.includes(section.dataset.settingsSection));
       section.dataset.settingsPage = page.id;
-      if (page.desk || SETTINGS_DESK_SECTIONS.includes(section.dataset.settingsSection)) section.dataset.desk = "1";
+      if (SETTINGS_DESK_SECTIONS.includes(section.dataset.settingsSection)) section.dataset.desk = "1";
       // A page with one section already says its name in the header.
       section.toggleAttribute("data-solo", page.sections.length === 1);
     });
@@ -596,6 +613,7 @@ window.Acc.sections["settings"] = ({
       if (section) body.appendChild(section);
     }));
     initSettingsPanels(body);
+    nameSwitches(body);
 
     const head = drawer.querySelector(".drawer-head");
     const tools = document.createElement("div");
@@ -607,8 +625,8 @@ window.Acc.sections["settings"] = ({
         <button type="button" class="settings-search-clear" title="Clear search" aria-label="Clear search"><i class="ph ph-x"></i></button>
       </label>
       <nav class="settings-pages" aria-label="Settings pages">${SETTINGS_PAGES.map(group =>
-        `<div class="settings-pages-group"${group.pages.every(page => page.desk) ? ' data-desk="1"' : ""}>${esc(group.group)}</div>`
-        + group.pages.map(page => `<button type="button" data-settings-page="${esc(page.id)}"${page.desk ? ' data-desk="1"' : ""}>`
+        `<div class="settings-pages-group">${esc(group.group)}</div>`
+        + group.pages.map(page => `<button type="button" data-settings-page="${esc(page.id)}">`
           + `<i class="ph ${page.icon}" aria-hidden="true"></i><span>${esc(page.label)}</span></button>`).join("")).join("")}</nav>
       <p class="settings-search-note" id="settings-search-note" aria-live="polite"></p>`;
     const input = tools.querySelector("#settings-search-input");
@@ -619,6 +637,7 @@ window.Acc.sections["settings"] = ({
       const btn = e.target.closest("[data-settings-page]");
       if (!btn) return;
       if (input.value) { input.value = ""; applySearch(); }
+      drawer.classList.add("has-page");
       showSettingsPage(btn.dataset.settingsPage);
     });
 
@@ -670,6 +689,7 @@ window.Acc.sections["settings"] = ({
         section.hidden = searching && !isMatch;
       });
       const title = drawer.querySelector(".drawer-head h3");
+      drawer.classList.toggle("is-searching", searching);
       if (searching) {
         if (title) title.textContent = "Search";
         note.textContent = hitRows
@@ -693,6 +713,10 @@ window.Acc.sections["settings"] = ({
 
     // The page list sits beside the header and the scrollable body.
     head.before(tools);
+    head.querySelector(".settings-back")?.addEventListener("click", () => {
+      drawer.classList.remove("has-page");
+      if (input.value) { input.value = ""; applySearch(); }
+    });
     let saved = "";
     try { saved = localStorage.getItem(SETTINGS_PAGE_KEY) || ""; } catch (_) {}
     showSettingsPage(saved);
@@ -703,6 +727,7 @@ window.Acc.sections["settings"] = ({
     const el = typeof selector === "string" ? $(selector) : selector;
     if (!el) return;
     const holder = el.closest("#settings-body > [data-settings-page]");
+    $("#settings-drawer")?.classList.add("has-page");
     if (holder) showSettingsPage(holder.dataset.settingsPage);
     requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
@@ -759,15 +784,15 @@ window.Acc.sections["settings"] = ({
 
     if (!enabled) {
       card.dataset.state = "paused";
-      badge.textContent = "paused";
+      badge.textContent = "Paused";
       subtitle.textContent = "Learning is turned off";
     } else if (!data?.model) {
       card.dataset.state = "collecting";
-      badge.textContent = "waiting";
+      badge.textContent = "Waiting";
       subtitle.textContent = "Choose a model to begin";
     } else if (fitRec) {
       card.dataset.state = "attention";
-      badge.textContent = "speed check";
+      badge.textContent = "Speed check";
       subtitle.textContent = "Measured right after loading";
     } else if (!ready) {
       card.dataset.state = "collecting";
@@ -777,7 +802,7 @@ window.Acc.sections["settings"] = ({
         : "Learning begins with your next chat";
     } else if (trial?.status === "worse") {
       card.dataset.state = "attention";
-      badge.textContent = "undo suggested";
+      badge.textContent = "Undo suggested";
       subtitle.textContent = "The recommended setup performed worse";
     } else if (trial?.status === "measuring") {
       card.dataset.state = "testing";
@@ -785,11 +810,11 @@ window.Acc.sections["settings"] = ({
       subtitle.textContent = "Checking the recommended setup";
     } else if (recommendation) {
       card.dataset.state = "attention";
-      badge.textContent = "high confidence";
+      badge.textContent = "High confidence";
       subtitle.textContent = `Based on ${turns} turns across ${sessions} sessions`;
     } else if (advice.length) {
       card.dataset.state = "attention";
-      badge.textContent = "watching";
+      badge.textContent = "Watching";
       subtitle.textContent = `Based on ${turns} local turns`;
     } else {
       card.dataset.state = "healthy";
@@ -930,7 +955,7 @@ window.Acc.sections["settings"] = ({
       card.dataset.state = "error";
       $("#model-health-title").textContent = "Model health unavailable";
       $("#model-health-subtitle").textContent = "The local counters could not be read";
-      $("#model-health-badge").textContent = "offline";
+      $("#model-health-badge").textContent = "Offline";
       $("#model-health-advice").textContent = e?.message || "Try reopening Settings.";
     }
   }
@@ -977,11 +1002,11 @@ window.Acc.sections["settings"] = ({
       }
       if (action === "apply" || action === "dismiss") clearModelAdvisorNotifications();
       await reloadModelHealthSettings(result, action);
-      if (action === "dismiss" || action === "fit_dismiss") toast("recommendation dismissed for this setup", "info", 2200);
-      if (action === "keep") toast("recommended settings kept", "ok", 2200);
+      if (action === "dismiss" || action === "fit_dismiss") toast("Recommendation dismissed for this setup", "info", 2200);
+      if (action === "keep") toast("Recommended settings kept", "ok", 2200);
       await loadModelHealth();
     } catch (error) {
-      toast(`setup advisor: ${error.message || error}`, "err", 5000, "model-health-action");
+      toast(`Setup advisor: ${error.message || error}`, "err", 5000, "model-health-action");
       if (button) button.disabled = false;
     }
   }
@@ -989,17 +1014,7 @@ window.Acc.sections["settings"] = ({
   let _modelAdvisorNotificationId = "";
 
   function clearModelAdvisorNotifications() {
-    const tracked = _toasts.get("model-advisor");
-    const rows = new Set();
-    if (tracked) rows.add(tracked);
-    document.querySelectorAll(".advisor-toast-copy").forEach(copy => {
-      const row = copy.closest(".revealer-card.notifications, .toast");
-      if (row) rows.add(row);
-    });
-    rows.forEach(row => {
-      clearTimeout(row?._dismissTimer);
-      try { row.remove(); } catch {}
-    });
+    _toasts.get("model-advisor")?.remove();
     _toasts.delete("model-advisor");
     _syncDeckStack();
   }
@@ -1013,21 +1028,13 @@ window.Acc.sections["settings"] = ({
     const summary = changes.slice(0, 3)
       .map(change => `${change.label || change.key} ${modelHealthValue(change.from)} → ${modelHealthValue(change.to)}`)
       .join(" · ") + (changes.length > 3 ? ` · +${changes.length - 3} more` : "");
-    const row = toast(
-      `<span class="advisor-toast-copy"><strong>A better setup is ready</strong><small>${esc(summary || recommendation.reason || "Measured from normal local use.")}</small></span>` +
-      `<button type="button" class="advisor-toast-apply">Use recommended settings</button>` +
-      `<button type="button" class="advisor-toast-review">Review</button>` +
-      `<button type="button" class="advisor-toast-dismiss" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x"></i></button>`,
-      "info", 45000, "model-advisor", true,
-    );
-    row?.querySelector(".advisor-toast-apply")?.addEventListener("click", event =>
-      runModelHealthAction("apply", recommendation.id, event.currentTarget));
-    row?.querySelector(".advisor-toast-review")?.addEventListener("click", async () => {
-      clearModelAdvisorNotifications();
-      await openSettings();
-      revealSettingsControl("#model-health-recommendation");
+    window.Acc.notice({
+      text: `A better setup is ready: ${summary || recommendation.reason || "measured from your own use"}`, key: "model-advisor",
+      acts: [
+        { label: "Use it", run: () => runModelHealthAction("apply", recommendation.id, null) },
+        { label: "Look first", run: async () => { await openSettings(); revealSettingsControl("#model-health-recommendation"); } },
+      ],
     });
-    row?.querySelector(".advisor-toast-dismiss")?.addEventListener("click", clearModelAdvisorNotifications);
     api("/api/model-health/action", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "seen", recommendation_id: recommendation.id }),
@@ -1110,6 +1117,8 @@ window.Acc.sections["settings"] = ({
     closeFaq();
     closeUsageStats();
     initSettingsSections();
+    // A phone shows the list of pages first, then the page over it.
+    $("#settings-drawer").classList.toggle("has-page", !!settingsOpenPage);
     if (settingsOpenPage) {
       showSettingsPage(settingsOpenPage);
       settingsOpenPage = "";
@@ -1218,7 +1227,7 @@ window.Acc.sections["settings"] = ({
       if (conflict) {
         shortcutRecording = null;
         renderShortcutSettings();
-        toast(`that combination is already used by ${SHORTCUT_ACTIONS[conflict[0]]?.label || "another action"}`, "warn", 3500);
+        toast(`That combination is already used by ${SHORTCUT_ACTIONS[conflict[0]]?.label || "another action"}`, "warn", 3500);
         return;
       }
       next[action] = chord;
@@ -1234,11 +1243,11 @@ window.Acc.sections["settings"] = ({
     if (action === "approve_pending" || action === "deny_pending") {
       const approval = [...state.approvals.values()].at(-1);
       if (!approval) {
-        toast("there is no pending approval", "info", 1800);
+        toast("There is no pending approval", "info", 1800);
         return;
       }
       if (action === "approve_pending" && approval.details?.critical) {
-        toast("protected actions still require hold-to-approve", "warn", 3200);
+        toast("Protected actions still require hold-to-approve", "warn", 3200);
         return;
       }
       decideApproval(approval.id, action === "approve_pending" ? "approve" : "deny", false);
@@ -1264,7 +1273,7 @@ window.Acc.sections["settings"] = ({
       $("#composer-input")?.focus();
     } else if (action === "stop_generation") {
       if (state.streaming) stopStreaming();
-      else toast("nothing is generating", "info", 1500);
+      else toast("Nothing is generating", "info", 1500);
     } else {
       wbRunAction(action);
     }
@@ -1287,7 +1296,7 @@ window.Acc.sections["settings"] = ({
       if (!chord) return;
       const guarded = event.ctrlKey || event.altKey || event.metaKey || /^F(?:[1-9]|1[0-2])$/.test(event.code);
       if (!guarded) {
-        toast("use Ctrl, Alt, Command, or a function key in shortcuts", "warn", 3000);
+        toast("Use Ctrl, Alt, Command, or a function key in shortcuts", "warn", 3000);
         return;
       }
       finishShortcutRecording(chord);

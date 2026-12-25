@@ -11,10 +11,10 @@ window.Acc.sections["command-palette"] = ({
   removeProjectGroup, renderMarkdown, renderPlanPanel, renderStoppedTurn, renderTaskHandoff,
   renderTurnChanges, renderTurnPageCard, revealSettingsControl, saveSettings, saveSnapshot, sbFillEmptySections,
   sbListSections, sbRenderFilesView, sbSetView, scheduleMessageQueueDrain, screenshotPreview,
-  scrollToBottom, selectChat, send, setChatFollowBottom, setStreamingUI, shownImagesHtml, mcpCardsHtml, mcpHydrate,
+  scrollToBottom, selectChat, setChatFollowBottom, setStreamingUI, shownImagesHtml, mcpCardsHtml, mcpHydrate,
   splitCascade, splitThinking, state, stoppedTurnMarkup, streamChat, streamPaceFinish,
   stripMentionRefs, toast, wbChatGroup, wbClock, wbCollapsedGroups, wbDecorateFileRefs, wbDuration,
-  wbFileIndex, wbLoadFileIndex, wbMcpOpen, wbModelShort, wbNorm, wbPaletteCommands, wbPaletteFiles,
+  wbFileIndex, wbLoadFileIndex, wbMcpOpen, wbModelShort, wbNorm, wbPaletteCommands, wbPaletteFiles, wbReplyLine,
   wbRenderTabs, wbSaveCollapsedGroups, wbShortTime, wbSyncCollapseAll,
 }) => {
   function openPalette(mode) {
@@ -32,7 +32,7 @@ window.Acc.sections["command-palette"] = ({
       inp.value = "";
       inp.placeholder = state.palette.mode === "files"
         ? "Go to a file in your workspace…"
-        : "Search sessions, files and commands — > commands · @ files";
+        : "Sessions, files and commands";
       if (state.palette.mode === "files" || !wbFileIndex.files) wbLoadFileIndex();
       refreshPaletteList("");
       setTimeout(() => inp.focus(), 0);
@@ -128,14 +128,14 @@ window.Acc.sections["command-palette"] = ({
     // built-in commands always appear first
     const commands = [
       { kind: "cmd", icon: "ph-plus", label: "New session", action: () => { closePalette(); newChat(); } },
-      { kind: "cmd", icon: "ph-gear-six", label: "Open Settings", action: () => { closePalette(); openSettings(); } },
+      { kind: "cmd", icon: "ph-gear-six", label: "Settings", action: () => { closePalette(); openSettings(); } },
       { kind: "cmd", icon: "ph-plugs", label: "MCP servers", action: () => { closePalette(); wbMcpOpen(); } },
-      { kind: "cmd", icon: "ph-brain", label: "Open Long-term memory", action: () => { closePalette(); openSettings(); setTimeout(() => revealSettingsControl("#btn-mem-refresh"), 80); } },
-      { kind: "cmd", icon: "ph-arrow-counter-clockwise", label: "Regenerate last reply", action: () => { closePalette(); regenerateLast(); } },
-      { kind: "cmd", icon: "ph-moon", label: "Cycle theme (dark / dim / retro / opal / showcase / neumorphic / amaranth / aperture / aperture-dark / atelier / soft / pastel / cartograph / folio / light)", action: async () => { closePalette(); const next = nextTheme(state.settings.theme || "light"); await saveSettings({ theme: next }); applyTheme(next); } },
-      { kind: "cmd", icon: "ph-browser", label: "Toggle preview pane", action: () => { closePalette(); app.classList.toggle("preview-collapsed"); } },
-      { kind: "cmd", icon: "ph-camera", label: "Screenshot preview", action: () => { closePalette(); screenshotPreview(); } },
-      { kind: "cmd", icon: "ph-package", label: "Export project", action: () => { closePalette(); exportProjectZip(); } },
+      { kind: "cmd", icon: "ph-brain", label: "Long-term memory", action: () => { closePalette(); openSettings(); setTimeout(() => revealSettingsControl("#btn-mem-refresh"), 80); } },
+      { kind: "cmd", icon: "ph-arrow-counter-clockwise", label: "Write the last reply again", action: () => { closePalette(); regenerateLast(); } },
+      { kind: "cmd", icon: "ph-moon", label: "Next theme", action: async () => { closePalette(); const next = nextTheme(state.settings.theme || "light"); await saveSettings({ theme: next }); applyTheme(next); } },
+      { kind: "cmd", icon: "ph-browser", label: "Show or hide the second pane", action: () => { closePalette(); app.classList.toggle("preview-collapsed"); } },
+      { kind: "cmd", icon: "ph-camera", label: "Take a picture of the preview", action: () => { closePalette(); screenshotPreview(); } },
+      { kind: "cmd", icon: "ph-package", label: "Export the project", action: () => { closePalette(); exportProjectZip(); } },
       { kind: "cmd", icon: "ph-floppy-disk", label: "Save snapshot", action: () => { closePalette(); saveSnapshot(); } },
       ...wbPaletteCommands(),
     ];
@@ -148,7 +148,7 @@ window.Acc.sections["command-palette"] = ({
     if (wantSessions) for (const id of state.chats.order) {
       const c = state.chats.chats[id];
       if (!c) continue;
-      const label = c.title || "(untitled)";
+      const label = chatTitle(c);
       const s = query ? _fuzzyScore(query, label) : 0;
       if (query && s < 0) continue;
       items.push({
@@ -181,7 +181,7 @@ window.Acc.sections["command-palette"] = ({
           <div class="pi-label">${esc(it.label)}</div>
           ${it.sub ? `<div class="pi-sub">${esc(it.sub)}</div>` : ""}
         </div>
-        ${it.keys ? `<span class="pi-kind pi-keys"><kbd>${esc(it.keys)}</kbd></span>` : `<span class="pi-kind">${esc(it.kind)}</span>`}`;
+        ${it.keys ? `<span class="pi-kind pi-keys"><kbd>${esc(it.keys)}</kbd></span>` : `<span class="pi-kind">${esc(({ cmd: "Command", chat: "Session", session: "Session", file: "File", message: "Message", "tool output": "Tool output" })[it.kind] || it.kind)}</span>`}`;
       el.addEventListener("click", it.action);
       list.appendChild(el);
     });
@@ -370,10 +370,10 @@ window.Acc.sections["command-palette"] = ({
     wbRenderTabs();
     wbSyncCollapseAll();
     sbRenderFilesView();
-    // The phone's Now screen shows running work and approvals: keep it current.
-    if (isPhone() && document.getElementById("welcome-below")) enterWelcome();
   }
 
+  // An untitled chat is stored as "new session"; on screen it is a name like any other.
+  function chatTitle(c) { return c?.title && c.title !== "new session" ? c.title : "New session"; }
   // One line per session: the title, and a single status slot on the right
   // (live state, plan progress, or the age when nothing is going on).
   function wbChatRow(id, c, grouped) {
@@ -382,7 +382,7 @@ window.Acc.sections["command-palette"] = ({
     row.className = "chatrow wb-row" + (isActive ? " active" : "");
     const needsYou = [...state.approvals.values()].some(a => a.chat_id === id && a.status === "pending");
     const sessionState = needsYou ? "needs-you" : state.liveTurn?.chatId === id && state.streaming ? "working" : (c.task_state || "ready");
-    const sessionLabels = { "needs-you": "needs you", working: "working", finished: "", interrupted: "interrupted", stopped: "stopped", failed: "failed", ready: "" };
+    const sessionLabels = { "needs-you": "Needs you", working: "Working", finished: "", interrupted: "Interrupted", stopped: "Stopped", failed: "Failed", ready: "" };
     row.dataset.taskState = sessionState;
     const isGitHubChat = c.origin === "github" || !!c.github_worktree;
     const isProjectChat = c.origin === "project" || !!c.project_workspace;
@@ -403,13 +403,12 @@ window.Acc.sections["command-palette"] = ({
     } else {
       meta = `<span class="wb-row-meta">${esc(wbShortTime(c.updated))}</span>`;
     }
-    row.title = [c.title || "new session", !grouped && projectName ? projectName : "",
+    row.title = [chatTitle(c), !grouped && projectName ? projectName : "",
       c.last_model ? wbModelShort(c.last_model) : "", relTime(c.updated)].filter(Boolean).join(" · ");
     row.innerHTML = `
-      <span class="t">${esc(c.title || "new session")}</span>
+      <span class="t">${esc(chatTitle(c))}</span>
       ${!grouped && projectName ? `<span class="wb-row-project">${esc(projectName)}</span>` : ""}
       ${meta}
-      ${chatPreview(c) ? `<span class="wb-row-preview">${esc(chatPreview(c))}</span>` : ""}
       <button class="del" title="Delete"><i class="ph ph-trash"></i></button>`;
     row.addEventListener("click", (e) => {
       if (e.target.closest(".del")) return;
@@ -426,22 +425,20 @@ window.Acc.sections["command-palette"] = ({
     const inner = $("#chat-inner");
     inner.innerHTML = "";
     if (!state.messages.length) {
-      // Name the project when the session has one; the dot-matrix A and the
-      // dot field stay exactly as they are.
       const welcomeChat = state.chats?.chats?.[state.chatId];
       const welcomeProject = String(welcomeChat?.github_worktree?.repo || welcomeChat?.project_workspace?.name || "").trim();
       inner.innerHTML = `
         <div class="welcome-screen welcome-v2">
           <div class="wv-head">
-            <svg class="wv-a" aria-hidden="true"></svg>
-            <h1 class="wv-title">${welcomeProject ? `What should we work on in <span class="wv-project">${esc(welcomeProject)}</span>?` : "What are we building?"}</h1>
+            <img class="wv-mark" src="/assets/brand/logo-mark-dark.png" width="306" height="222" alt="" draggable="false">
+            <div class="wv-words"><h1 class="wv-title">What are we building?</h1><p class="wv-sub" data-project="${esc(welcomeProject)}"></p></div>
           </div>
+          <div class="wv-list">${WELCOME_STARTS.map((w, i) =>
+            `<button type="button" class="wv-row" data-start="${i}"><i class="ph ${w.icon}" aria-hidden="true"></i><span class="wv-row-t">${esc(w.label)}</span><i class="ph ph-caret-right" aria-hidden="true"></i></button>`).join("")}</div>
         </div>`;
-      const a = inner.querySelector(".wv-a");
-      if (a && window.AccDots) window.AccDots.buildA(a, 16, { lo: [.6, .85] });
       enterWelcome();
       initWelcomeScreen();
-      window.AccDots?.field.show();
+      syncWelcomeLine();
       const chatScroll = $("#chat-scroll");
       if (chatScroll) chatScroll.scrollTop = 0;
       placeApprovals();   // another chat's may be waiting
@@ -462,6 +459,7 @@ window.Acc.sections["command-palette"] = ({
         state.messageWindowStart = Math.max(
           0, state.messageWindowStart - state.messageWindowSize);
         renderMessages();
+        setChatFollowBottom(false);   // reading back: the older messages settling in don't pull down
         if (scroller) scroller.scrollTop = beforeTop + (scroller.scrollHeight - beforeHeight);
       });
       inner.appendChild(history);
@@ -490,15 +488,30 @@ window.Acc.sections["command-palette"] = ({
       }
     }
     const recoveries = state.chats?.chats?.[state.chatId]?.undo_turns || [];
+    // Each finished task keeps its list under its own reply. A list saved
+    // before replies were marked has no reply to go to: those wait in a fold.
+    const strays = [];
     if (recoveries.length) {
       renderTurnPageCard(recoveries[recoveries.length - 1]);
+      const rows = new Map();
+      inner.querySelectorAll(":scope > .bubble-row[data-message-index]").forEach(row => {
+        const turn = state.messages[Number(row.dataset.messageIndex)]?._turn_id;
+        if (turn) rows.set(turn, row);
+      });
+      for (const changes of recoveries) {
+        const row = changes.chat_turn && rows.get(changes.chat_turn);
+        if (row) renderTurnChanges(row, changes, changes === recoveries[recoveries.length - 1]);
+        else strays.push(changes);
+      }
+    }
+    if (strays.length) {
       const recovery = document.createElement("details");
       recovery.className = "saved-recovery";
       const summary = document.createElement("summary");
-      summary.textContent = `Task results (${recoveries.length} recent tasks)`;
+      summary.textContent = strays.length === 1 ? "Files changed by an earlier task" : `Files changed by ${strays.length} earlier tasks`;
       recovery.appendChild(summary);
       inner.appendChild(recovery);   // first: renderTurnChanges skips a row that isn't on the page
-      for (const changes of recoveries) {
+      for (const changes of strays) {
         const row = document.createElement("div");
         row.className = "bubble-row";
         row.innerHTML = '<div class="bubble-col"></div>';
@@ -514,285 +527,47 @@ window.Acc.sections["command-palette"] = ({
     window.Acc?.syncComposerInbox?.();
   }
 
-  // Empty-session layout: the composer lifts to the middle of the pane
-  // (.chat.is-welcome) with the heading above it and recent sessions plus
-  // quick starts below it, in their own row under the composer.
+  // A new session: the logo, one heading, a line that says which model answers
+  // and where it works, and three starts. A start writes the beginning of the
+  // message in the box, so you finish the sentence and send it yourself.
   const WELCOME_STARTS = [
-    { label: "Build a page", icon: "ph-layout", prompt: "Design a landing page for my product using HTML, CSS and JS." },
-    { label: "Fix a bug", icon: "ph-bug", prompt: "Help me find and fix a bug in my project." },
-    { label: "Explain this repo", icon: "ph-tree-structure", prompt: "Map this project and explain how it is structured." },
+    { label: "Build a page", icon: "ph-browser", text: "Build a one-page site for " },
+    { label: "Fix a bug", icon: "ph-wrench", text: "Something breaks when " },
+    { label: "Explain this project", icon: "ph-git-branch", text: "Explain how this project fits together." },
   ];
-  function welcomeRecents(limit = 3) {
-    const chats = state.chats?.chats || {};
-    return [...(state.chats?.order || [])]
-      .filter(id => id !== state.chatId && chats[id] && (chats[id].title || "new session") !== "new session")
-      .sort((a, b) => (chats[b].updated || 0) - (chats[a].updated || 0))
-      .slice(0, limit)
-      .map(id => {
-        const c = chats[id];
-        const project = String(c.github_worktree?.repo || c.project_workspace?.name || "").trim();
-        const icon = c.github_worktree ? "ph-git-branch" : (c.project_workspace ? "ph-folder-simple" : "ph-chat-circle");
-        return { id, title: c.title, icon, project, when: relTime(c.updated) };
-      });
+  // Kept current by the status poll (ui-status-bar.js), so it never says a
+  // model is ready while it still loads.
+  function syncWelcomeLine() {
+    const line = document.querySelector("#chat-inner .wv-sub");
+    if (!line) return;
+    const pill = document.querySelector("#model-pill .model-pill-name");
+    const name = String(pill?.textContent || "").trim();
+    const loading = document.getElementById("model-pill")?.getAttribute("aria-busy") === "true";
+    const picked = name && !/^(select model|no models)$/i.test(name);
+    const up = !!(state.llamaRunning || state.loadedModel);
+    const project = line.dataset.project;
+    const words = [!picked ? "Pick a model below to start." : loading ? `${name} is loading.` : up ? `${name} is ready.` : `${name} starts with your first message.`,
+      project ? `It works in the folder ${project}.` : ""].filter(Boolean).join(" ");
+    if (line.textContent !== words) line.textContent = words;
   }
-  // Phones: the empty session is the Now screen (phone.css): what's running,
-  // what waits for you, then recent sessions and quick starts. Built from what
-  // the page already has (each chat's task_state and plan, the pending
-  // approvals); renderChatList redraws it when those change.
-  function isPhone() { return window.matchMedia("(max-width: 600px)").matches; }
-  // The start of a chat's last answer as one plain line. The chat list's
-  // summaries carry it (chat_index.py _chat_preview); a chat opened here holds
-  // its messages instead, so it's read from them the same way.
-  function chatPreview(c) {
-    if (c?.preview) return String(c.preview);
-    const messages = Array.isArray(c?.messages) ? c.messages : [];
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (m?.role !== "assistant" || m.tool_calls || m._internal || typeof m.content !== "string") continue;
-      const text = m.content
-        .replace(/<think>[\s\S]*?(<\/think>|$)/gi, " ")
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/^[ \t]*(?:#{1,6}|[-*+>]|\d+\.)[ \t]+/gm, "")
-        .replace(/[*`~]+/g, "")
-        .replace(/\s+/g, " ").trim();
-      if (text) return text.length <= 140 ? text : text.slice(0, 139).trimEnd() + "…";
-    }
-    return "";
-  }
-  // turning a tablet or resizing the window across the line redraws it (the
-  // list is kept: one nobody holds can be collected, and its listener with it)
-  const phoneQuery = window.matchMedia("(max-width: 600px)");
-  phoneQuery.addEventListener?.("change", () => {
-    if (document.getElementById("welcome-below")) enterWelcome();
-  });
-  // Phones: ← in a chat goes back to the Now screen, which is an empty
-  // session; one that's already empty is reused, so going back and forth
-  // doesn't pile up "new session"s. The search button opens the palette.
-  const isEmptyChat = (c) => Array.isArray(c?.messages) ? c.messages.length === 0 : c?.message_count === 0;
-  async function phoneGoHome() {
-    if (!state.messages?.length) return;
-    const chats = state.chats?.chats || {};
-    const empty = [...(state.chats?.order || [])].find(id => id !== state.chatId && chats[id]
-      && isEmptyChat(chats[id]) && !chats[id].project_workspace && !chats[id].github_worktree);
-    if (empty) await selectChat(empty); else await newChat();
-  }
-  document.getElementById("m-back")?.addEventListener("click", phoneGoHome);
-  document.getElementById("m-search")?.addEventListener("click", () => openPalette());
-  function welcomeNow() {
-    const chats = state.chats?.chats || {};
-    const order = [...new Set(state.chats?.order || [])].filter(id => chats[id] && id !== state.chatId)
-      .sort((a, b) => (chats[b].updated || 0) - (chats[a].updated || 0));
-    const projectOf = (c) => String(c.github_worktree?.repo || c.project_workspace?.name || "").trim();
-    const running = order
-      .filter(id => (state.liveTurn?.chatId === id && state.streaming) || chats[id].task_state === "working")
-      .slice(0, 3)
-      .map(id => {
-        const c = chats[id];
-        const plan = Array.isArray(c.plan) ? c.plan.filter(Boolean) : [];
-        const done = plan.filter(step => step.status === "done").length;
-        const active = plan.find(step => step.status === "active") || plan.find(step => step.status !== "done");
-        const line = plan.length
-          ? `Step ${Math.min(done + 1, plan.length)} of ${plan.length}${active?.title ? ` · ${active.title}` : ""}`
-          : "working";
-        return { id, title: c.title || "new session", project: projectOf(c), line,
-          progress: plan.length ? done / plan.length : null, goal: !!c.goal_active || !!c.goal };
-      });
-    const waiting = [...state.approvals.values()]
-      .filter(a => !a.status || a.status === "pending")
-      .slice(0, 3)
-      .map(a => ({ chat: a.chat_id || "", title: a.title || "Review requested action",
-        detail: [a.command, chats[a.chat_id]?.title].filter(Boolean).join(" · ") }));
-    return { running, waiting };
-  }
-  function welcomeNowHtml() {
-    const { running, waiting } = welcomeNow();
-    let html = "";
-    if (running.length) {
-      html += `<section class="wv-col wv-now"><div class="wv-label">Running</div>` + running.map(r =>
-        `<button type="button" class="wv-card wv-run" data-chat="${esc(r.id)}">` +
-        `<span class="wv-card-t">${esc(r.title)}</span>` +
-        (r.progress != null ? `<span class="wv-bar" aria-hidden="true"><span style="width:${Math.round(r.progress * 100)}%"></span></span>` : "") +
-        `<span class="wv-card-sub"><span>${esc(r.line)}</span>${r.project ? `<span>${esc(r.project)}</span>` : ""}</span>` +
-        `</button>`).join("") + `</section>`;
-    }
-    if (waiting.length) {
-      html += `<section class="wv-col wv-now"><div class="wv-label">Waiting for you</div>` + waiting.map(w =>
-        `<button type="button" class="wv-card wv-wait" data-chat="${esc(w.chat)}">` +
-        `<i class="ph ph-shield-warning" aria-hidden="true"></i>` +
-        `<span class="wv-card-main"><span class="wv-card-t">${esc(w.title)}</span>` +
-        `${w.detail ? `<span class="wv-card-cmd">${esc(w.detail)}</span>` : ""}</span>` +
-        `<i class="ph ph-caret-right" aria-hidden="true"></i></button>`).join("") + `</section>`;
-    }
-    return html;
-  }
-  // Mobile Home keeps folders and loose chats collapsed by default so the screen
-  // stays calm and unmistakably a fresh-chat composer; opened group keys persist.
-  const PHONE_NOW_OPEN_KEY = "accuretta:phoneNowOpen";
-  function phoneNowOpenSet() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(PHONE_NOW_OPEN_KEY) || "[]");
-      return new Set(Array.isArray(raw) ? raw.map(String) : []);
-    } catch {
-      return new Set();
-    }
-  }
-  function savePhoneNowOpenSet(open) {
-    try { localStorage.setItem(PHONE_NOW_OPEN_KEY, JSON.stringify([...open])); } catch {}
-  }
-  // Phones: every session that has something in it, collapsed under its project
-  // (the folder it works in) or under Chats, newest first, each with when (or a
-  // spinner while it runs, "needs you" while an approval waits) and a one-line
-  // preview of its last answer.
-  function welcomeListHtml() {
-    const chats = state.chats?.chats || {};
-    const ids = [...new Set(state.chats?.order || [])]
-      .filter(id => chats[id] && id !== state.chatId && !isEmptyChat(chats[id]))
-      .sort((a, b) => (chats[b].updated || 0) - (chats[a].updated || 0))
-      .slice(0, 40);
-    const projectOf = (c) => String(c.github_worktree?.repo || c.project_workspace?.name || "").trim();
-    const groups = new Map();
-    const loose = [];
-    ids.forEach(id => {
-      const project = projectOf(chats[id]);
-      if (!project) { loose.push(id); return; }
-      if (!groups.has(project)) groups.set(project, []);
-      groups.get(project).push(id);
-    });
-    const item = (id) => {
-      const c = chats[id];
-      const live = (state.liveTurn?.chatId === id && state.streaming) || c.task_state === "working";
-      const needs = c.task_state === "needs-you"
-        || [...state.approvals.values()].some(a => a.chat_id === id && a.status === "pending");
-      const when = live ? `<i class="ph ph-circle-notch wb-spin" aria-label="working"></i>`
-        : needs ? "needs you" : esc(relTime(c.updated));
-      const preview = chatPreview(c);
-      return `<button type="button" class="wv-row wv-recent${needs ? " is-needs" : ""}" data-chat="${esc(id)}">` +
-        `<span class="wv-recent-top"><span class="wv-row-t">${esc(c.title || "new session")}</span><span class="wv-row-m">${when}</span></span>` +
-        (preview ? `<span class="wv-recent-p">${esc(preview)}</span>` : "") + `</button>`;
-    };
-    const openGroups = phoneNowOpenSet();
-    const groupHtml = (key, icon, name, list, extraClass = "") => {
-      const isOpen = openGroups.has(key);
-      return `<div class="wv-project${extraClass ? ` ${extraClass}` : ""}${isOpen ? "" : " is-collapsed"}" data-group-key="${esc(key)}">` +
-        `<button type="button" class="wv-project-head" data-toggle-group="${esc(key)}" aria-expanded="${isOpen ? "true" : "false"}">` +
-        `<i class="ph ${icon}" aria-hidden="true"></i>` +
-        `<span class="wv-project-name">${esc(name)}</span>` +
-        `<span class="wv-group-count">${list.length}</span>` +
-        `<i class="ph ph-caret-right wv-caret" aria-hidden="true"></i>` +
-        `</button>` +
-        list.map(item).join("") +
-        `</div>`;
-    };
-    let html = "";
-    if (groups.size || loose.length) {
-      let body = "";
-      if (groups.size) {
-        const projectsOpen = openGroups.has("cat:projects");
-        const folderList = [...groups].map(([name, list]) => groupHtml(`project:${name}`, "ph-folder-simple", name, list)).join("");
-        body += `<div class="wv-category${projectsOpen ? "" : " is-collapsed"}" data-group-key="cat:projects">` +
-          `<button type="button" class="wv-project-head wv-category-head" data-toggle-group="cat:projects" aria-expanded="${projectsOpen ? "true" : "false"}">` +
-          `<i class="ph ph-folders" aria-hidden="true"></i>` +
-          `<span class="wv-project-name">Projects</span>` +
-          `<span class="wv-group-count">${groups.size}</span>` +
-          `<i class="ph ph-caret-right wv-caret" aria-hidden="true"></i>` +
-          `</button>` +
-          `<div class="wv-category-body">${folderList}</div>` +
-          `</div>`;
-      }
-      if (loose.length) body += groupHtml("chats", "ph-chat-circle", "Chats", loose, "wv-loose");
-      html += `<section class="wv-col wv-projects"><div class="wv-label">Earlier</div>${body}</section>`;
-    }
-    return html;
-  }
+  window.Acc.syncWelcomeLine = syncWelcomeLine;
   function enterWelcome() {
-    const chat = document.querySelector(".center .chat");
-    if (!chat) return;
-    chat.classList.add("is-welcome");
-    document.body.classList.toggle("m-now", isPhone());
-    let below = document.getElementById("welcome-below");
-    if (!below) {
-      below = document.createElement("div");
-      below.id = "welcome-below";
-      below.className = "wv-below";
-      chat.appendChild(below);
-    }
-    syncWelcomeBelowWidth();
-    const phone = isPhone();
-    if (!state.streaming) {
-      const inp = document.getElementById("composer-input");
-      if (inp) inp.placeholder = phone ? "Start a new chat…" : "ask, build, or instruct…";
-    }
-    const recents = welcomeRecents(3);
-    const row = (attrs, icon, title, meta) =>
-      `<button type="button" class="wv-row" ${attrs}><i class="ph ${icon}" aria-hidden="true"></i>` +
-      `<span class="wv-row-t">${esc(title)}</span>${meta ? `<span class="wv-row-m">${esc(meta)}</span>` : ""}</button>`;
-    // Phones: what's running and waiting, then every session by project.
-    if (phone) { below.innerHTML = welcomeNowHtml() + welcomeListHtml(); return; }
-    below.innerHTML =
-      (recents.length
-        ? `<section class="wv-col"><div class="wv-label">Recent</div>` +
-          recents.map(r => row(`data-chat="${esc(r.id)}"`, r.icon, r.title, r.project || r.when)).join("") +
-          `</section>`
-        : "") +
-      `<section class="wv-col"><div class="wv-label">Start something</div>` +
-      WELCOME_STARTS.map((w, i) => row(`data-start="${i}"`, w.icon, w.label, "")).join("") +
-      `</section>`;
-  }
-  // The composer's max width moves with the sidebar/preview state; keep the
-  // recents + quick starts flush with its edges.
-  let _welcomeRO = null;
-  function syncWelcomeBelowWidth() {
-    const comp = document.querySelector(".composer-wrap > .composer");
-    const below = document.getElementById("welcome-below");
-    if (!comp || !below) return;
-    below.style.maxWidth = comp.offsetWidth + "px";
-    if (!_welcomeRO && "ResizeObserver" in window) {
-      _welcomeRO = new ResizeObserver(() => {
-        const b = document.getElementById("welcome-below");
-        if (b) b.style.maxWidth = comp.offsetWidth + "px";
-      });
-      _welcomeRO.observe(comp);
-    }
+    document.querySelector(".center .chat")?.classList.add("is-welcome");
   }
   // Drops the welcome layout; the composer settles back to the bottom.
   function leaveWelcome() {
-    document.body.classList.remove("m-now");
-    if (!state.streaming) {
-      const inp = document.getElementById("composer-input");
-      if (inp) inp.placeholder = "ask, build, or instruct…";
-    }
-    window.AccDots?.field.hide();
     document.querySelector(".center .chat")?.classList.remove("is-welcome");
-    document.getElementById("welcome-below")?.remove();
   }
 
   function initWelcomeScreen() {
-    const below = document.getElementById("welcome-below");
-    if (!below || below.dataset.bound) return;
-    below.dataset.bound = "1";
-    below.addEventListener("click", (ev) => {
-      const toggle = ev.target.closest("[data-toggle-group]");
-      if (toggle) {
-        const key = toggle.dataset.toggleGroup;
-        const box = toggle.closest(".wv-category, .wv-project");
-        if (!key || !box) return;
-        const open = phoneNowOpenSet();
-        const willOpen = box.classList.contains("is-collapsed");
-        if (willOpen) open.add(key); else open.delete(key);
-        savePhoneNowOpenSet(open);
-        box.classList.toggle("is-collapsed", !willOpen);
-        toggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
-        return;
-      }
-      const item = ev.target.closest(".wv-row, .wv-card");
-      if (!item) return;
-      if (item.dataset.chat) { selectChat(item.dataset.chat); return; }
-      const start = WELCOME_STARTS[Number(item.dataset.start)];
-      if (!start) return;
-      // Ripple from the row, then send once the ring is under way.
-      window.AccDots?.field.pulse(item);
-      item.classList.add("is-picked");
-      setTimeout(() => send({ prompt: start.prompt, invisible: true }), 280);
+    document.querySelector("#chat-inner .wv-list")?.addEventListener("click", (ev) => {
+      const start = WELCOME_STARTS[Number(ev.target.closest(".wv-row")?.dataset.start)];
+      const input = document.getElementById("composer-input");
+      if (!start || !input) return;
+      input.value = start.text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+      input.setSelectionRange(start.text.length, start.text.length);
     });
   }
 
@@ -862,7 +637,7 @@ window.Acc.sections["command-palette"] = ({
       if (m._above) visible = `${m._above}\n\n${visible}`;   // its result, written before the last tools
       if (thinking) {
         thoughtChip = `
-          <div class="think-container done">
+          <div class="think-container think-line done">
             <div class="think-header" style="cursor: pointer;">
               <i class="ph ph-caret-right think-caret"></i>
               <i class="ph ${m._stopped ? "ph-stop-circle" : "ph-check-circle"} think-check-icon done"></i>
@@ -886,14 +661,14 @@ window.Acc.sections["command-palette"] = ({
     const tokTipParts = [];
     if (m.tokens) tokTipParts.push(`${m.tokens.toLocaleString()} reply tokens`);
     if (m.prompt_tokens) tokTipParts.push(`${m.prompt_tokens.toLocaleString()} prompt tokens`);
-    const tokTip = tokTipParts.length ? ` title="${tokTipParts.join(" · ")}"` : "";
+    const tokTip = tokTipParts.length ? ` title="${tokTipParts.join(", ")}"` : "";
     const tokLabel = m.tokens
-      ? ` · ${m.tokens >= 1000 ? `${(m.tokens / 1000).toFixed(1)}k` : m.tokens} tok`
+      ? `${m.tokens.toLocaleString("en-US")} tokens`
       : "";
     const isAgent = m.role === "assistant";
     const metaText = m.role === "user"
-      ? `you · ${relTime(m.t)}`
-      : `${m._worked_s ? `Finished ${wbDuration(m._worked_s)} · ` : ""}${wbClock(m.t)}`;
+      ? relTime(m.t)
+      : `${wbClock(m.t)}${m._worked_s ? `, ${wbDuration(m._worked_s)}` : ""}`;
     row.innerHTML = `
       ${avatar}
       <div class="bubble-col">
@@ -903,7 +678,7 @@ window.Acc.sections["command-palette"] = ({
         ${m.role === "assistant" ? mcpCardsHtml(m._mcp) : ""}
         ${cascadeChips}
         ${stoppedMarker}
-        <div class="bubble-meta"${tokTip}>${metaText}${tokLabel}</div>
+        <div class="bubble-meta"${tokTip}>${wbReplyLine(metaText, tokLabel)}</div>
       </div>`;
     const savedThinkContent = row.querySelector(".think-content");
     if (savedThinkContent) savedThinkContent._fullText = thinkingText;
@@ -920,9 +695,7 @@ window.Acc.sections["command-palette"] = ({
     if (!isLastAssistant) {
       const actions = document.createElement("div");
       actions.className = "bubble-actions";
-      actions.innerHTML = `<button type="button" class="bubble-action" data-act="copy" title="Copy"><i class="ph ph-copy"></i></button>`
-        // the time beside the icons: phones only (phone.css), the desk has the meta line
-        + (m.t ? `<span class="bubble-when">${esc(wbClock(m.t))}</span>` : "");
+      actions.innerHTML = `<button type="button" class="bubble-action" data-act="copy" title="Copy"><i class="ph ph-copy"></i></button>`;
       const copyBtn = actions.querySelector('[data-act="copy"]');
       copyBtn.addEventListener("click", async () => {
         try {
@@ -1059,14 +832,15 @@ window.Acc.sections["command-palette"] = ({
           <div class="think-header" style="cursor: pointer;">
             <i class="ph ph-caret-right think-caret"></i>
             <i class="ph ph-brain think-check-icon"></i>
-            <span class="think-title shimmer">Regenerating…</span>
+            <span class="think-title">Regenerating…</span>
           </div>
           <div class="think-content hidden"></div>
         </div>
         <div class="tool-stack" id="tool-stack"></div>
         <div class="bubble agent hidden" id="stream-bubble"></div>
-        <div class="bubble-meta streaming">streaming<span class="typing"><span></span><span></span><span></span></span></div>
+        <div class="bubble-meta streaming"></div>
       </div>`;
+    window.Acc.sayThinking(agentRow.querySelector(".think-line"));
     $("#chat-inner").appendChild(agentRow);
     window.AccurettaOrb?.setState(agentRow, "thinking");
     scrollToBottom(true);
@@ -1085,7 +859,7 @@ window.Acc.sections["command-palette"] = ({
       } else {
         agentRow._notificationFailed = true;
         agentRow._notificationError = e.message;
-        toast("regenerate failed: " + e.message, "err");
+        toast("Regenerate failed: " + e.message, "err");
       }
     } finally {
       if (!agentRow._handedOffToSSE) {
@@ -1202,14 +976,15 @@ window.Acc.sections["command-palette"] = ({
           <div class="think-header" style="cursor: pointer;">
             <i class="ph ph-caret-right think-caret"></i>
             <i class="ph ph-brain think-check-icon"></i>
-            <span class="think-title shimmer">Resending your edit…</span>
+            <span class="think-title">Resending your edit…</span>
           </div>
           <div class="think-content hidden"></div>
         </div>
         <div class="tool-stack" id="tool-stack"></div>
         <div class="bubble agent hidden" id="stream-bubble"></div>
-        <div class="bubble-meta streaming">streaming<span class="typing"><span></span><span></span><span></span></span></div>
+        <div class="bubble-meta streaming"></div>
       </div>`;
+    window.Acc.sayThinking(agentRow.querySelector(".think-line"));
     $("#chat-inner").appendChild(agentRow);
     window.AccurettaOrb?.setState(agentRow, "thinking");
     scrollToBottom(true);
@@ -1226,7 +1001,7 @@ window.Acc.sections["command-palette"] = ({
       } else {
         agentRow._notificationFailed = true;
         agentRow._notificationError = e.message;
-        toast("edit resend failed: " + e.message, "err");
+        toast("Edit resend failed: " + e.message, "err");
       }
     } finally {
       if (!agentRow._handedOffToSSE) {
@@ -1335,7 +1110,6 @@ window.Acc.sections["command-palette"] = ({
     actions.innerHTML = `
       <button type="button" class="bubble-action" data-act="regen" title="Regenerate"><i class="ph ph-arrow-counter-clockwise"></i></button>
       <button type="button" class="bubble-action" data-act="copy" title="Copy"><i class="ph ph-copy"></i></button>
-      <span class="bubble-when">${esc(wbClock(Number(lastAssistant.dataset.t) || Math.floor(Date.now() / 1000)))}</span>
     `;
     const regenBtn = actions.querySelector('[data-act="regen"]');
     regenBtn.addEventListener("click", regenerateLast);
@@ -1359,7 +1133,7 @@ window.Acc.sections["command-palette"] = ({
           }, 1400);
         }
       } catch {
-        toast("copy failed", "err", 2000);
+        toast("Copy failed", "err", 2000);
       }
     });
     meta.after(actions);

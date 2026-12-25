@@ -10,21 +10,46 @@
   const mix = (a, b, weight) => "#" + [1, 3, 5].map(i =>
     Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - weight) + parseInt(b.slice(i, i + 2), 16) * weight)
       .toString(16).padStart(2, "0")).join("");
+  const lum = color => color.slice(1).match(/../g).map(x => parseInt(x, 16) / 255)
+    .map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  // Move a color toward the text color until it can be read on this ground.
+  const until = (color, ground, need, start = 0) => {
+    for (let w = start; w < 1; w += 0.04) {
+      const next = mix(color, ink(ground), w);
+      if (contrast(next, ground) >= need) return next;
+    }
+    return ink(ground);
+  };
+  // Text, lines and marks for one ground. The rest of the app never picks its own.
+  const onGround = (ground, accent) => {
+    const fg = ink(ground);
+    const dark = fg !== "#202024";
+    const read = color => until(color, ground, 4.5);
+    const mark = color => until(color, ground, 3);
+    return {
+      ink: fg, quiet: until(ground, ground, 4.6, 0.6), line: mix(ground, fg, 0.14), edge: until(ground, ground, 3.05, 0.3),
+      hover: mix(ground, fg, 0.06), on: mix(ground, fg, 0.12), "accent-ink": read(accent),
+      good: read(dark ? "#62cc92" : "#1c6b3f"), warn: read(dark ? "#e6b655" : "#7a5200"), bad: read(dark ? "#ff8f86" : "#b3261e"),
+      "m-run": mark(accent), "m-ask": mark("#d99a2b"), "m-good": mark("#4fb57c"), "m-bad": mark("#e8695f"),
+    };
+  };
   function tokens(colors) {
     if (!colors || ![colors.background, colors.surface, colors.accent].every(valid)) return {};
     const { background: bg, surface, accent } = colors;
-    const fg = ink(bg);
+    const main = onGround(bg, accent), side = onGround(surface, accent), fg = main.ink;
+    const named = (set, prefix) => Object.fromEntries(Object.entries(set).map(([key, value]) => [prefix + key, value]));
     return {
+      "--ground": bg, "--side": surface, "--float": surface, ...named(main, "--"), ...named(side, "--surface-"),
+      "--accent": accent, "--accent-hover": mix(accent, ink(accent), 0.12), "--on-accent": ink(accent),
+      "--mine": main.on, "--mine-ink": fg,
+      // the older names, for the parts that still read them
       "--bg": bg, "--bg-raised": surface, "--bg-sunken": mix(bg, fg, 0.04), "--bg-inset": surface,
-      "--fg": fg, "--fg-muted": mix(bg, fg, 0.72), "--fg-subtle": mix(bg, fg, 0.58),
-      "--fg-faint": mix(bg, fg, 0.45), "--fg-invert": bg,
-      "--surface-fg": ink(surface), "--surface-muted": mix(surface, ink(surface), 0.72),
-      "--surface-subtle": mix(surface, ink(surface), 0.58), "--surface-faint": mix(surface, ink(surface), 0.45),
-      "--border": mix(bg, fg, 0.16), "--border-strong": mix(bg, fg, 0.28), "--border-subtle": mix(bg, fg, 0.09),
-      "--accent": accent, "--accent-hover": mix(accent, ink(accent), 0.12),
+      "--fg": fg, "--fg-muted": main.quiet, "--fg-subtle": main.quiet, "--fg-faint": main.quiet, "--fg-invert": bg,
+      "--surface-fg": side.ink, "--surface-muted": side.quiet,
+      "--border": main.line, "--border-strong": main.edge, "--border-subtle": main.line,
       "--accent-subtle": mix(bg, accent, 0.14), "--accent-fg": ink(accent),
-      "--glass-bg": surface, "--glass-border": mix(bg, fg, 0.16),
-      "--btn-send-gradient": `linear-gradient(${accent}, ${accent})`, "--btn-send-glow": "none",
     };
   }
   let applied = [];

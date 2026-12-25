@@ -25,6 +25,9 @@ window.Acc.sections["bootstrap"] = ({
     // Pick or create the current chat. A ?chat= deep link (the notch's "Open in
     // main app") wins over the most recent chat when that chat exists.
     const deepChatId = new URLSearchParams(location.search).get("chat");
+    // A phone starts on its list of sessions, unless a link names a chat.
+    state.startingUp = isMobile() && !deepChatId;
+    if (state.startingUp) state.mobileTab = "sessions";
     if (deepChatId && state.chats.order.includes(deepChatId)) {
       await selectChat(deepChatId);
     } else if (state.chats.order.length) {
@@ -32,6 +35,7 @@ window.Acc.sections["bootstrap"] = ({
     } else {
       await newChat();
     }
+    state.startingUp = false;
 
     applyTheme(state.settings.theme || "light");
     renderStatus();

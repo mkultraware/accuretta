@@ -4,7 +4,7 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["session-tabs"] = ({
-  $, WB_TABS_KEY, esc, newChat, selectChat, state, wb, wbModelColor, wbRefreshGitForChat,
+  $, WB_TABS_KEY, esc, newChat, selectChat, state, wb, wbRefreshGitForChat,
   wbRenderContextRow, wbRevealChatGroup, wbStore,
 }) => {
   function wbTabs() {
@@ -31,6 +31,10 @@ window.Acc.sections["session-tabs"] = ({
     const host = $("#wb-tabs");
     if (!host) return;
     const chats = state.chats?.chats || {};
+    // A phone shows the name in the top row, where a wide window has tabs.
+    const name = $("#chat-title"), here = chats[state.chatId];
+    const said = here?.title && here.title !== "new session" ? here.title : "New session";
+    if (name && here && name.textContent !== said) name.textContent = said;
     let tabs = wbTabs();
     if (state.chats?.order?.length) {
       const live = tabs.filter(id => chats[id]);
@@ -46,9 +50,9 @@ window.Acc.sections["session-tabs"] = ({
       const needsYou = pendingIds.has(id);
       const working = (state.liveTurn?.chatId === id && state.streaming) || c.task_state === "working";
       const st = needsYou ? "needs-you" : working ? "live" : "";
-      const title = c.title || "new session";
+      const title = c.title && c.title !== "new session" ? c.title : "New session";
       return `<div class="wb-tab${id === state.chatId ? " active" : ""}" role="tab" tabindex="0" aria-selected="${id === state.chatId}" data-id="${esc(id)}" title="${esc(title)}">`
-        + `<span class="wb-mdot${st ? " " + st : ""}" style="--wb-dot:${wbModelColor(c.last_model || "")}"></span>`
+        + `<span class="wb-mdot${st ? " " + st : ""}"></span>`
         + `<span class="wb-tab-title">${esc(title)}</span>`
         + `<button class="wb-tab-close" type="button" tabindex="-1" aria-label="Close ${esc(title)}" title="Close tab"><i class="ph ph-x"></i></button></div>`;
     }).join("");

@@ -41,7 +41,7 @@ window.Acc.sections["shortcuts"] = ({
       el.title = keys ? `${base} (${keys})` : base;
     };
     hint($("#btn-palette"), "Command palette", "open_palette");
-    hint($("#btn-toggle-preview"), "Toggle preview", "toggle_preview");
+    hint($("#btn-toggle-preview"), "Show or hide the second pane", "toggle_preview");
     syncSidebarToggle();
     hint($("#btn-wb-explorer"), "Show or hide the workspace folders", "toggle_explorer");
     hint($("#wb-sb-terminal"), "Toggle terminal", "toggle_terminal");
@@ -49,6 +49,8 @@ window.Acc.sections["shortcuts"] = ({
     if (searchKbd) searchKbd.textContent = wbChordText("open_palette");
     const termKbd = $("#wb-sb-terminal kbd");
     if (termKbd) termKbd.textContent = wbChordText("toggle_terminal");
+    const moreKbd = $("#topbar-more-menu [data-more-keys]");
+    if (moreKbd) moreKbd.textContent = wbChordText("toggle_terminal");
   }
   return { wbShortcutBlocked, wbKeycapsOn, wbShowKeycap, wbChordText, wbRefreshShortcutHints };
 };

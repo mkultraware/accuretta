@@ -1,211 +1,57 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* ============================================================
-   ACCURETTA — Colors & Type
-   Pastel candy palette · Mono-forward · Off-white / Off-black
-   ============================================================ */
+   ACCURETTA: the shared values. This is the only file that writes
+   down a size, a typeface or a colour. Everything else names them.
 
-/* ---- FONTS ---------------------------------------------------
-   Primary mono: JetBrains Mono (technical, multi-weight, broad glyph set)
-   Display mono: Space Mono (slightly more character for H1/display)
-   Sans fallback: Inter Tight (when mono is too dense for body copy)
-   ⚠ SUBSTITUTION FLAG: no proprietary fonts were provided — these
-   are the closest Google Font matches for "mono-forward technical".
-   Please provide licensed fonts if a specific family is desired.
--------------------------------------------------------------- */
+   Spacing   2 4 8 12 16 24 32 48 64, nothing in between
+   Type      12/16 14/20 16/24 20/28 28/36 40/52, code 12/20
+   Corners   0 4 8 16 and round
+   Controls  32 high with a mouse, 44 on touch (under 840 px)
+
+   A theme fills in the same list of colours, and may pick its own
+   typefaces. How it draws a surface is in looks.css.
+   ============================================================ */
 @import url("/assets/vendor/fonts/fonts.css");
 /* Atelier's own faces (Schibsted Grotesk / Newsreader / Fragment Mono).
-   The woff2 files only download when the Atelier theme renders text. */
+   The woff2 files only download when a theme renders text in them. */
 @import url("/assets/vendor/fonts/atelier/atelier-fonts.css");
 
 :root {
-  /* ---- TYPE FAMILIES ---- */
-  --font-mono:    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-display: 'Space Mono', 'JetBrains Mono', ui-monospace, monospace;
-  --font-sans:    'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  /* ---- spacing ---- */
+  --s2: 2px; --s4: 4px; --s8: 8px; --s12: 12px; --s16: 16px;
+  --s24: 24px; --s32: 32px; --s48: 48px; --s64: 64px;
 
-  /* ---- TYPE SCALE (fluid-ish, desktop-first) ---- */
-  --fs-xs:   11px;
-  --fs-sm:   12px;
-  --fs-base: 14px;
-  --fs-md:   16px;
-  --fs-lg:   18px;
-  --fs-xl:   22px;
-  --fs-2xl:  28px;
-  --fs-3xl:  36px;
-  --fs-4xl:  48px;
-  --fs-5xl:  64px;
-  --fs-6xl:  88px;
+  /* ---- corners ---- */
+  --r4: 4px; --r8: 8px; --r16: 16px; --round: 999px;
 
-  --lh-tight:  1.08;
-  --lh-snug:   1.25;
-  --lh-normal: 1.5;
-  --lh-loose:  1.7;
+  /* ---- type ---- */
+  --font-sans: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-head: var(--font-sans);
+  --w-head: 600;
+  --t-cap: 12px;    --l-cap: 16px;
+  --t-body: 14px;   --l-body: 20px;
+  --t-read: 16px;   --l-read: 24px;
+  --t-title: 20px;  --l-title: 28px;
+  --t-large: 28px;  --l-large: 36px;
+  --t-figure: 40px; --l-figure: 52px;
+  --t-code: 12px;   --l-code: 20px;
+  --cap: 400 var(--t-cap)/var(--l-cap) var(--font-sans);
+  --cap-m: 500 var(--t-cap)/var(--l-cap) var(--font-sans);
+  --body: 400 var(--t-body)/var(--l-body) var(--font-sans);
+  --body-m: 500 var(--t-body)/var(--l-body) var(--font-sans);
+  --read: 400 var(--t-read)/var(--l-read) var(--font-sans);
+  --read-b: 600 var(--t-read)/var(--l-read) var(--font-sans);
+  --title: var(--w-head) var(--t-title)/var(--l-title) var(--font-head);
+  --large: var(--w-head) var(--t-large)/var(--l-large) var(--font-head);
+  --figure: var(--w-head) var(--t-figure)/var(--l-figure) var(--font-head);
+  --code: 400 var(--t-code)/var(--l-code) var(--font-mono);
 
-  --ls-tightest: -0.04em;
-  --ls-tight:    -0.02em;
-  --ls-normal:   0;
-  --ls-wide:     0.04em;
-  --ls-widest:   0.12em;
+  /* ---- controls and motion ---- */
+  --ctl: 32px;
+  --fast: 120ms; --slow: 200ms; --ease: cubic-bezier(.2, .8, .2, 1);
 
-  /* ---- CANDY PASTEL PALETTE (brand) ---- */
-  --mint:   #B8EDD4;
-  --mint-2: #8FDBB8;
-  --mint-3: #6AC49A;
-
-  --lilac:   #D6C7F4;
-  --lilac-2: #B69EE8;
-  --lilac-3: #8E72D1;
-
-  /* "Safety orange" — true hi-vis traffic-cone orange */
-  --safety:   #FF8C1A;
-  --safety-2: #FF6A00;
-  --safety-3: #E04E00;
-  /* Legacy aliases — keep --pink-* pointing at safety so existing refs don't break */
-  --pink:   var(--safety);
-  --pink-2: var(--safety-2);
-  --pink-3: var(--safety-3);
-
-  --lemon:   #F5EAAE;
-  --lemon-2: #E8D370;
-  --lemon-3: #C9AE3A;
-
-  /* Accent orange — lifted from the logo gradient */
-  --ember:   #F4A261;
-  --ember-2: #E8813A;
-  --ember-3: #C5611C;
-
-  /* Accent purple — dark-mode counterpart to the ember accent.
-     Tuned so the mid value reads clearly on the cool dark surfaces
-     (#1a1a1d / #222227) without going neon. */
-  --purple:   #B8A3F2;
-  --purple-2: #9B7EE8;
-  --purple-3: #7A5AD9;
-
-  /* ---- OFF-WHITE / OFF-BLACK NEUTRALS ---- */
-  --off-white:   #F6F4EF;  /* warm paper */
-  --off-white-2: #EDEAE2;
-  --off-white-3: #E2DED4;
-
-  --off-black:   #141412;  /* warm graphite */
-  --off-black-2: #1E1E1B;
-  --off-black-3: #2A2A26;
-
-  --gray-05: #F0EEE8;
-  --gray-10: #E2DED4;
-  --gray-20: #CAC6BC;
-  --gray-30: #A8A49A;
-  --gray-40: #7F7C73;
-  --gray-50: #5A5852;
-  --gray-60: #3D3C38;
-  --gray-70: #2A2A26;
-  --gray-80: #1E1E1B;
-  --gray-90: #141412;
-
-  /* ---- SEMANTIC (LIGHT MODE DEFAULT) ---- */
-  --bg:        #FAFAFB;
-  --bg-raised: #FFFFFF;
-  --bg-sunken: #F3F3F5;
-  --bg-inset:  #EBEBEF;
-
-  /* ---- GLASSMORPHISM ---- */
-  --glass-bg:       rgba(255, 255, 255, 0.75);
-  --glass-border:   rgba(9, 9, 11, 0.05);
-  --glass-blur:     16px;
-
-  --fg:        #09090B;
-  --fg-muted:  #52525B;
-  --fg-subtle: #71717A;
-  --fg-faint:  #A1A1AA;
-  --fg-invert: #FFFFFF;
-
-  --border:         #E4E4E7;
-  --border-strong:  #D4D4D8;
-  --border-subtle:  #F4F4F5;
-
-  --accent:         #0066FF;
-  --accent-hover:   #0052CC;
-  --accent-subtle:  rgba(0, 102, 255, 0.08);
-  --accent-fg:      #FFFFFF;
-
-  --success:  var(--mint-3);
-  --warning:  var(--lemon-3);
-  --danger:   var(--pink-3);
-  --info:     #0066FF;
-
-  --success-subtle: var(--mint);
-  --warning-subtle: var(--lemon);
-  --danger-subtle:  var(--pink);
-  --info-subtle:    rgba(0, 102, 255, 0.08);
-
-  /* ---- RADII ---- */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 16px;
-  --r-2xl: 24px;
-  --r-full: 999px;
-
-  /* ---- SPACING (4px base) ---- */
-  --s-0: 0;
-  --s-1: 4px;
-  --s-2: 8px;
-  --s-3: 12px;
-  --s-4: 16px;
-  --s-5: 20px;
-  --s-6: 24px;
-  --s-8: 32px;
-  --s-10: 40px;
-  --s-12: 48px;
-  --s-16: 64px;
-  --s-20: 80px;
-  --s-24: 96px;
-
-  /* ---- SHADOWS (low, quiet — technical aesthetic) ---- */
-  --shadow-xs: 0 1px 0 rgba(20,20,18,0.04);
-  --shadow-sm: 0 1px 2px rgba(20,20,18,0.06), 0 0 0 1px rgba(20,20,18,0.04);
-  --shadow-md: 0 4px 12px rgba(20,20,18,0.06), 0 0 0 1px rgba(20,20,18,0.04);
-  --shadow-lg: 0 12px 32px rgba(20,20,18,0.10), 0 0 0 1px rgba(20,20,18,0.04);
-  --shadow-pop: 0 20px 60px rgba(20,20,18,0.18), 0 0 0 1px rgba(20,20,18,0.06);
-
-  /* ---- INNER SHADOWS (inset wells, code blocks) ---- */
-  --shadow-inset: inset 0 1px 0 rgba(20,20,18,0.04), inset 0 0 0 1px rgba(20,20,18,0.04);
-
-  /* ---- SOFT-BUTTON SHADOWS ----
-     Layered: a 1px inset white highlight on the top edge that reads as
-     "lit from above," plus a soft outer drop for the raised feel. The
-     hairline is part of the same token so a button always has a crisp
-     boundary even on the same-coloured background. Active state collapses
-     the shadow so the button reads as "pressed in." */
-  --btn-shadow-rest:   inset 0 1px 0 rgba(255,255,255,0.55),
-                       0 1px 1px rgba(20,20,18,0.04),
-                       0 1px 3px rgba(20,20,18,0.06),
-                       0 0 0 1px rgba(20,20,18,0.05);
-  --btn-shadow-hover:  inset 0 1px 0 rgba(255,255,255,0.65),
-                       0 2px 4px rgba(20,20,18,0.08),
-                       0 6px 14px rgba(20,20,18,0.10),
-                       0 0 0 1px rgba(20,20,18,0.07);
-  --btn-shadow-active: inset 0 1px 2px rgba(20,20,18,0.06),
-                       0 0 0 1px rgba(20,20,18,0.05);
-  /* Send-button gradient — warm pink → coral, with the inherited accent
-     as the rest fill on dark. Used as `background-image` so the existing
-     `background-color: var(--accent)` stays as a fallback. */
-  --btn-send-gradient: linear-gradient(135deg, #007AFF 0%, #0063D1 50%, #004AAD 100%);
-  --btn-send-glow:     0 6px 18px rgba(0, 122, 255, 0.32);
-
-  /* ---- MOTION ---- */
-  --ease-out:     cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-in-out:  cubic-bezier(0.6, 0, 0.4, 1);
-  --ease-spring:  cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-elastic: cubic-bezier(0.68, -0.6, 0.32, 1.6);
-  --ease-bounce:  cubic-bezier(0.175, 0.885, 0.32, 1.275);
-  --ease-fluid:   cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-fast:     120ms;
-  --dur-base:     200ms;
-  --dur-slow:     360ms;
-  --dur-spring:   500ms;
-
-  /* ---- Z LAYERS ---- */
+  /* ---- z layers ---- */
   --z-base: 1;
   --z-raised: 10;
   --z-sticky: 100;
@@ -213,1030 +59,253 @@
   --z-modal: 2000;
   --z-toast: 3000;
   /* Full-page overlays (Usage / Security / FAQ) and the fixed dialogs that
-     stack above them. Everything above --z-toast is reserved for the dither. */
+     stack above them. */
   --z-fullpage: 1800;
   --z-drawer: 3000;
   --z-modal-fixed: 4000;
 }
 
-/* ============================================================
-   DARK MODE — cool neutrals, soft gradient, never max-black.
-   Designed to feel modern and sleek: zinc-toned surfaces, a gentle
-   top-down gradient on the page (raised → bg), no warm/brown cast.
-   ============================================================ */
-[data-theme="dark"],
-.dark {
-  /* Cool OLED neutrals: deep obsidian black with high-end tech-indigo accents */
-  --bg:        #09090B;
-  --bg-raised: #121215;
-  --bg-sunken: #050507;
-  --bg-inset:  #1C1C21;
-
-  --glass-bg:       rgba(18, 18, 21, 0.7);
-  --glass-border:   rgba(255, 255, 255, 0.05);
-
-  --bg-gradient: linear-gradient(180deg, #121216 0%, #09090B 40%, #050507 100%);
-
-  --fg:        #F4F4F5;
-  --fg-muted:  #A1A1AA;
-  --fg-subtle: #71717A;
-  --fg-faint:  #4B4B52;
-  --fg-invert: #09090B;
-
-  --border:        #1E1E24;
-  --border-strong: #2D2D36;
-  --border-subtle: #121217;
-
-  --accent:        #6366F1;
-  --accent-hover:  #818CF8;
-  --accent-subtle: rgba(99, 102, 241, 0.12);
-  --accent-fg:     #FFFFFF;
-
-  --success-subtle: rgba(106,196,154,0.14);
-  --warning-subtle: rgba(232,211,112,0.14);
-  --danger-subtle:  rgba(255,106,0,0.14);
-  --info-subtle:    rgba(99,102,241,0.12);
-
-  --shadow-xs: 0 1px 0 rgba(0,0,0,0.3);
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.04);
-  --shadow-md: 0 4px 14px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.05);
-  --shadow-lg: 0 14px 40px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.06);
-  --shadow-pop: 0 24px 70px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.08);
-
-  --shadow-inset: inset 0 1px 0 rgba(0,0,0,0.3), inset 0 0 0 1px rgba(255,255,255,0.04);
-
-  /* Dark-mode soft-button shadows. Inverted logic: the top highlight is
-     a soft white at low opacity (mimicking light bouncing off the bevel),
-     and the drop turns into a crisp dark + a subtle white hairline so
-     the button stays visible against same-coloured panels. */
-  --btn-shadow-rest:   inset 0 1px 0 rgba(255,255,255,0.07),
-                       0 1px 1px rgba(0,0,0,0.30),
-                       0 2px 6px rgba(0,0,0,0.30),
-                       0 0 0 1px rgba(255,255,255,0.04);
-  --btn-shadow-hover:  inset 0 1px 0 rgba(255,255,255,0.10),
-                       0 3px 8px rgba(0,0,0,0.40),
-                       0 8px 18px rgba(0,0,0,0.40),
-                       0 0 0 1px rgba(255,255,255,0.06);
-  --btn-shadow-active: inset 0 1px 3px rgba(0,0,0,0.45),
-                       0 0 0 1px rgba(255,255,255,0.04);
-  /* Dark-mode send button leans purple → magenta (reads as the dark-mode
-     accent family). Glow is tuned for the darker surrounding bg. */
-  --btn-send-gradient: linear-gradient(135deg, #b07cff 0%, #ff7eb6 60%, #ff8d5a 100%);
-  --btn-send-glow:     0 6px 22px rgba(176, 124, 255, 0.40);
+@media (max-width: 839px) {
+  :root { --ctl: 44px; --t-body: 16px; --l-body: 24px; }
+}
+/* A phone, upright or on its side: every size of text one step down the same scale, so a
+   chat holds more. Fingers keep their 44 px controls. Fields go under 16 px too: the
+   viewport tag in index.html is what stops iOS from zooming the page into them. */
+@media (max-width: 599px), (hover: none) and (max-height: 500px) {
+  :root {
+    --t-body: 14px; --l-body: 20px; --t-read: 14px; --l-read: 20px; --t-title: 16px; --l-title: 24px;
+    --t-large: 20px; --l-large: 28px; --t-figure: 28px; --l-figure: 36px;
+  }
 }
 
 /* ============================================================
-   DIM — "Cappuccino" mid theme (dark brown / brick maroon).
-   The true in-between: surfaces sit at ~25% lightness — well above
-   dark mode's cool #1a1a1d, well below any light paper — and lean
-   hard into warmth so they read as roasted coffee-brown, not gray.
-   Steamed-milk cream text keeps ~9:1 contrast; the accent is a
-   brick/terracotta clay. Cozy candlelight, neither light nor dark.
+   THEMES. Each one is the same list, in the app's order.
+   ground   the page            side     sidebar, status bar
+   float    menus, windows      ink      text
+   quiet    second text tone    line     hairlines
+   edge     the edge of a field or a switch, at least 3:1
+   hover/on a pointer over it, and what is chosen
+   accent   a filled button     accent-ink  the accent as text or a mark
+   mine     your own message    m-*      small status marks
+   Text passes 4.5:1 on every surface here. Check that after any change.
    ============================================================ */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0d0d0f; --side: #141416; --float: #1b1b1e; --ink: #f4f4f6; --quiet: #a9a9b2; --line: #2b2b30; --edge: #74747f;
+  --hover: rgb(255 255 255 / .06); --on: rgb(255 255 255 / .11);
+  --accent: #2b63f5; --accent-hover: #1f55e0; --accent-ink: #93b4ff; --on-accent: #ffffff;
+  --mine: #27272a; --mine-ink: #f4f4f6;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --m-run: var(--accent-ink); --m-ask: var(--warn); --m-good: var(--good); --m-bad: var(--bad);
+}
+
 [data-theme="dim"] {
-  /* Roasted cappuccino surfaces: body is the coffee, raised panels are
-     the milk-foam lift, sunken wells drop toward espresso. All share
-     the same warm hue (~26°) so nothing drifts cool. */
-  --bg:        #483A30;
-  --bg-raised: #55453A;
-  --bg-sunken: #3A2E25;
-  --bg-inset:  #604E41;
-
-  --glass-bg:       rgba(85, 69, 58, 0.72);
-  --glass-border:   rgba(255, 238, 220, 0.07);
-
-  --bg-gradient: linear-gradient(180deg, #514236 0%, #483A30 45%, #40332A 100%);
-
-  /* Steamed-milk cream text, stepping down through latte tans. */
-  --fg:        #F2E6D5;
-  --fg-muted:  #C7B29D;
-  --fg-subtle: #A38D77;
-  --fg-faint:  #7E6C5A;
-  --fg-invert: #3A2E25;
-
-  --border:        #5C4B3E;
-  --border-strong: #6F5B4B;
-  --border-subtle: #52433A;
-
-  --accent:        #D97757; /* brick terracotta clay */
-  --accent-hover:  #E68A68; /* hover brightens — dark-surface convention */
-  --accent-subtle: rgba(217, 119, 87, 0.16);
-  --accent-fg:     #FFF4EB; /* cream text on the brick accent */
-
-  --success-subtle: rgba(143, 219, 184, 0.14);
-  --warning-subtle: rgba(232, 211, 112, 0.14);
-  --danger-subtle:  rgba(255, 106, 0, 0.14);
-  --info-subtle:    rgba(214, 199, 244, 0.14);
-
-  /* Warm espresso-black shadows with a faint cream hairline so raised
-     panels stay defined against same-toned neighbours. */
-  --shadow-xs: 0 1px 0 rgba(30, 20, 12, 0.35);
-  --shadow-sm: 0 1px 2px rgba(30, 20, 12, 0.40), 0 0 0 1px rgba(255, 238, 220, 0.05);
-  --shadow-md: 0 4px 14px rgba(30, 20, 12, 0.40), 0 0 0 1px rgba(255, 238, 220, 0.05);
-  --shadow-lg: 0 14px 40px rgba(30, 20, 12, 0.50), 0 0 0 1px rgba(255, 238, 220, 0.06);
-  --shadow-pop: 0 24px 70px rgba(30, 20, 12, 0.60), 0 0 0 1px rgba(255, 238, 220, 0.08);
-
-  --shadow-inset: inset 0 1px 0 rgba(30, 20, 12, 0.35), inset 0 0 0 1px rgba(255, 238, 220, 0.04);
-
-  --btn-shadow-rest:   inset 0 1px 0 rgba(255, 238, 220, 0.08),
-                       0 1px 1px rgba(25, 16, 10, 0.30),
-                       0 2px 6px rgba(25, 16, 10, 0.28),
-                       0 0 0 1px rgba(255, 238, 220, 0.05);
-  --btn-shadow-hover:  inset 0 1px 0 rgba(255, 238, 220, 0.12),
-                       0 3px 8px rgba(25, 16, 10, 0.38),
-                       0 8px 18px rgba(25, 16, 10, 0.36),
-                       0 0 0 1px rgba(255, 238, 220, 0.07);
-  --btn-shadow-active: inset 0 1px 3px rgba(25, 16, 10, 0.45),
-                       0 0 0 1px rgba(255, 238, 220, 0.05);
-
-  --btn-send-gradient: linear-gradient(135deg, #D97757 0%, #C05F45 55%, #A34832 100%);
-  --btn-send-glow:     0 6px 20px rgba(217, 119, 87, 0.35);
+  color-scheme: dark;
+  --ground: #483a30; --side: #4f4035; --float: #54453a; --ink: #f2e6d5; --quiet: #d9c8b5; --line: #66543f; --edge: #a49481;
+  --hover: rgb(242 230 213 / 0.05); --on: rgb(242 230 213 / 0.08);
+  --accent: #a3513b; --accent-hover: #8c4633; --accent-ink: #efc2a8; --on-accent: #fff4eb;
+  --mine: #8f4634; --mine-ink: #fff1e8;
+  --good: #91dbb3; --warn: #ecc67a; --bad: #ffbab4;
+  --m-run: #cb9e91; --m-ask: #d99a2b; --m-good: #56b881; --m-bad: #ed8a82;
 }
 
-/* ============================================================
-   RETRO — the true midpoint between light and dark.
-   Dim leans dark (cappuccino ~25% lightness), soft leans light
-   (cream paper). Retro sits exactly between: muted silver-mauve
-   surfaces at ~55% lightness with deep plum text — neither a
-   dark theme with the lights on nor a light theme in sunglasses.
-   Twilight slate, calm and neutral, easy on the eyes day or night.
-   ============================================================ */
 [data-theme="retro"] {
-  /* Silver-mauve surfaces: raised panels lift toward pearl, sunken
-     wells drop toward slate. All share the same cool-violet hue
-     (~270°) so nothing drifts warm or blue. */
-  --bg:        #948D99;
-  --bg-raised: #A39EA9;
-  --bg-sunken: #857E8C;
-  --bg-inset:  #B2ADB8;
-
-  --glass-bg:       rgba(163, 158, 169, 0.72);
-  --glass-border:   rgba(34, 31, 39, 0.08);
-
-  --bg-gradient: linear-gradient(180deg, #A29DA8 0%, #948D99 45%, #8B8492 100%);
-
-  /* Deep plum text, stepping down through muted violets. */
-  --fg:        #211E27;
-  --fg-muted:  #453F4E;
-  --fg-subtle: #4E4857;
-  --fg-faint:  #665F6E;
-  --fg-invert: #F3F0F5;
-
-  --border:        #7D7685;
-  --border-strong: #6B6373;
-  --border-subtle: #A19AA6;
-
-  /* A soft, dusty terracotta accent — complements the mauve base 
-     without being overly vibrant or jarring. */
-  --accent:        #B5704E; /* muted terracotta / clay */
-  --accent-hover:  #94593C; /* deeper clay */
-  --accent-subtle: rgba(181, 112, 78, 0.16);
-  --accent-fg:     #FFFFFF;
-
-  --success-subtle: rgba(34, 139, 90, 0.18);
-  --warning-subtle: rgba(160, 120, 20, 0.18);
-  --danger-subtle:  rgba(200, 60, 40, 0.16);
-  --info-subtle:    rgba(91, 84, 214, 0.14);
-
-  /* Plum-tinted shadows, softer than dark mode's blacks, deeper than
-     light mode's grays — mid-tone surfaces need mid-tone depth. */
-  --shadow-xs: 0 1px 0 rgba(40, 30, 50, 0.10);
-  --shadow-sm: 0 1px 2px rgba(40, 30, 50, 0.12), 0 0 0 1px rgba(40, 30, 50, 0.06);
-  --shadow-md: 0 4px 12px rgba(40, 30, 50, 0.14), 0 0 0 1px rgba(40, 30, 50, 0.06);
-  --shadow-lg: 0 12px 32px rgba(40, 30, 50, 0.18), 0 0 0 1px rgba(40, 30, 50, 0.06);
-  --shadow-pop: 0 20px 60px rgba(40, 30, 50, 0.24), 0 0 0 1px rgba(40, 30, 50, 0.08);
-
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(40, 30, 50, 0.06);
-
-  /* Light-surface button logic (lit from above, soft outer drop), tinted
-     plum so raised controls stay defined against same-toned panels. */
-  --btn-shadow-rest:   inset 0 1px 0 rgba(255, 255, 255, 0.32),
-                       0 1px 1px rgba(40, 30, 50, 0.10),
-                       0 1px 3px rgba(40, 30, 50, 0.12),
-                       0 0 0 1px rgba(40, 30, 50, 0.08);
-  --btn-shadow-hover:  inset 0 1px 0 rgba(255, 255, 255, 0.40),
-                       0 2px 4px rgba(40, 30, 50, 0.14),
-                       0 6px 14px rgba(40, 30, 50, 0.16),
-                       0 0 0 1px rgba(40, 30, 50, 0.10);
-  --btn-shadow-active: inset 0 1px 2px rgba(40, 30, 50, 0.16),
-                       0 0 0 1px rgba(40, 30, 50, 0.08);
-
-  --btn-send-gradient: linear-gradient(135deg, #CA8A67 0%, #B5704E 55%, #94593C 100%);
-  --btn-send-glow:     0 6px 20px rgba(181, 112, 78, 0.35);
+  color-scheme: light;
+  --ground: #a39ea9; --side: #aeaab4; --float: #bab6c0; --ink: #1d1a23; --quiet: #2c2832; --line: #8b8494; --edge: #524d59;
+  --hover: rgb(29 26 35 / 0.06); --on: rgb(29 26 35 / 0.1);
+  --accent: #8d5133; --accent-hover: #79462c; --accent-ink: #44210d; --on-accent: #ffffff;
+  --mine: #94593c; --mine-ink: #ffffff;
+  --good: #06311c; --warn: #3c2600; --bad: #52110e;
+  --m-run: #663a25; --m-ask: #643e00; --m-good: #115030; --m-bad: #7e241e;
 }
 
-/* Apply the gradient at the page level only — children with their own
-   bg keep their flat color so we don't "double up" gradients. */
-[data-theme="dark"] body,
-[data-theme="dim"] body,
-[data-theme="retro"] body,
-[data-theme="amaranth"] body,
-[data-theme="aperture"] body,
-[data-theme="aperture-dark"] body,
-[data-theme="atelier"] body,
-[data-theme="opal"] body,
-[data-theme="pastel"] body,
-.dark body {
-  background: var(--bg-gradient, var(--bg)) fixed;
-}
-
-/* ============================================================
-   ATELIER — warm ink surfaces, bone text, burnished brass.
-   A studio-dark theme: near-black umber room, editorial serif
-   display (Newsreader), quiet grotesk UI (Schibsted Grotesk),
-   drafting-room mono (Fragment Mono). Its own font bundle lives
-   at assets/vendor/fonts/atelier/.
-   ============================================================ */
-[data-theme="atelier"] {
-  --bg:        #121009;
-  --bg-raised: #1A1712;
-  --bg-sunken: #0B0A07;
-  --bg-inset:  #221E16;
-
-  --glass-bg:       rgba(26, 23, 18, 0.92);
-  --glass-border:   rgba(234, 227, 214, 0.07);
-  --glass-blur:     20px;
-
-  --bg-gradient:    radial-gradient(120% 90% at 50% 0%, #171410 0%, #121009 55%, #0C0A07 100%);
-
-  --fg:        #EAE3D4;
-  --fg-muted:  #B1A893;
-  --fg-subtle: #857C69;
-  --fg-faint:  #57503F;
-  --fg-invert: #14110C;
-
-  --border:        #2D2820;
-  --border-strong: #3B3428;
-  --border-subtle: #1F1B14;
-
-  --accent:        #C9A15F;
-  --accent-hover:  #DAB46E;
-  --accent-subtle: rgba(201, 161, 95, 0.13);
-  --accent-fg:     #161209;
-
-  --success: #9DB89A;
-  --warning: #D6B46B;
-  --danger:  #CD7B6D;
-  --info:    #9AA6A8;
-  --success-subtle: rgba(157, 184, 154, 0.14);
-  --warning-subtle: rgba(214, 180, 107, 0.15);
-  --danger-subtle:  rgba(205, 123, 109, 0.14);
-  --info-subtle:    rgba(154, 166, 168, 0.15);
-
-  --font-mono:    "Fragment Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --font-display: "Newsreader", "Iowan Old Style", Georgia, serif;
-  --font-sans:    "Schibsted Grotesk", -apple-system, "Segoe UI", system-ui, sans-serif;
-
-  --r-xs: 3px;
-  --r-sm: 7px;
-  --r-md: 11px;
-  --r-lg: 16px;
-  --r-xl: 22px;
-  --r-2xl: 30px;
-
-  --shadow-xs: 0 1px 0 rgba(0, 0, 0, 0.5);
-  --shadow-sm: 0 4px 14px -10px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.32);
-  --shadow-md: 0 14px 34px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(0, 0, 0, 0.34);
-  --shadow-lg: 0 28px 64px -38px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(0, 0, 0, 0.36);
-  --shadow-pop: 0 36px 90px -42px rgba(0, 0, 0, 0.84), 0 0 0 1px rgba(0, 0, 0, 0.38);
-  --shadow-inset: inset 0 1px 0 rgba(234, 227, 214, 0.05), inset 0 0 0 1px rgba(0, 0, 0, 0.28);
-
-  --btn-shadow-rest: inset 0 1px 0 rgba(234, 227, 214, 0.06), 0 5px 14px -10px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(0, 0, 0, 0.3);
-  --btn-shadow-hover: inset 0 1px 0 rgba(234, 227, 214, 0.09), 0 10px 24px -14px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.34);
-  --btn-shadow-active: inset 0 1px 2px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(0, 0, 0, 0.32);
-
-  --btn-send-gradient: linear-gradient(145deg, #D9B571 0%, #BE9250 100%);
-  --btn-send-glow: 0 11px 24px -13px rgba(201, 161, 95, 0.38);
-}
-
-/* ============================================================
-   OPAL — a black opal: dark stone with light living inside it.
-   The body is a quiet blue-black and the UI is near-monochrome
-   pearl. The only real colour is play-of-color, the blue / green /
-   gold / ember / rose flash a black opal throws, kept to a tiny
-   turning opal on the active session and a barely-there breath of
-   light on the welcome screen. Everything else is pearl on stone.
-   ============================================================ */
 [data-theme="opal"] {
   color-scheme: dark;
-
-  --bg:        #0A0B0F;
-  --bg-raised: #111319;
-  --bg-sunken: #07080B;
-  --bg-inset:  #181B23;
-
-  --glass-bg:     rgba(17, 19, 25, 0.92);
-  --glass-border: rgba(236, 238, 244, 0.06);
-  --glass-blur:   18px;
-
-  /* A faint cool glow where light enters the stone, nothing more. */
-  --bg-gradient:
-    radial-gradient(90% 60% at 50% -10%, rgba(140, 160, 255, 0.07), transparent 70%),
-    linear-gradient(180deg, #0C0D12 0%, #0A0B0F 45%, #07080B 100%);
-
-  --fg:        #ECEEF4;
-  --fg-muted:  #A3A8B8;
-  --fg-subtle: #737889;
-  --fg-faint:  #4A4E5C;
-  --fg-invert: #0A0B0F;
-
-  --border:        #1B1E27;
-  --border-strong: #282C38;
-  --border-subtle: #13151C;
-
-  /* Pale periwinkle: the commonest black-opal flash, softened so it
-     reads as light on stone rather than a brand colour. */
-  --accent:        #A9B4FF;
-  --accent-hover:  #C6CDFF;
-  --accent-subtle: rgba(169, 180, 255, 0.11);
-  --accent-fg:     #0A0B0F;
-
-  --success: #7FE3B8;
-  --warning: #F2D37A;
-  --danger:  #FF8A7A;
-  --info:    #8CC8FF;
-  --success-subtle: rgba(127, 227, 184, 0.12);
-  --warning-subtle: rgba(242, 211, 122, 0.12);
-  --danger-subtle:  rgba(255, 138, 122, 0.12);
-  --info-subtle:    rgba(140, 200, 255, 0.12);
-
-  /* Play-of-color: the full flash sequence, used only as thin light.
-     Animated surfaces build their own conic-gradient from --opal-stops
-     so a local --opal-turn can rotate it (a var() inside a custom
-     property resolves where it is declared, here on the root). */
+  --ground: #0a0b0f; --side: #111319; --float: #171a22; --ink: #eceef4; --quiet: #a3a8b8; --line: #282c38; --edge: #676a74;
+  --hover: rgb(236 238 244 / 0.07); --on: rgb(236 238 244 / 0.13);
+  --accent: #e6e8f2; --accent-hover: #eaebf4; --accent-ink: #a9b4ff; --on-accent: #0a0b0f;
+  --mine: #181b23; --mine-ink: #eceef4;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --m-run: #a9b4ff; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
   --opal-stops: #6FB6FF, #7CEBC6, #EFE07E, #FF9E74, #FF86B8, #A792FF, #6FB6FF;
-  --opal-film: conic-gradient(var(--opal-stops));
-
-  --font-sans:    'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-display: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-
-  /* Slightly rounder than the default: polished cabochon, not cut glass. */
-  --r-xs: 5px;
-  --r-sm: 8px;
-  --r-md: 11px;
-  --r-lg: 15px;
-  --r-xl: 20px;
-  --r-2xl: 28px;
-
-  --shadow-xs: 0 1px 0 rgba(0, 0, 0, 0.4);
-  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(236, 238, 244, 0.03);
-  --shadow-md: 0 10px 28px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(236, 238, 244, 0.04);
-  --shadow-lg: 0 24px 56px -24px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(236, 238, 244, 0.05);
-  --shadow-pop: 0 32px 80px -30px rgba(0, 0, 0, 0.86), 0 0 0 1px rgba(236, 238, 244, 0.06);
-  --shadow-inset: inset 0 1px 0 rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(236, 238, 244, 0.035);
-
-  --btn-shadow-rest:   inset 0 1px 0 rgba(236, 238, 244, 0.05),
-                       0 2px 6px rgba(0, 0, 0, 0.34),
-                       0 0 0 1px rgba(236, 238, 244, 0.04);
-  --btn-shadow-hover:  inset 0 1px 0 rgba(236, 238, 244, 0.08),
-                       0 6px 16px rgba(0, 0, 0, 0.42),
-                       0 0 0 1px rgba(236, 238, 244, 0.07);
-  --btn-shadow-active: inset 0 1px 3px rgba(0, 0, 0, 0.5),
-                       0 0 0 1px rgba(236, 238, 244, 0.04);
-
-  /* The send button is a pearl, not a coloured slab. */
-  --btn-send-gradient: radial-gradient(120% 120% at 30% 20%, #FFFFFF 0%, #E6E8F2 45%, #C9CCDA 100%);
-  --btn-send-glow:     0 0 0 1px rgba(236, 238, 244, 0.10), 0 8px 22px -8px rgba(150, 170, 255, 0.45);
 }
 
-
-/* ============================================================
-   SHOWCASE — a mid-tone theme: neither light nor dark.
-   The ground is sunlit clay, about a third as bright as a white
-   page, so it reads like a light theme on an OLED panel without
-   holding large areas at full brightness. A mid-tone is the one
-   ground you can draw on in both directions, and the theme is
-   built on that: type is warm ink, structure is drawn in lines of
-   white light, and whatever you touch or that floats (the prompt
-   box, your messages, menus, windows) is a sheet of pale glass.
-   There is no accent colour: what is live is ink or light.
-   Structure lives in showcase.css; the empty session's scene
-   (guide lines, lettering) is set up by showcase-field.js.
-   ============================================================ */
 [data-theme="showcase"] {
   color-scheme: light;
-
-  --bg:        #DBA27C;
-  --bg-raised: #EAC3B0;
-  --bg-sunken: #C99572;
-  --bg-inset:  #E3B699;
-
-  --glass-bg:     #EAC3B0;
-  --glass-border: rgba(255, 255, 255, 0.55);
-  --glass-blur:   0px;
-
-  --bg-gradient: linear-gradient(#DBA27C, #DBA27C);
-
-  --fg:        #170E0A;
-  --fg-muted:  #32231A;
-  --fg-subtle: #4E372A;
-  --fg-faint:  #6D4F3C;
-  --fg-invert: #FFF6F0;
-
-  --border:        #B48465;
-  --border-strong: #987055;
-  --border-subtle: #C5926F;
-
-  /* Colour cannot be read as type on a mid-tone ground, so the accent is ink. */
-  --accent:        #170E0A;
-  --accent-hover:  #2E1D15;
-  --accent-subtle: rgba(23, 14, 10, 0.10);
-  --accent-fg:     #FFF6F0;
-
-  --success: #0B4F2A;
-  --warning: #5C3300;
-  --danger:  #8E1206;
-  --info:    #162C74;
-  --success-subtle: rgba(10, 92, 48, 0.14);
-  --warning-subtle: rgba(107, 65, 0, 0.14);
-  --danger-subtle:  rgba(163, 31, 8, 0.13);
-  --info-subtle:    rgba(23, 48, 122, 0.12);
-
-  /* Light: the lines the frame is drawn in, and the glass of a sheet. */
-  --sc-line:      rgba(255, 255, 255, 0.6);
-  --sc-line-hot:  rgba(255, 255, 255, 1);
-  --sc-line-dim:  rgba(255, 255, 255, 0.34);
-  --sc-glass:     rgba(252, 220, 227, 0.26);
-  --sc-glass-hi:  rgba(252, 220, 227, 0.36);
-  --sc-sheet:     #EAC3B0;
-  --sc-ink:    #170E0A;
-  --sc-pale:   #FFF6F0;
-  --sc-shade:  rgba(74, 28, 8, 0.5);
-
-  --font-sans:    'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-display: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono:    "Fragment Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-
-  /* Generous corners; showcase.css turns them into superellipses. */
-  --r-xs: 6px;
-  --r-sm: 10px;
-  --r-md: 14px;
-  --r-lg: 18px;
-  --r-xl: 22px;
-  --r-2xl: 28px;
-
-  /* Slabs are flat and told apart by tone. Only what floats casts a shadow. */
-  --shadow-xs: none;
-  --shadow-sm: none;
-  --shadow-md: 0 16px 36px -16px rgba(74, 28, 8, 0.4);
-  --shadow-lg: 0 26px 56px -22px rgba(74, 28, 8, 0.44);
-  --shadow-pop: 0 34px 72px -26px rgba(74, 28, 8, 0.5);
-  --shadow-inset: none;
-
-  --btn-shadow-rest:   none;
-  --btn-shadow-hover:  none;
-  --btn-shadow-active: none;
-
-  --btn-send-gradient: linear-gradient(#170E0A, #170E0A);
-  --btn-send-glow:     none;
+  --ground: #dba27c; --side: #dba27c; --float: #eac3b0; --ink: #170e0a; --quiet: #32231a; --line: #f3dccd; --edge: #665850;
+  --hover: rgb(23 14 10 / 0.06); --on: rgb(23 14 10 / 0.1);
+  --accent: #170e0a; --accent-hover: #140c09; --accent-ink: #170e0a; --on-accent: #fff6f0;
+  --mine: #e6b99f; --mine-ink: #170e0a;
+  --good: #083c20; --warn: #4f2c00; --bad: #6c0e05;
+  --m-run: #170e0a; --m-ask: #6e4500; --m-good: #135935; --m-bad: #8f2922;
+  --sc-glass: rgb(252 220 227 / .36); --sc-glass-hi: rgb(252 220 227 / .36); --font-mono: 'Fragment Mono', Consolas, monospace;
 }
 
-
-/* ============================================================
-   NEUMORPHIC — A distinctive soft, embossed UI.
-   Uses a frosty light blue-grey (#E0E5EC) base where surfaces
-   protrude or sink using structural shadows and highlights.
-   This looks radically different from the flat light/dark themes.
-   ============================================================ */
 [data-theme="neumorphic"] {
-  /* Classic Light Neumorphism Base */
-  --bg:        #E0E5EC;
-  --bg-raised: #E0E5EC; /* Surface color matches background exactly */
-  --bg-sunken: #E0E5EC; 
-  --bg-inset:  #E0E5EC;
-
-  --glass-bg:       rgba(224, 229, 236, 0.6);
-  --glass-border:   rgba(255, 255, 255, 0.5);
-
-  /* Deep slate text for high readability */
-  --fg:        #2D3748;
-  --fg-muted:  #4A5568;
-  --fg-subtle: #718096;
-  --fg-faint:  #A0AEC0;
-  --fg-invert: #F7FAFC;
-
-  --border:        #CBD5E0;
-  --border-strong: #A0AEC0;
-  --border-subtle: #E2E8F0;
-
-  --accent:        #3182CE;
-  --accent-hover:  #2B6CB0;
-  --accent-subtle: rgba(49, 130, 206, 0.12);
-  --accent-fg:     #FFFFFF;
-
-  --success-subtle: rgba(72, 187, 120, 0.14);
-  --warning-subtle: rgba(237, 137, 54, 0.14);
-  --danger-subtle:  rgba(245, 101, 101, 0.14);
-  --info-subtle:    rgba(49, 130, 206, 0.12);
-
-  /* Neumorphic Extrusion Shadows (Dark drop + White highlight) */
-  --shadow-xs: 3px 3px 6px rgba(163, 177, 198, 0.5), -3px -3px 6px rgba(255, 255, 255, 0.7);
-  --shadow-sm: 5px 5px 10px rgba(163, 177, 198, 0.5), -5px -5px 10px rgba(255, 255, 255, 0.7);
-  --shadow-md: 7px 7px 14px rgba(163, 177, 198, 0.55), -7px -7px 14px rgba(255, 255, 255, 0.8);
-  --shadow-lg: 10px 10px 20px rgba(163, 177, 198, 0.6), -10px -10px 20px rgba(255, 255, 255, 0.9);
-  --shadow-pop: 14px 14px 28px rgba(163, 177, 198, 0.65), -14px -14px 28px rgba(255, 255, 255, 1);
-
-  /* Inset shadows for sunken wells and text fields */
-  --shadow-inset: inset 4px 4px 8px rgba(163, 177, 198, 0.6), inset -4px -4px 8px rgba(255, 255, 255, 0.8);
-
-  /* Buttons are extruded when resting, and pressed (inset) when active */
-  --btn-shadow-rest:   4px 4px 8px rgba(163, 177, 198, 0.5), -4px -4px 8px rgba(255, 255, 255, 0.7);
-  --btn-shadow-hover:  6px 6px 12px rgba(163, 177, 198, 0.6), -6px -6px 12px rgba(255, 255, 255, 0.8);
-  --btn-shadow-active: inset 4px 4px 8px rgba(163, 177, 198, 0.6), inset -4px -4px 8px rgba(255, 255, 255, 0.8);
-
-  --btn-send-gradient: linear-gradient(135deg, #4299E1 0%, #3182CE 100%);
-  --btn-send-glow:     0 6px 16px rgba(49, 130, 206, 0.35);
-}
-
-/* ============================================================
-   SOFT MODE — warm cream, low contrast, gentle on the eyes.
-   For long reading sessions where the stark light theme hurts.
-   Background is a warm paper tone (#FDF8F0) with soft brown-gray
-   text (#3D3530) — contrast ratio ~6.5:1 (WCAG AA compliant) but
-   feels much softer than the default light mode's near-black on
-   white. Ember accent stays because it reads warmly against cream.
-   ============================================================ */
-[data-theme="soft"],
-.soft {
-  /* Creamy, warm, genuinely easy on the eyes. Background is a rich
-     paper tone (#F2E6D5) — noticeably warmer and darker than light's
-     stark #F6F4EF. Text is a soft brown (#5A4A3A) at ~5.5:1 contrast:
-     fully readable but no longer "black on white". Everything feels
-     like reading on good book paper rather than staring at a screen. */
-  --bg:        #F2E6D5;  /* warm cream paper */
-  --bg-raised: #F8EDE0;
-  --bg-sunken: #E8D9C4;
-  --bg-inset:  #DDD0BC;
-
-  --glass-bg:       rgba(248, 237, 224, 0.75);
-  --glass-border:   rgba(90, 74, 58, 0.08);
-
-  --fg:        #5A4A3A;  /* soft brown, not harsh black */
-  --fg-muted:  #8A7A6A;
-  --fg-subtle: #A89888;
-  --fg-faint:  #C4B8A8;
-  --fg-invert: var(--off-white);
-
-  --border:        #D8C8B0;
-  --border-strong: #C4B49C;
-  --border-subtle: #E8DCC8;
-
-  --accent:         var(--ember-2);
-  --accent-hover:   var(--ember-3);
-  --accent-subtle:  #F9E3CC;
-  --accent-fg:      #FFFFFF;
-
-  --success:  var(--mint-3);
-  --warning:  var(--lemon-3);
-  --danger:   var(--pink-3);
-  --info:     var(--lilac-3);
-
-  --success-subtle: var(--mint);
-  --warning-subtle: var(--lemon);
-  --danger-subtle:  var(--pink);
-  --info-subtle:    var(--lilac);
-
-  --shadow-xs: 0 1px 0 rgba(90,74,58,0.05);
-  --shadow-sm: 0 1px 2px rgba(90,74,58,0.06), 0 0 0 1px rgba(90,74,58,0.04);
-  --shadow-md: 0 4px 12px rgba(90,74,58,0.06), 0 0 0 1px rgba(90,74,58,0.04);
-  --shadow-lg: 0 12px 32px rgba(90,74,58,0.10), 0 0 0 1px rgba(90,74,58,0.04);
-  --shadow-pop: 0 20px 60px rgba(90,74,58,0.14), 0 0 0 1px rgba(90,74,58,0.05);
-
-  --shadow-inset: inset 0 1px 0 rgba(90,74,58,0.04), inset 0 0 0 1px rgba(90,74,58,0.04);
-
-  --btn-shadow-rest:   inset 0 1px 0 rgba(255,255,255,0.50),
-                       0 1px 1px rgba(90,74,58,0.08),
-                       0 2px 4px rgba(90,74,58,0.08),
-                       0 0 0 1px rgba(90,74,58,0.08);
-  --btn-shadow-hover:  inset 0 1px 0 rgba(255,255,255,0.60),
-                       0 2px 5px rgba(90,74,58,0.10),
-                       0 5px 12px rgba(90,74,58,0.10),
-                       0 0 0 1px rgba(90,74,58,0.10);
-  --btn-shadow-active: inset 0 1px 3px rgba(90,74,58,0.15),
-                       0 0 0 1px rgba(90,74,58,0.08);
-
-  --btn-send-gradient: linear-gradient(135deg, #ff7eb6 0%, #ff5e9c 38%, #ff8d5a 100%);
-  --btn-send-glow:     0 6px 18px rgba(255, 110, 156, 0.24);
-}
-
-/* ============================================================
-   AMARANTH: carbon black, dark amaranth, and silver.
-   Restrained red light lifts the dark surfaces without changing
-   the app's geometry or turning every panel into a glowing prop.
-   ============================================================ */
-[data-theme="amaranth"] {
-  --bg:        #1E1C1D;
-  --bg-raised: #272325;
-  --bg-sunken: #151314;
-  --bg-inset:  #33282C;
-
-  --glass-bg:     rgba(39, 35, 37, 0.88);
-  --glass-border: rgba(175, 175, 175, 0.08);
-  --glass-blur:   16px;
-
-  --bg-gradient:
-    radial-gradient(circle at 82% -14%, rgba(138, 26, 48, 0.24), transparent 38%),
-    radial-gradient(circle at 8% 105%, rgba(175, 175, 175, 0.08), transparent 31%),
-    linear-gradient(155deg, #262123 0%, #1E1C1D 48%, #151314 100%);
-
-  --fg:        #F0EDEF;
-  --fg-muted:  #AFAFAF;
-  --fg-subtle: #877E81;
-  --fg-faint:  #625A5D;
-  --fg-invert: #1E1C1D;
-
-  --border:        #3A3033;
-  --border-strong: #554047;
-  --border-subtle: #2C2729;
-
-  --accent:        #A82340;
-  --accent-hover:  #D14A68;
-  --accent-subtle: rgba(138, 26, 48, 0.22);
-  --accent-fg:     #FFFFFF;
-
-  --success: #65C299;
-  --warning: #D8B25A;
-  --danger:  #FF6B72;
-  --info:    #D14A68;
-
-  --success-subtle: rgba(101, 194, 153, 0.14);
-  --warning-subtle: rgba(216, 178, 90, 0.14);
-  --danger-subtle:  rgba(255, 107, 114, 0.14);
-  --info-subtle:    rgba(209, 74, 104, 0.14);
-
-  --shadow-xs: 0 1px 0 rgba(0, 0, 0, 0.34);
-  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.025);
-  --shadow-md: 0 8px 22px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(255, 255, 255, 0.035);
-  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.045);
-  --shadow-pop: 0 28px 76px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.055);
-  --shadow-inset: inset 0 1px 0 rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
-
-  --btn-shadow-rest: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 7px rgba(0, 0, 0, 0.28);
-  --btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 7px 18px rgba(0, 0, 0, 0.34);
-  --btn-shadow-active: inset 0 2px 4px rgba(0, 0, 0, 0.42);
-
-  --btn-send-gradient: linear-gradient(135deg, #B62B49 0%, #8A1A30 58%, #621220 100%);
-  --btn-send-glow: 0 7px 22px rgba(138, 26, 48, 0.38);
-}
-
-/* ============================================================
-   APERTURE — a luminous editorial workspace made from separate
-   instrument surfaces. Cobalt index marks, cropped corners, and
-   slow focus planes distinguish the spatial system.
-   ============================================================ */
-[data-theme="aperture"] {
-  --bg:        #EFEEE9;
-  --bg-raised: #FBFAF6;
-  --bg-sunken: #E6E4DD;
-  --bg-inset:  #DEDBD2;
-
-  --glass-bg:       rgba(251, 250, 246, 0.82);
-  --glass-border:   rgba(23, 24, 27, 0.08);
-  --glass-blur:     22px;
-
-  --bg-gradient:
-    radial-gradient(circle at 78% -18%, rgba(76, 89, 242, 0.10), transparent 34%),
-    linear-gradient(135deg, #F4F3EF 0%, #E9E8E2 100%);
-
-  --fg:        #17181B;
-  --fg-muted:  #575A62;
-  --fg-subtle: #777A82;
-  --fg-faint:  #A0A19F;
-  --fg-invert: #FBFAF6;
-
-  --border:        #D1CFC7;
-  --border-strong: #B8B5AC;
-  --border-subtle: #E4E2DC;
-
-  --accent:        #4C59F2;
-  --accent-hover:  #3441D8;
-  --accent-subtle: rgba(76, 89, 242, 0.10);
-  --accent-fg:     #FFFFFF;
-
-  --success: #2D8A64;
-  --warning: #A06E1A;
-  --danger:  #C34B42;
-  --info:    #4C59F2;
-  --success-subtle: rgba(45, 138, 100, 0.12);
-  --warning-subtle: rgba(160, 110, 26, 0.12);
-  --danger-subtle:  rgba(195, 75, 66, 0.11);
-  --info-subtle:    rgba(76, 89, 242, 0.10);
-
-  --r-xs: 3px;
-  --r-sm: 7px;
-  --r-md: 11px;
-  --r-lg: 16px;
-  --r-xl: 22px;
-  --r-2xl: 30px;
-
-  --shadow-xs: 0 1px 0 rgba(23, 24, 27, 0.05);
-  --shadow-sm: 0 4px 14px -10px rgba(23, 24, 27, 0.30), 0 0 0 1px rgba(23, 24, 27, 0.025);
-  --shadow-md: 0 14px 34px -24px rgba(23, 24, 27, 0.45), 0 0 0 1px rgba(23, 24, 27, 0.035);
-  --shadow-lg: 0 28px 64px -38px rgba(23, 24, 27, 0.55), 0 0 0 1px rgba(23, 24, 27, 0.04);
-  --shadow-pop: 0 36px 90px -42px rgba(23, 24, 27, 0.62), 0 0 0 1px rgba(23, 24, 27, 0.05);
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.58), inset 0 0 0 1px rgba(23, 24, 27, 0.035);
-
-  --btn-shadow-rest: inset 0 1px 0 rgba(255, 255, 255, 0.62), 0 5px 14px -10px rgba(23, 24, 27, 0.36), 0 0 0 1px rgba(23, 24, 27, 0.04);
-  --btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 10px 24px -14px rgba(23, 24, 27, 0.46), 0 0 0 1px rgba(23, 24, 27, 0.06);
-  --btn-shadow-active: inset 0 1px 2px rgba(23, 24, 27, 0.10), 0 0 0 1px rgba(23, 24, 27, 0.05);
-
-  --btn-send-gradient: linear-gradient(145deg, #5965FF 0%, #3B47DD 100%);
-  --btn-send-glow: 0 11px 24px -13px rgba(76, 89, 242, 0.85);
-}
-
-/* ============================================================
-   APERTURE DARK THEME: the spatial edition in a dark room.
-   Neutral charcoal surfaces use a restrained white accent.
-   Composer geometry lives in app.css.
-   ============================================================ */
-[data-theme="aperture-dark"] {
-  --bg:        #111111;
-  --bg-raised: #1C1C1C;
-  --bg-sunken: #0A0A0A;
-  --bg-inset:  #262626;
-
-  --glass-bg:       rgba(28, 28, 28, 0.94);
-  --glass-border:   rgba(255, 255, 255, 0.08);
-  --glass-blur:     24px;
-
-  --bg-gradient:    none;
-
-  --fg:        #E2E2E2;
-  --fg-muted:  #A3A3A3;
-  --fg-subtle: #757575;
-  --fg-faint:  #4A4A4A;
-  --fg-invert: #000000;
-
-  --border:        #333333;
-  --border-strong: #404040;
-  --border-subtle: #262626;
-
-  --accent:        #FFFFFF;
-  --accent-hover:  #CCCCCC;
-  --accent-subtle: rgba(255, 255, 255, 0.12);
-  --accent-fg:     #000000;
-
-  --success: #6EE7B7;
-  --warning: #FCD34D;
-  --danger:  #FCA5A5;
-  --info:    #E2E2E2;
-  --success-subtle: rgba(110, 231, 183, 0.15);
-  --warning-subtle: rgba(252, 211, 77, 0.15);
-  --danger-subtle:  rgba(252, 165, 165, 0.15);
-  --info-subtle:    rgba(255, 255, 255, 0.15);
-
-  --r-xs: 3px;
-  --r-sm: 7px;
-  --r-md: 11px;
-  --r-lg: 16px;
-  --r-xl: 22px;
-  --r-2xl: 30px;
-
-  --shadow-xs: 0 1px 0 rgba(0, 0, 0, 0.45);
-  --shadow-sm: 0 4px 14px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.30);
-  --shadow-md: 0 14px 34px -24px rgba(0, 0, 0, 0.70), 0 0 0 1px rgba(0, 0, 0, 0.32);
-  --shadow-lg: 0 28px 64px -38px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(0, 0, 0, 0.34);
-  --shadow-pop: 0 36px 90px -42px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(0, 0, 0, 0.36);
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(0, 0, 0, 0.25);
-
-  --btn-shadow-rest: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 5px 14px -10px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(0, 0, 0, 0.28);
-  --btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 24px -14px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(0, 0, 0, 0.32);
-  --btn-shadow-active: inset 0 1px 2px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(0, 0, 0, 0.30);
-
-  --btn-send-gradient: linear-gradient(145deg, #FFFFFF 0%, #CFCFCF 100%);
-  --btn-send-glow: 0 11px 24px -13px rgba(255, 255, 255, 0.32);
-}
-
-/* ============================================================
-   PASTEL THEME — Soft, candy-colored, cheerful but readable.
-   ============================================================ */
-[data-theme="pastel"] {
-  --bg:        #FDFBF7;
-  --bg-raised: #FFFFFF;
-  --bg-sunken: #F5F1EB;
-  --bg-inset:  #EBE4DB;
-
-  --glass-bg:       rgba(255, 255, 255, 0.7);
-  --glass-border:   rgba(255, 182, 193, 0.3);
-
-  --fg:        #5C5466;
-  --fg-muted:  #8A8296;
-  --fg-subtle: #A39DB0;
-  --fg-faint:  #C4BFCD;
-  --fg-invert: #FFFFFF;
-
-  --border:        #F0E6F5;
-  --border-strong: #E0CBEB;
-  --border-subtle: #F9F5FA;
-
-  --accent:        #FF9ECE; /* soft cotton candy pink */
-  --accent-hover:  #FF76B6;
-  --accent-subtle: rgba(255, 158, 206, 0.15);
-  --accent-fg:     #FFFFFF;
-
-  --success-subtle: rgba(167, 232, 194, 0.25);
-  --warning-subtle: rgba(252, 228, 164, 0.3);
-  --danger-subtle:  rgba(255, 179, 186, 0.25);
-  --info-subtle:    rgba(186, 219, 255, 0.25);
-
-  --shadow-xs: 0 1px 0 rgba(255, 182, 193, 0.1);
-  --shadow-sm: 0 2px 4px rgba(200, 180, 220, 0.15), 0 0 0 1px rgba(255, 255, 255, 0.6);
-  --shadow-md: 0 4px 12px rgba(200, 180, 220, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.7);
-  --shadow-lg: 0 12px 32px rgba(200, 180, 220, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.8);
-  --shadow-pop: 0 20px 60px rgba(200, 180, 220, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.9);
-
-  --shadow-inset: inset 0 2px 4px rgba(200, 180, 220, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.5);
-
-  --btn-shadow-rest:   inset 0 1px 0 rgba(255,255,255,0.8),
-                       0 2px 5px rgba(200, 180, 220, 0.15),
-                       0 0 0 1px rgba(255, 182, 193, 0.2);
-  --btn-shadow-hover:  inset 0 1px 0 rgba(255,255,255,0.9),
-                       0 4px 10px rgba(200, 180, 220, 0.2),
-                       0 0 0 1px rgba(255, 182, 193, 0.4);
-  --btn-shadow-active: inset 0 2px 4px rgba(200, 180, 220, 0.25),
-                       0 0 0 1px rgba(255, 182, 193, 0.2);
-
-  --btn-send-gradient: linear-gradient(135deg, #FF9ECE 0%, #B5D8FF 100%);
-  --btn-send-glow:     0 6px 18px rgba(255, 158, 206, 0.35);
-}
-
-/* ============================================================
-   CARTOGRAPH — spatial instrument UI.
-   Black ceramic, smoked glass, warm vellum, signal orange.
-   ============================================================ */
-[data-theme="folio"] {
   color-scheme: light;
-  --bg: #EEEAE2;
-  --bg-raised: #FAF7F0;
-  --bg-sunken: #E4DFD5;
-  --bg-inset: #E8E2D9;
-  --fg: #302A35;
-  --fg-muted: #655C69;
-  --fg-subtle: #756B76;
-  --fg-faint: #908691;
-  --fg-invert: #FAF7F0;
-  --accent: #713F63;
-  --accent-hover: #59304E;
-  --accent-subtle: #E5D8DF;
-  --accent-fg: #FFFFFF;
-  --border: #D7CED1;
-  --border-strong: #B9AAB4;
-  --border-subtle: #E1DADD;
-  --glass-bg: #FAF7F0;
-  --glass-border: #D7CED1;
-  --glass-blur: 0px;
-  --font-display: Georgia, 'Times New Roman', serif;
-  --r-sm: 5px;
-  --r-md: 12px;
-  --r-lg: 22px;
-  --shadow-xs: 0 1px 2px #302A3508;
-  --shadow-sm: 0 4px 14px #302A3508;
-  --shadow-md: 0 12px 32px #302A3510;
-  --shadow-lg: 0 24px 60px #302A3518;
-  --shadow-pop: 0 32px 90px #302A3526;
-  --shadow-inset: inset 0 1px 2px #302A3508;
-  --btn-shadow-rest: none;
-  --btn-shadow-hover: 0 3px 0 #302A3512;
-  --btn-shadow-active: none;
-  --btn-send-gradient: linear-gradient(#713F63, #713F63);
-  --btn-send-glow: none;
+  --ground: #e0e5ec; --side: #e0e5ec; --float: #e0e5ec; --ink: #2d3748; --quiet: #4a5568; --line: #cbd5e0; --edge: #76808e;
+  --hover: rgb(45 55 72 / 0.06); --on: rgb(45 55 72 / 0.1);
+  --accent: #2b6cb0; --accent-hover: #255d97; --accent-ink: #2c5c91; --on-accent: #ffffff;
+  --mine: #e0e5ec; --mine-ink: #2d3748;
+  --good: #0d663a; --warn: #7e5000; --bad: #ac241d;
+  --m-run: #2b6cb0; --m-ask: #a46600; --m-good: #1d8650; --m-bad: #cc3a31;
+}
+
+[data-theme="amaranth"] {
+  color-scheme: dark;
+  --ground: #1e1c1d; --side: #272325; --float: #2e282b; --ink: #f0edef; --quiet: #b2b1b2; --line: #43373b; --edge: #7a7175;
+  --hover: rgb(240 237 239 / 0.07); --on: rgb(240 237 239 / 0.13);
+  --accent: #a82340; --accent-hover: #901e37; --accent-ink: #f09aab; --on-accent: #ffffff;
+  --mine: #8a1a30; --mine-ink: #ffffff;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff938b;
+  --m-run: #f08a9e; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
+}
+
+[data-theme="aperture"] {
+  color-scheme: light;
+  --ground: #efeee9; --side: #f7f6f1; --float: #fbfaf6; --ink: #17181b; --quiet: #575a62; --line: #d1cfc7; --edge: #878682;
+  --hover: rgb(23 24 27 / 0.06); --on: rgb(23 24 27 / 0.1);
+  --accent: #4c59f2; --accent-hover: #414dd0; --accent-ink: #424dcb; --on-accent: #ffffff;
+  --mine: #fbfaf6; --mine-ink: #17181b;
+  --good: #0d6b3c; --warn: #835300; --bad: #b3261e;
+  --m-run: #4c59f2; --m-ask: #ab6b00; --m-good: #1e8952; --m-bad: #cc3a31;
+}
+
+[data-theme="aperture-dark"] {
+  color-scheme: dark;
+  --ground: #111111; --side: #1a1a1a; --float: #202020; --ink: #e2e2e2; --quiet: #a4a4a4; --line: #333333; --edge: #6b6b6b;
+  --hover: rgb(226 226 226 / 0.07); --on: rgb(226 226 226 / 0.13);
+  --accent: #ffffff; --accent-hover: #ffffff; --accent-ink: #ffffff; --on-accent: #000000;
+  --mine: #1f1f1f; --mine-ink: #e2e2e2;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --m-run: #ffffff; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
+}
+
+[data-theme="atelier"] {
+  color-scheme: dark;
+  --ground: #121009; --side: #1a1712; --float: #221e16; --ink: #eae3d4; --quiet: #b1a893; --line: #3b3428; --edge: #736c5f;
+  --hover: rgb(234 227 212 / 0.07); --on: rgb(234 227 212 / 0.13);
+  --accent: #c9a15f; --accent-hover: #d1ae75; --accent-ink: #d8b577; --on-accent: #161209;
+  --mine: #c9a15f; --mine-ink: #161209;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --m-run: #d8b577; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
+  --font-sans: 'Schibsted Grotesk', 'Segoe UI', sans-serif; --font-head: 'Newsreader', Georgia, serif; --font-mono: 'Fragment Mono', Consolas, monospace; --w-head: 500;
+}
+
+[data-theme="soft"] {
+  color-scheme: light;
+  --ground: #f2e6d5; --side: #f8ede0; --float: #fbf4ea; --ink: #4a3b2d; --quiet: #69594a; --line: #d3c0a5; --edge: #91806b;
+  --hover: rgb(74 59 45 / 0.06); --on: rgb(74 59 45 / 0.1);
+  --accent: #e8813a; --accent-hover: #eb9356; --accent-ink: #8c4a1a; --on-accent: #2e1a0b;
+  --mine: #e8813a; --mine-ink: #2e1a0b;
+  --good: #0d683b; --warn: #805100; --bad: #af251d;
+  --m-run: #b0622c; --m-ask: #a76800; --m-good: #1e8952; --m-bad: #cc3a31;
+}
+
+[data-theme="pastel"] {
+  color-scheme: light;
+  --ground: #fdfbf7; --side: #ffffff; --float: #ffffff; --ink: #463e50; --quiet: #6b6376; --line: #e6d8ee; --edge: #968b9f;
+  --hover: rgb(255 158 206 / .16); --on: rgb(181 216 255 / .5);
+  --accent: #ff9ece; --accent-hover: #ffacd5; --accent-ink: #ae3a77; --on-accent: #3b2540;
+  --mine: #ff9ece; --mine-ink: #3b2540;
+  --good: #0e6f3f; --warn: #835300; --bad: #b3261e;
+  --m-run: #b26f90; --m-ask: #b26f00; --m-good: #1f8f55; --m-bad: #cc3a31;
 }
 
 [data-theme="cartograph"] {
   color-scheme: dark;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Tight', 'Segoe UI', sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Tight', 'Segoe UI', sans-serif;
-  --font-mono: 'SFMono-Regular', 'SF Mono', 'JetBrains Mono', Consolas, monospace;
-
-  --bg:        #0B0E10;
-  --bg-raised: #15191C;
-  --bg-sunken: #080A0C;
-  --bg-inset:  #1B2024;
-
-  --glass-bg:       rgba(19, 23, 26, 0.84);
-  --glass-border:   rgba(255, 255, 255, 0.075);
-  --glass-blur:     28px;
-
-  --fg:        #F4F1EA;
-  --fg-muted:  #B3B0A9;
-  --fg-subtle: #7E7D78;
-  --fg-faint:  #55585A;
-  --fg-invert: #111315;
-
-  --border:        rgba(255, 255, 255, 0.085);
-  --border-strong: rgba(255, 255, 255, 0.145);
-  --border-subtle: rgba(255, 255, 255, 0.052);
-
-  --accent:        #FF6B45;
-  --accent-hover:  #FF8566;
-  --accent-subtle: rgba(255, 107, 69, 0.13);
-  --accent-fg:     #160A06;
-
-  --success-subtle: rgba(100, 210, 174, 0.13);
-  --warning-subtle: rgba(247, 195, 95, 0.14);
-  --danger-subtle:  rgba(255, 99, 99, 0.14);
-  --info-subtle:    rgba(118, 190, 255, 0.13);
-
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 18px 48px rgba(0, 0, 0, 0.36);
-  --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.42);
-  --shadow-pop: 0 40px 120px rgba(0, 0, 0, 0.58);
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-
-  --btn-shadow-rest: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 1px 2px rgba(0, 0, 0, 0.30);
-  --btn-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px rgba(0, 0, 0, 0.34);
-  --btn-shadow-active: inset 0 1px 3px rgba(0, 0, 0, 0.45);
-  --btn-send-gradient: linear-gradient(180deg, #FF8061 0%, #FF5C34 100%);
-  --btn-send-glow: 0 8px 24px rgba(255, 91, 51, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  --ground: #0b0e10; --side: #0e1214; --float: #15191c; --ink: #f4f1ea; --quiet: #b3b0a9; --line: #2a3034; --edge: #636667;
+  --hover: rgb(244 241 234 / 0.07); --on: rgb(244 241 234 / 0.13);
+  --accent: #ff6b45; --accent-hover: #ff805f; --accent-ink: #ff8a6b; --on-accent: #160a06;
+  --mine: #e6e0d5; --mine-ink: #17191a;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --m-run: #ff8a6b; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
 }
 
-/* ============================================================ */
-
-/* ============================================================ */
-
-/* ============================================================
-   BASE ELEMENTS
-   ============================================================ */
-html, body {
-  font-family: var(--font-sans);
-  font-size: var(--fs-base);
-  line-height: var(--lh-normal);
-  color: var(--fg);
-  background: var(--bg);
-  font-feature-settings: 'ss01', 'ss02', 'cv01', 'cv02';
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+[data-theme="folio"] {
+  color-scheme: light;
+  --ground: #eeeae2; --side: #faf7f0; --float: #faf7f0; --ink: #302a35; --quiet: #625966; --line: #cfc4c9; --edge: #8c838b;
+  --hover: rgb(48 42 53 / 0.06); --on: rgb(48 42 53 / 0.1);
+  --accent: #713f63; --accent-hover: #613655; --accent-ink: #713f63; --on-accent: #ffffff;
+  --mine: #713f63; --mine-ink: #ffffff;
+  --good: #0d683b; --warn: #805100; --bad: #af251d;
+  --m-run: #713f63; --m-ask: #a76800; --m-good: #1e8952; --m-bad: #cc3a31;
+  --font-head: Georgia, 'Times New Roman', serif; --w-head: 500;
 }
 
-h1, .h1 {
-  font-family: var(--font-display);
-  font-size: var(--fs-5xl);
-  line-height: var(--lh-tight);
-  letter-spacing: var(--ls-tightest);
-  font-weight: 700;
-  margin: 0;
-}
-h2, .h2 {
-  font-family: var(--font-display);
-  font-size: var(--fs-3xl);
-  line-height: var(--lh-snug);
-  letter-spacing: var(--ls-tight);
-  font-weight: 700;
-  margin: 0;
-}
-h3, .h3 {
-  font-family: var(--font-sans);
-  font-size: var(--fs-xl);
-  line-height: var(--lh-snug);
-  letter-spacing: var(--ls-tight);
-  font-weight: 600;
-  margin: 0;
-}
-h4, .h4 {
-  font-family: var(--font-sans);
-  font-size: var(--fs-lg);
-  line-height: var(--lh-snug);
-  font-weight: 600;
-  margin: 0;
-}
-h5, .h5 {
-  font-family: var(--font-sans);
-  font-size: var(--fs-base);
-  line-height: var(--lh-snug);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: var(--ls-widest);
-  margin: 0;
+[data-theme="light"] {
+  color-scheme: light;
+  --ground: #ffffff; --side: #f5f5f7; --float: #ffffff; --ink: #0b0b0d; --quiet: #55555d; --line: #dedee3; --edge: #83838d;
+  --hover: rgb(11 11 13 / .05); --on: rgb(11 11 13 / .09);
+  --accent: #1556f0; --accent-hover: #0f47cc; --accent-ink: #1556f0; --on-accent: #ffffff;
+  --mine: #ebebed; --mine-ink: #0b0b0d;
+  --good: #0e6f3f; --warn: #835300; --bad: #b3261e;
+  --m-run: var(--accent-ink); --m-ask: var(--warn); --m-good: var(--good); --m-bad: var(--bad);
 }
 
-p, .p {
-  font-family: var(--font-sans);
-  font-size: var(--fs-base);
-  line-height: var(--lh-loose);
-  color: var(--fg);
-  margin: 0;
-}
+/* The names the parts already use, all pointing at the list above. It is on
+   the same element as data-theme, so it follows the theme. */
+:root {
+  --shadow: 0 16px 48px rgb(11 11 13 / .18);
+  --scrim: rgb(0 0 0 / .4);
+  --font-display: var(--font-head);
 
-code, pre, .code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  font-feature-settings: 'ss01', 'ss02', 'calt' 0;
-}
+  --bg: var(--ground);
+  --bg-raised: var(--float);
+  --bg-sunken: var(--side);
+  --bg-inset: var(--hover);
+  --glass-bg: var(--side);
+  --glass-border: var(--line);
 
-kbd {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  padding: 2px 6px;
-  border-radius: var(--r-sm);
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-xs);
-  color: var(--fg-muted);
-}
+  --fg: var(--ink);
+  --fg-muted: var(--quiet);
+  --fg-subtle: var(--quiet);
+  --fg-faint: var(--quiet);
+  --fg-invert: var(--ground);
 
-/* Selection uses the brand ember */
-::selection {
-  background: var(--accent-subtle);
-  color: var(--fg);
+  --border: var(--line);
+  --border-strong: var(--edge);
+  --border-subtle: var(--line);
+
+  --accent-fg: var(--on-accent);
+  --accent-subtle: color-mix(in srgb, var(--accent-ink) 12%, transparent);
+  --accent-strong: var(--accent-hover);
+  --success: var(--good);  --success-subtle: color-mix(in srgb, var(--good) 14%, transparent);
+  --warning: var(--warn);  --warning-subtle: color-mix(in srgb, var(--warn) 14%, transparent);
+  --danger: var(--bad);    --danger-subtle: color-mix(in srgb, var(--bad) 14%, transparent);
+  --info: var(--accent-ink); --info-subtle: var(--accent-subtle);
+
+  --shadow-xs: 0 0 #0000; --shadow-sm: 0 0 #0000; --shadow-md: 0 0 #0000;
+  --shadow-lg: var(--shadow); --shadow-pop: var(--shadow); --shadow-inset: 0 0 #0000;
+  --btn-shadow-rest: 0 0 #0000; --btn-shadow-hover: 0 0 #0000; --btn-shadow-active: 0 0 #0000;
+  --btn-send-gradient: var(--accent);
+
+  --ease-out: var(--ease);
+  --ease-in-out: cubic-bezier(.6, 0, .4, 1);
+  --ease-spring: var(--ease);
+  --ease-elastic: var(--ease);
+  --ease-bounce: var(--ease);
+  --ease-fluid: cubic-bezier(.16, 1, .3, 1);
+  --dur-fast: var(--fast);
+  --dur-base: var(--slow);
+  --dur-slow: 360ms;
+  --dur-spring: var(--slow);
+}
+:is([data-theme="dark"], [data-theme="dim"], [data-theme="opal"], [data-theme="amaranth"], [data-theme="aperture-dark"], [data-theme="atelier"], [data-theme="cartograph"]) { --shadow: 0 16px 48px rgb(0 0 0 / .6); }
+
+@layer app {
+  html, body {
+    font: var(--body);
+    color: var(--ink);
+    background: var(--ground);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  h1, .h1 { font: var(--large); letter-spacing: -.02em; }
+  h2, .h2 { font: var(--title); }
+  h3, .h3 { font: var(--read-b); }
+  p { margin: 0; }
+  ::selection { background: var(--accent-subtle); color: var(--ink); }
+  h4, .h4, h5, .h5 { font: var(--body-m); }
+  code, pre, kbd, samp { font: var(--code); }
 }

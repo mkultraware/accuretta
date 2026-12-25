@@ -19,6 +19,11 @@ from accuretta.agent.history_fold import _summary_trigger_limit
 from accuretta.agent.native_tools import _native_tools_broken
 from accuretta.agent.native_tools import _text_tools_prompt
 from accuretta.agent.rolling_summary import _log_compact
+from accuretta.agent.project_rules import project_rules
+from accuretta.agent.steady_head import UPDATE as _HEAD_UPDATE
+from accuretta.agent.steady_head import hold_prompt_head
+from accuretta.agent.steady_head import with_head_update
+from accuretta.agent.system_prompt import active_project_prompt
 from accuretta.agent.system_prompt import build_system_prompt
 from accuretta.agent.tool_bundles import _auto_unlock_bundles
 from accuretta.agent.tool_bundles import _restore_chat_bundles
@@ -204,8 +209,13 @@ def _run_discord_turn(user_text: str, chat_id: str, use_tools: bool) -> str:
                 except Exception:
                     traceback.print_exc()
             _set_current_chat(chat_id)
+            prompt_head = hold_prompt_head(chat, "", active_project_prompt(chat), project_rules(chat))   # steady_head
+            save_json(CHATS_FILE, chats)
             system_prompt = build_system_prompt(include_tools=True, chat_mode="agent",
-                                                include_tool_list=_text_tools)
+                                                include_tool_list=_text_tools,
+                                                date_text=prompt_head["date"],
+                                                project_text=prompt_head["project"],
+                                                rules_text=prompt_head["rules"])
             # Mission block + pins are not spliced here; run_chat_turn appends them after
             # the history (see its volatile-tail block). Only the rolling summary and the
             # static pin_note nudge stay in the system prompt.
@@ -226,6 +236,8 @@ def _run_discord_turn(user_text: str, chat_id: str, use_tools: bool) -> str:
             if role not in ("user", "assistant", "tool"):
                 continue
             out = {"role": role, "content": m.get("content", "") or ""}
+            if role == "user" and use_tools and m.get(_HEAD_UPDATE):
+                out = with_head_update(out, m[_HEAD_UPDATE])
             if role == "assistant" and m.get("tool_calls"):
                 out["tool_calls"] = m["tool_calls"]
             if role == "tool":

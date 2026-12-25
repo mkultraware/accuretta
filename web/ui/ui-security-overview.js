@@ -5,7 +5,7 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["security-overview"] = ({
-  $, $$, api, autoResize, closeSettings, closeUsageStats, createDotBoard, esc, loadChats, selectChat, toast,
+  $, $$, api, autoResize, closeSettings, closeUsageStats, createDotBoard, esc, hideToast, loadChats, selectChat, toast,
 }) => {
   // How long each source stays on the display: time for its picture, or just for its word
   // when a scan runs on schedule while the page happens to be open.
@@ -257,6 +257,13 @@ window.Acc.sections["security-overview"] = ({
     if (next.scan?.status !== "scanning" && data?.scan?.done && !next.scan?.done) next.scan = { ...next.scan, done: data.scan.done, total: data.scan.total };
     const scanning = next.scan?.status === "scanning";
     data = next;
+    // the sidebar says how many wait, whatever page is open
+    const waiting = (data.alerts || []).length, mark = $("#sb-sec-count");
+    if (mark) {
+      mark.hidden = !waiting;
+      mark.innerHTML = `${waiting}<span class="sr-only"> to check</span>`;
+      mark.parentElement.title = waiting ? `Security overview, ${waiting} to check` : "Security overview";
+    }
     const refresh = $("#btn-refresh-security");
     if (refresh) refresh.disabled = scanning;
     if (!isOpen()) { /* only the popup below */ }
@@ -346,28 +353,24 @@ window.Acc.sections["security-overview"] = ({
   }
 
   // ---------- the note that comes up while you work ----------
+  // One line at the message box. Any answer counts as seen, so it doesn't come back.
+  let attentionShown = "";
   function renderSecurityAttention(attention) {
-    const popup = $("#security-attention"), body = $("#security-attention-body");
-    if (!popup || !body) return;
     const alerts = attention?.alerts || [];
-    popup.hidden = !alerts.length;
-    const html = alerts.map(alert => {
-      const [dots, words] = LEVELS[alert.severity] || LEVELS.low;
-      return `<div class="sa-item" data-id="${esc(alert.id || "")}" data-sev="${esc(alert.severity || "low")}">
-        <span class="so-dots" role="img" aria-label="${words}">${[0, 1, 2].map(d => `<i class="${d < dots ? "on" : ""}"></i>`).join("")}</span>
-        <div><strong>${esc(alert.title || "Something to check")}</strong><p>${esc(String(alert.detail || "").split("Command: ")[0])}</p>
-          <button type="button" class="is-main" data-see>Show me</button><button type="button" data-ask>Ask a model</button></div>
-      </div>`;
-    }).join("");
-    if (body._html !== html) { body._html = html; body.innerHTML = html; }
-  }
-  function onAttentionClick(event) {
-    const button = event.target.closest("button");
-    if (!button) return;
-    $("#security-attention").hidden = true;
-    if (button.matches("[data-ask]")) openSecurityInvestigation(button.closest("[data-id]").dataset.id, button);
-    if (button.matches("[data-see]")) openSecurityOverview();    // opening the page counts as seen
-    else ackSecurityAttention();
+    const ids = alerts.map(alert => alert.id || alert.title).join("|");
+    if (ids === attentionShown) return;
+    attentionShown = ids;
+    if (!alerts.length || isOpen()) return hideToast("security-attention");
+    const one = alerts.length === 1 ? alerts[0] : null;
+    window.Acc.notice({
+      kind: "ask", key: "security-attention",
+      text: one ? one.title || "Something on this PC to check" : `${alerts.length} things on this PC to check`,
+      acts: [
+        { label: "Show me", run: openSecurityOverview },
+        ...(one ? [{ label: "Ask a model", run: () => { ackSecurityAttention(); openSecurityInvestigation(one.id, null); } }] : []),
+      ],
+      onClose: ackSecurityAttention,
+    });
   }
   async function ackSecurityAttention() {
     try {
@@ -481,6 +484,17 @@ window.Acc.sections["security-overview"] = ({
     page.setAttribute("aria-hidden", "true");
     board?.stop();
   }
+  // Security, Support and Usage open beside the sidebar. Going to a chat, a file or
+  // a new session from there closes whichever is open.
+  function closePages() {
+    closeSecurityOverview();
+    closeFaq();
+    closeUsageStats();
+  }
+  window.Acc.closePages = closePages;
+  document.addEventListener("click", (e) => {
+    if (e.target.closest?.("#sidebar :is(.chatrow, .ws-file, .tree-row, #btn-new-chat), .palette-item")) closePages();
+  }, true);
   // Escape closes the dialog first, then the page.
   const escapeSecurityOverview = () => { if (!closeSecurityWatchDialog()) closeSecurityOverview(); };
 
@@ -555,14 +569,13 @@ window.Acc.sections["security-overview"] = ({
     try {
       const r = await api("/api/github/status");
       if (r && r.connected && r.login) {
-        badge.textContent = `connected as ${r.login}`;
-        badge.style.color = "var(--mint-3)";
+        badge.textContent = `Connected as ${r.login}`;
       } else {
-        badge.textContent = "not connected";
+        badge.textContent = "Not connected";
         badge.style.color = "";
       }
     } catch {
-      badge.textContent = "not connected";
+      badge.textContent = "Not connected";
       badge.style.color = "";
     }
   }
@@ -570,6 +583,20 @@ window.Acc.sections["security-overview"] = ({
   // Collapse the finished work (thinking + tools) under one "Worked for Xs"
   // line, only when tools ran; a pure Q&A turn keeps "Thought for Xs". The
   // think-header caret folds both.
+  // The finish says it twice within a moment (the last event, then the turn's end): once
+  // counted, the seconds stay, so the line doesn't change under the reader's eyes.
+  function workedSecs(row) {
+    if (row._worked && Date.now() - row._worked.at < 2000) return row._worked.secs;
+    const secs = row._workStart ? Math.max(1, Math.round((Date.now() - row._workStart) / 1000)) : 0;
+    row._worked = { secs, at: Date.now() };
+    return secs;
+  }
+  function workedLabel(row) {
+    const secs = row?.querySelector(".bubble-col .tool-group") ? workedSecs(row) : 0;
+    if (!secs) return "";
+    return `Worked for ${secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}`;
+  }
+  window.Acc.workedLabel = workedLabel;
   function collapseWorkBlock(row) {
     if (!row) return;
     const col = row.querySelector(".bubble-col");
@@ -577,19 +604,16 @@ window.Acc.sections["security-overview"] = ({
     const group = col && col.querySelector(".tool-group");
     if (!think || !group) return;
     const title = think.querySelector(".think-title");
-    const secs = row._workStart ? Math.max(1, Math.round((Date.now() - row._workStart) / 1000)) : 0;
-    if (title && secs > 0) {
-      const fmt = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
-      // The tool card underneath already says how many tools ran.
-      title.textContent = `Worked for ${fmt}`;
-      title.classList.remove("shimmer");
-    }
+    const secs = workedSecs(row), label = workedLabel(row);
+    // The tool card underneath already says how many tools ran.
+    if (title && label && title.textContent !== label) window.Acc.settleThinking(think, label);
     think.classList.add("has-worklog");
+    window.Acc.planTook?.(row, secs);
     const caret = think.querySelector(".think-caret");
     if (caret) caret.className = `ph ph-caret-${group.classList.contains("collapsed") ? "right" : "down"} think-caret`;
   }
   return {
-    onAttentionClick, loadSecurityOverview, refreshSecurityOverview, openSecurityOverview,
+    loadSecurityOverview, refreshSecurityOverview, openSecurityOverview,
     closeSecurityOverview, escapeSecurityOverview,
     filterFaq, syncFaqNav, openFaq, openFaqAt, closeFaq, refreshGitHubStatus, collapseWorkBlock,
   };

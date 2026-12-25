@@ -102,12 +102,14 @@ window.Acc.sections["desktop-kill-switch"] = ({
   }
 
   async function deleteChat(id) {
+    const chat = state.chats?.chats?.[id];
+    const folder = String(chat?.github_worktree?.repo || chat?.project_workspace?.name || "").trim();
     const ok = await confirmModal({
-      title: "Delete session",
-      message: "This deletes the session and all its saved versions. This can't be undone.",
-      confirmText: "Delete",
+      title: `Delete “${chat?.title && chat.title !== "new session" ? chat.title : "New session"}”?`,
+      message: `The chat, its previews and its undo steps are removed from this PC. ${folder ? `Files in ${folder} stay. ` : ""}This can’t be undone.`,
+      confirmText: "Delete session",
+      cancelText: "Keep it",
       danger: true,
-      icon: "ph-trash",
     });
     if (!ok) return;
     await fetch(`/api/chats/${id}`, { method: "DELETE" });

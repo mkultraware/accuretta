@@ -29,7 +29,7 @@ window.Acc.sections["sandbox"] = ({ $, api, esc }) => {
         clearInterval(_sbxPoll); _sbxPoll = null;
       }
     } catch (e) {
-      _sbxChip("error", "unavailable");
+      _sbxChip("error", "Could not be checked");
     }
   }
 
@@ -41,12 +41,12 @@ window.Acc.sections["sandbox"] = ({ $, api, esc }) => {
     const testBtn = $("#btn-sandbox-test");
     const rmBtn = $("#btn-sandbox-remove");
 
-    if (busy) _sbxChip("installing", p.step || "setting up…");
-    else if (st.state === "ready") _sbxChip("ready", "ready");
+    if (busy) _sbxChip("installing", p.step || "Setting up…");
+    else if (st.state === "ready") _sbxChip("ready", "Ready");
     else if (st.state === "no_wsl") _sbxChip("no_wsl", "WSL not installed");
-    else if (st.state === "needs_hardening") _sbxChip("warn", "security update required");
-    else if (st.state === "present_unprovisioned") _sbxChip("warn", "needs provisioning");
-    else _sbxChip("off", "not set up");
+    else if (st.state === "needs_hardening") _sbxChip("warn", "Needs a security update");
+    else if (st.state === "present_unprovisioned") _sbxChip("warn", "Needs setting up");
+    else _sbxChip("off", "Not set up");
 
     if (setupBtn) {
       setupBtn.disabled = busy || st.state === "no_wsl";
@@ -81,7 +81,7 @@ window.Acc.sections["sandbox"] = ({ $, api, esc }) => {
             desc = $("#sandbox-card-desc"), log = $("#sandbox-card-log");
       if (icon) icon.className = "ph ph-warning-circle";
       if (title) title.textContent = "Setup failed";
-      if (desc) desc.innerHTML = '<span style="color:var(--danger);">' + esc(p.error) + '</span>';
+      if (desc) desc.innerHTML = '<span class="reply-error">' + esc(p.error) + '</span>';
       if (log) log.style.display = "none";
     } else if (row) {
       row.style.display = "none";

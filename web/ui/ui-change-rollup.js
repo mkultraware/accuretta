@@ -68,7 +68,7 @@ window.Acc.sections["change-rollup"] = ({
     let label = host.querySelector(".workflow-location");
     if (!label) { label = document.createElement("div"); label.className = "workflow-location"; host.appendChild(label); }
     const folder = chat?.github_worktree?.path || chat?.project_workspace?.path || state.workspace?.folders?.[0];
-    const device = $("#execution-target-select")?.selectedOptions[0]?.textContent || "Inference PC";
+    const device = $("#execution-target-select")?.selectedOptions[0]?.textContent || "This PC";
     const name = folder ? String(folder).replace(/[\\/]+$/, "").split(/[\\/]/).pop() : "No workspace selected";
     label.textContent = `${name} · ${device}`;
     label.title = `${folder || "No workspace selected"} · Actions run on ${device}`;
@@ -228,17 +228,52 @@ window.Acc.sections["change-rollup"] = ({
     const button = document.createElement("button"); button.type="button";
     // Phones show only the stopped and failed ones under a reply (phone.css).
     button.className = "task-handoff" + (row._notificationCancelled ? " is-stopped" : row._notificationFailed ? " is-failed" : "");
-    button.textContent = row._notificationCancelled ? "Stopped · Review saved work" : row._notificationFailed ? "Task failed · Review saved work" : "Task details · Changes and checks";
+    button.textContent = row._notificationCancelled || row._notificationFailed ? "See what was saved" : "Task details";
     button.onclick=()=>showTaskDetails(chatId);
     (row.querySelector(".bubble-col") || row).appendChild(button);
   }
+
+  // The second pane shows one thing at a time: Preview, Code or Changes.
+  function enterChanges() {
+    app.classList.remove("preview-collapsed");
+    $("#preview")?.classList.add("shows-changes");
+    $("#btn-view-changes")?.classList.add("active");
+    $("#btn-view-preview")?.classList.remove("active");
+    $("#btn-view-code")?.classList.remove("active");
+  }
+  function leaveChanges() {
+    const pane = $("#preview");
+    if (!pane?.classList.contains("shows-changes")) return;
+    pane.classList.remove("shows-changes");
+    pane.querySelectorAll(".task-review-dialog.is-pane, .changes-none").forEach(el => el.remove());
+    $("#btn-view-changes")?.classList.remove("active");
+    $(state.view === "code" ? "#btn-view-code" : "#btn-view-preview")?.classList.add("active");
+  }
+  function showChanges() {
+    // a task that just ended is newer than the list the chat was opened with
+    const live = window.Acc.latestChanges;
+    const latest = live?.chatId === state.chatId ? live.evt : (state.chats?.chats?.[state.chatId]?.undo_turns || []).at(-1);
+    if (latest) return reviewTaskChanges(latest, state.chatId);
+    leaveChanges();
+    const none = document.createElement("div");
+    none.className = "preview-empty changes-none";
+    none.innerHTML = '<div class="h">No changes yet</div><div class="s">Files this chat changes are listed here, line by line.</div>';
+    $("#preview-top-pane")?.appendChild(none);
+    enterChanges();
+  }
+  window.Acc.leaveChanges = leaveChanges;
+  window.Acc.showChanges = showChanges;
 
   async function reviewTaskChanges(evt, chatId) {
     // Diff review workspace: a persistent two-pane reviewer for this task's
     // recorded edits. Left rail = changed files with per-file verdicts;
     // right = hunk-annotated unified diff with line numbers and hunk nav.
-    const dialog = document.createElement("dialog");
-    dialog.className = "task-review-dialog diff-workspace";
+    // With room beside the chat it is the pane's Changes view; on a narrow
+    // window it is a window of its own.
+    const inPane = window.matchMedia("(min-width: 840px)").matches && !!$("#preview-top-pane");
+    if (inPane) leaveChanges();
+    const dialog = document.createElement(inPane ? "section" : "dialog");
+    dialog.className = "task-review-dialog diff-workspace" + (inPane ? " is-pane" : "");
     dialog.setAttribute("aria-label", "Review task changes");
     dialog.innerHTML = `
       <header class="dw-head">
@@ -269,10 +304,16 @@ window.Acc.sections["change-rollup"] = ({
           <div class="dw-diff" aria-label="Before and after diff"></div>
         </section>
       </div>`;
-    document.body.appendChild(dialog);
+    if (inPane) {
+      dialog.close = leaveChanges;
+      $("#preview-top-pane").appendChild(dialog);
+      enterChanges();
+    } else {
+      document.body.appendChild(dialog);
+      dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      dialog.showModal();
+    }
     dialog.querySelector(".task-review-close").onclick = () => dialog.close();
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    dialog.showModal();
 
     const status = dialog.querySelector(".dw-status");
     const sub = dialog.querySelector(".dw-sub");
@@ -337,7 +378,7 @@ window.Acc.sections["change-rollup"] = ({
         const c = document.createElement("span"); c.className = "dwl-c"; c.textContent = body;
         if (mark === "+") { row.className = "dwl dwl-add"; m.textContent = "+"; g1.textContent = ""; g2.textContent = String(newNo++); }
         else if (mark === "-") { row.className = "dwl dwl-del"; m.textContent = "−"; g1.textContent = String(oldNo++); g2.textContent = ""; }
-        else { row.className = "dwl dwl-ctx"; m.textContent = " "; g1.textContent = String(oldNo++); g2.textContent = String(newNo++); c.textContent = line; }
+        else { row.className = "dwl dwl-ctx"; m.textContent = " "; g1.textContent = String(oldNo++); g2.textContent = String(newNo++); }
         row.append(g1, g2, m, c);
         diffHost.appendChild(row);
       }
@@ -383,9 +424,9 @@ window.Acc.sections["change-rollup"] = ({
         btn.setAttribute("role", "option");
         btn.dataset.index = String(index);
         const tags = [
-          file.created ? '<span class="tc-tag tc-new">new</span>' : "",
-          file.removed ? '<span class="tc-tag tc-del-tag">deleted</span>' : "",
-          meta.undone || evt.undone ? '<span class="tc-tag">undone</span>' : "",
+          file.created ? '<span class="tc-tag tc-new">New</span>' : "",
+          file.removed ? '<span class="tc-tag tc-del-tag">Deleted</span>' : "",
+          meta.undone || evt.undone ? '<span class="tc-tag">Undone</span>' : "",
         ].filter(Boolean).join("");
         const stats = file.text_diff === false
           ? "File changed"
@@ -444,12 +485,13 @@ window.Acc.sections["change-rollup"] = ({
 
     function renderFile(file) {
       currentFile = file;
-      nameEl.textContent = file.path || file.name;
+      nameEl.textContent = taskFileLocation(file)?.rel || file.name;
+      nameEl.title = file.path || file.name;
       const notes = [file.created ? "Created" : file.removed ? "Deleted" : "Modified"];
       if (file.before_size != null && file.after_size != null) notes.push(`${humanBytes(file.before_size)} → ${humanBytes(file.after_size)}`);
-      if (file.changed_since) notes.push("The workspace file changed after this task — this diff is the saved record.");
+      if (file.changed_since) notes.push("The file changed again after this task. This is what the task did.");
       if (file.notice) notes.push(file.notice);
-      if (file.truncated) notes.push("Large diff: only the first portion is shown.");
+      if (file.truncated) notes.push("Only the first part of a long change is shown.");
       status.textContent = notes.join(" · ");
 
       const meta = evtFiles[selected] || {};
@@ -473,7 +515,7 @@ window.Acc.sections["change-rollup"] = ({
           if (railBtn) {
             const tag = document.createElement("span");
             tag.className = "tc-tag";
-            tag.textContent = "undone";
+            tag.textContent = "Undone";
             railBtn.querySelector(".dw-file-row").appendChild(tag);
           }
           syncRailSelection();

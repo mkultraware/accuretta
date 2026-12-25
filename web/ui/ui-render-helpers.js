@@ -7,14 +7,14 @@ window.Acc.sections["render-helpers"] = ({
   $, $$, _MENTION_RE, activateTerminalTab, addClientFiles, addImageFiles,
   addMemoryFromInput, addWorkspaceFolder, api, app, appearanceDraft, applyAutoTune, applyMobileTab,
   applyTheme, applyViewport, autoResize, clearCmdHistory, clearConsole, closeCmdHistory, closeFaq,
-  closePalette, closeSecurityOverview, escapeSecurityOverview, onAttentionClick,
+  closePalette, closeSecurityOverview, escapeSecurityOverview,
   closeSettings, closeUsageStats, collectAndSaveSettings, confirmModal,
-  copyText, ctxPopoverOpen, drawUsageMark, fillAppearanceColors, filterFaq, getCodeText,
+  copyText, ctxPopoverOpen, deleteChat, drawUsageMark, stripMentionRefs, fillAppearanceColors, filterFaq, getCodeText,
   ghActivityClose, ghActivityOpen, handleShortcutKeydown, hideMentionMenu,
   initChatJumpButton, initEmailSettings, initProjectPicker, initProjectScope, isMobile,
   loadClientContext, loadCmdHistory, loadMemories, loadModelByPath, loadModelHealth, loadSettings,
   loadUsageStats, loadWorkspaceFiles, markLoadControlTouched, mentionMenuKeydown, newChat,
-  nextTheme, openCmdHistory, openFaq, openFaqAt, openPalette, openSecurityOverview,
+  openCmdHistory, openFaq, openFaqAt, openPalette, openSecurityOverview,
   openSettings, openUsageStats, paletteCommit, paletteMove,
   persistUiPreference, pickedPath, playCue, previewAppearanceColors, previewWorkspaceHtml,
   previewWorkspaceMarkdown, previewWorkspaceSource, reflectIdeToggles, refreshDesktopStatus,
@@ -164,13 +164,12 @@ window.Acc.sections["render-helpers"] = ({
     if (!tools || !menu || !wrap) return;
     const mobile = isMobile();
     // Phones drop the strip above the box (CSS); its folder chip moves into the
-    // header's status line under the chat title ("shop-site · working"), and
-    // the model joins the box's bottom row after + (phone.css lays them out).
+    // box's bottom row, after the access level, and the model joins it there.
     const projectChip = document.getElementById("project-chip");
     const projectStrip = document.querySelector(".composer-projects");
-    const phoneStatus = document.getElementById("m-chat-status");
-    if (projectChip && projectStrip && phoneStatus) {
-      if (mobile && projectChip.parentNode !== phoneStatus) phoneStatus.prepend(projectChip);
+    const access = tools.querySelector(".perms-control");
+    if (projectChip && projectStrip && access) {
+      if (mobile && projectChip.previousElementSibling !== access) access.after(projectChip);
       else if (!mobile && projectChip.parentNode !== projectStrip) projectStrip.prepend(projectChip);
     }
     const modelGroup = document.querySelector(".wb-model-group");
@@ -221,11 +220,29 @@ window.Acc.sections["render-helpers"] = ({
     applyMobileToolbarLayout();
   }
 
+  // The chat on screen as a Markdown file: what you wrote and what came back,
+  // without the model's own notes and tool traffic.
+  function exportChat() {
+    const chat = state.chats?.chats?.[state.chatId];
+    const said = (state.messages || []).filter(m => !m.invisible && !m._internal && !m.tool_calls
+      && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim());
+    if (!said.length) { toast("This chat has nothing to export yet.", "info", 2600, "export-chat"); return; }
+    const title = String(chat?.title || "Accuretta chat").trim();
+    const text = `# ${title}\n\n` + said.map(m => `## ${m.role === "user" ? "You" : "Accuretta"}\n\n${
+      (m.role === "user" ? stripMentionRefs(m.content) : m.content.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "")).trim()}\n`).join("\n");
+    const name = (title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "chat").slice(0, 60) + ".md";
+    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Saved as ${name} in Downloads.`, "ok", 3200, "export-chat");
+  }
+
   // ===== TOPBAR MORE-MENU =====
-  // Collects the low-frequency topbar buttons into one labeled menu.
-  // github/cmd-history/session-desktop keep their ids (their click listeners and
-  // the mobile menu's .click() dispatch still work); the task-details entry
-  // proxies the always-visible topbar button.
+  // Collects the low-frequency topbar buttons into one menu.
+  // github/cmd-history/session-desktop keep their ids and click listeners; the
+  // task-details entry proxies its topbar button.
   function wireTopbarMore() {
     const btn = document.getElementById("btn-topbar-more");
     const menu = document.getElementById("topbar-more-menu");
@@ -256,6 +273,12 @@ window.Acc.sections["render-helpers"] = ({
       menu.classList.toggle("open", willOpen);
       btn.setAttribute("aria-expanded", String(willOpen));
       if (willOpen) {
+        // On a phone the top row has no room for where commands run, so it is here.
+        const where = document.getElementById("execution-target-select");
+        const item = menu.querySelector('[data-more="target"]');
+        menu.querySelector('[data-more="pane"]').hidden = !isMobile();
+        item.hidden = !(isMobile() && where?.options.length > 1);
+        item.querySelector("span").textContent = `Commands run on ${where?.selectedOptions[0]?.textContent?.trim() || "This PC"}`;
         positionMenu();
         requestAnimationFrame(positionMenu);
       }
@@ -263,8 +286,19 @@ window.Acc.sections["render-helpers"] = ({
     menu.addEventListener("click", (e) => {
       const item = e.target.closest(".mm-item");
       if (!item) return;
-      if (item.dataset.more === "task-details") $("#btn-task-details")?.click();
+      const act = item.dataset.more;
       close();
+      if (act === "task-details") $("#btn-task-details")?.click();
+      else if (act === "terminal") $("#wb-sb-terminal")?.click();
+      else if (act === "pane") app.classList.remove("preview-collapsed");
+      else if (act === "export") exportChat();
+      else if (act === "target") {
+        const where = document.getElementById("execution-target-select");
+        where.selectedIndex = (where.selectedIndex + 1) % where.options.length;
+        where.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      else if (act === "delete" && state.chatId) deleteChat(state.chatId);
+      else if (act === "shutdown") $("#btn-shutdown-side")?.click();
     });
     document.addEventListener("click", (e) => {
       if (!menu.contains(e.target) && !btn.contains(e.target)) close();
@@ -340,7 +374,8 @@ window.Acc.sections["render-helpers"] = ({
           && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("[data-tip]") === anchor)) hide();
     });
     ["scroll", "resize", "click", "keydown"].forEach((name) => {
-      document.addEventListener(name, hide, name === "scroll" ? { capture: true, passive: true } : undefined);
+      // capture: a button that opens a menu stops its click from bubbling
+      document.addEventListener(name, hide, { capture: true, passive: true });
     });
   }
   function wireEvents() {
@@ -408,7 +443,6 @@ window.Acc.sections["render-helpers"] = ({
       if (btnLabel) btnLabel.textContent = "Compact now";
     });
     $("#btn-settings").addEventListener("click", openSettings);
-    $("#btn-settings-m")?.addEventListener("click", openSettings);
     $("#btn-close-settings").addEventListener("click", closeSettings);
     $("#set-offline-mode").addEventListener("change", async e => {
       try {
@@ -451,7 +485,6 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-security-overview")?.addEventListener("click", openSecurityOverview);
     $("#btn-close-security")?.addEventListener("click", closeSecurityOverview);
     $("#btn-refresh-security")?.addEventListener("click", refreshSecurityOverview);
-    $("#security-attention")?.addEventListener("click", onAttentionClick);
     $("#btn-close-cmd-history")?.addEventListener("click", closeCmdHistory);
     $("#cmd-history-scrim")?.addEventListener("click", closeCmdHistory);
     $("#btn-cmd-history-refresh")?.addEventListener("click", loadCmdHistory);
@@ -482,7 +515,6 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-shutdown-side")?.addEventListener("click", openShutdown);
     // The generic .mm-item handler closes the menu; closeMobileMenu() never
     // existed, so this used to throw before the dialog opened.
-    $$('[data-mm="shutdown"]').forEach(el => el.addEventListener("click", () => { openShutdown(); }));
     $("#btn-close-shutdown")?.addEventListener("click", closeShutdown);
     $("#shutdown-scrim")?.addEventListener("click", closeShutdown);
     
@@ -502,91 +534,35 @@ window.Acc.sections["render-helpers"] = ({
       window.close();
       setTimeout(() => {
         document.body.innerHTML = '<main style="min-height:100vh;display:grid;place-items:center;'
-          + 'font:15px/1.6 system-ui,sans-serif;color:var(--text,#888);background:var(--bg,transparent);text-align:center;padding:24px">'
-          + '<div><p style="margin:0 0 6px;font-weight:600">Accuretta has shut down.</p>'
-          + '<p style="margin:0;opacity:.75">You can close this tab.</p></div></main>';
+          + 'font:14px/20px Inter,system-ui,sans-serif;color:var(--ink,#888);background:var(--ground,transparent);text-align:center;padding:24px">'
+          + '<div><p style="margin:0 0 8px;font-weight:600">Accuretta has shut down.</p>'
+          + '<p style="margin:0">You can close this tab.</p></div></main>';
       }, 400);
     }
     
+    // While it saves, one line stands where the buttons were, so the window keeps its size.
+    function shutdownState(icon, text) {
+      const line = $("#shutdown-state"), busy = icon === "ph-circle-notch wb-spin";
+      if (!line) return;
+      line.innerHTML = `<i class="ph ${icon}" aria-hidden="true"></i><span></span>`;
+      line.lastElementChild.textContent = text;
+      line.dataset.state = busy ? "busy" : icon === "ph-check" ? "done" : "failed";
+      for (const btn of document.querySelectorAll("#shutdown-actions .btn")) btn.disabled = line.dataset.state !== "failed";
+    }
+
     $("#btn-shutdown-save")?.addEventListener("click", async () => {
-      const btnSave = $("#btn-shutdown-save");
-      const btnNoSave = $("#btn-shutdown-no-save");
-      const loader = $("#shutdown-loader");
-      const actions = $("#shutdown-actions");
-      
-      btnSave.disabled = true;
-      btnNoSave.disabled = true;
-      loader.classList.remove("hidden");
-      
-      // Hide actions menu smoothly
-      if (actions) {
-        actions.style.opacity = "0.3";
-        actions.style.pointerEvents = "none";
-        actions.style.transition = "opacity 0.25s ease";
-      }
-      
-      // Animate text sequence
-      const statusText = loader.querySelector("p");
-      const steps = [
-        "Analyzing session changes...",
-        "Writing memory database...",
-        "Stopping model runner...",
-        "Finalizing shutdown..."
-      ];
-      let stepIdx = 0;
-      const interval = setInterval(() => {
-        if (stepIdx < steps.length - 1) {
-          stepIdx++;
-          if (statusText) {
-            statusText.style.opacity = "0";
-            setTimeout(() => {
-              statusText.textContent = steps[stepIdx];
-              statusText.style.opacity = "1";
-            }, 200);
-          }
-        }
-      }, 1100);
-      
+      shutdownState("ph-circle-notch wb-spin", "Writing the summary…");
       try {
         const res = await api("/api/shutdown", { method: "POST", body: JSON.stringify({ save: true, messages: state.messages }) });
         if (!res?.ok) throw new Error(res?.error || "The bridge did not confirm the shutdown");
       } catch (e) {
         console.error("Shutdown save failed", e);
-        clearInterval(interval);
-        btnSave.disabled = false;
-        btnNoSave.disabled = false;
-        if (actions) {
-          actions.style.opacity = "1";
-          actions.style.pointerEvents = "auto";
-        }
-        loader.textContent = "Could not save. Please retry, or choose Close Without Saving.";
+        shutdownState("ph-warning-circle", "The summary could not be saved. Try again, or close without it.");
         return;
       }
-      
-      clearInterval(interval);
       window.__allowClose = true;
-      
-      // Transition to success state
-      if (loader) {
-        loader.style.opacity = "0";
-        setTimeout(() => {
-          loader.innerHTML = `
-            <div style="display:grid;place-items:center;color:var(--accent);margin-bottom:0.5rem;">
-              <canvas class="agent-orb shutdown-orb" width="80" height="80" data-state="working" aria-hidden="true"></canvas>
-            </div>
-            <p style='color: var(--accent); font-weight: 600; font-size: 1.1em; animation: fade-in-up 0.4s ease both;'>Saved. Closing Accuretta…</p>
-          `;
-          loader.style.opacity = "1";
-          if (window.AccurettaOrb) {
-            setTimeout(() => window.AccurettaOrb.setState(loader, "done"), 650);
-          } else {
-            loader.querySelector("canvas")?.replaceWith(Object.assign(document.createElement("i"), { className: "ph ph-check-circle" }));
-          }
-        }, 300);
-      }
-      
-      // Wait 1.8 seconds so the user can see the checkmark, then close
-      setTimeout(closeAfterShutdown, 1800);
+      shutdownState("ph-check", "Saved. Closing Accuretta…");
+      setTimeout(closeAfterShutdown, 1200);   // long enough to read
     });
 
     window.addEventListener("beforeunload", (e) => {
@@ -603,7 +579,7 @@ window.Acc.sections["render-helpers"] = ({
       try {
         await collectAndSaveSettings();
       } catch (error) {
-        toast("settings were not saved: " + (error.message || error), "error", 7000);
+        toast("Settings were not saved: " + (error.message || error), "error", 7000);
       }
     });
     $("#btn-reset-shortcuts")?.addEventListener("click", () => {
@@ -612,7 +588,7 @@ window.Acc.sections["render-helpers"] = ({
       wbRefreshShortcutHints();
       renderShortcutSettings();
       persistUiPreference({ keyboard_shortcuts: {} });
-      toast("keyboard shortcuts restored to defaults", "ok", 1800);
+      toast("Keyboard shortcuts restored to defaults", "ok", 1800);
     });
     $("#set-theme")?.addEventListener("change", async e => {
       const next = e.target.value;
@@ -622,7 +598,7 @@ window.Acc.sections["render-helpers"] = ({
         fillAppearanceColors();
       } catch (error) {
         e.target.value = state.settings.theme || "light";
-        toast("theme was not saved: " + error.message, "error", 5000);
+        toast("Theme was not saved: " + error.message, "error", 5000);
       }
     });
     document.querySelectorAll('.appearance-colors input').forEach(input => input.addEventListener('input', previewAppearanceColors));
@@ -635,8 +611,8 @@ window.Acc.sections["render-helpers"] = ({
           await saveSettings({ custom_palettes: palettes });
           applyTheme(theme);
           fillAppearanceColors();
-          toast(reset ? 'Original colors restored for this theme.' : 'colors saved, including startup screen', 'ok', 2500);
-        } catch (error) { toast('colors were not saved: ' + error.message, 'error', 5000); }
+          toast(reset ? 'Original colors restored for this theme.' : 'Colors saved, on the startup screen too.', 'ok', 2500);
+        } catch (error) { toast('Colors were not saved: ' + error.message, 'error', 5000); }
       });
     }
     // Auto-save on toggle: "save & quit" doesn't flush the form, so an enabled
@@ -645,7 +621,7 @@ window.Acc.sections["render-helpers"] = ({
     $("#sw-desktop-enabled")?.addEventListener("click", (e) => {
       e.currentTarget.classList.toggle("on");
       saveSettings({ desktop_enabled: e.currentTarget.classList.contains("on") });
-      toast("desktop setting saved", "ok", 1500);
+      toast("Desktop setting saved", "ok", 1500);
     });
     $("#sw-sound-notifications")?.addEventListener("click", (e) => {
       const on = e.currentTarget.classList.toggle("on");
@@ -662,12 +638,12 @@ window.Acc.sections["render-helpers"] = ({
     $("#sw-red-team-enabled")?.addEventListener("click", (e) => {
       e.currentTarget.classList.toggle("on");
       saveSettings({ red_team_enabled: e.currentTarget.classList.contains("on") });
-      toast("red team setting saved", "ok", 1500);
+      toast("Red team setting saved", "ok", 1500);
     });
     $("#sw-analysis-tools-enabled")?.addEventListener("click", (e) => {
       e.currentTarget.classList.toggle("on");
       saveSettings({ analysis_tools_enabled: e.currentTarget.classList.contains("on") });
-      toast("analysis tools setting saved", "ok", 1500);
+      toast("Analysis tools setting saved", "ok", 1500);
     });
     const modelHealthSwitch = $("#sw-passive-model-telemetry");
     const toggleModelLearning = async () => {
@@ -693,20 +669,20 @@ window.Acc.sections["render-helpers"] = ({
     $("#sw-rt-spoof-xff")?.addEventListener("click", (e) => {
       e.currentTarget.classList.toggle("on");
       saveSettings({ rt_spoof_xff: e.currentTarget.classList.contains("on") });
-      toast("xff spoof setting saved", "ok", 1500);
+      toast("XFF setting saved", "ok", 1500);
     });
     $("#sw-rt-jitter")?.addEventListener("click", (e) => {
       e.currentTarget.classList.toggle("on");
       saveSettings({ rt_jitter: e.currentTarget.classList.contains("on") });
-      toast("jitter setting saved", "ok", 1500);
+      toast("Timing setting saved", "ok", 1500);
     });
     $("#set-rt-proxy")?.addEventListener("change", (e) => {
       saveSettings({ rt_proxy: (e.currentTarget.value || "").trim() });
-      toast("rt proxy saved", "ok", 1500);
+      toast("Red team proxy saved", "ok", 1500);
     });
     $("#set-shodan-key")?.addEventListener("change", (e) => {
       saveSettings({ shodan_api_key: (e.currentTarget.value || "").trim() });
-      toast("shodan key saved", "ok", 1500);
+      toast("Shodan key saved", "ok", 1500);
     });
     $("#set-rt-evidence-days")?.addEventListener("change", (e) => {
       const days = Math.max(0, Math.min(3650, Number(e.currentTarget.value || 0)));
@@ -728,7 +704,7 @@ window.Acc.sections["render-helpers"] = ({
         await api("/api/sandbox/setup", { method: "POST", body: JSON.stringify({ reinstall }) });
         toast(reinstall ? "rebuilding sandbox…" : "setting up sandbox…", "ok", 2500);
         refreshSandboxStatus();
-      } catch (err) { toast("sandbox setup failed: " + err.message, "error"); }
+      } catch (err) { toast("Sandbox setup failed: " + err.message, "error"); }
     });
     $("#btn-sandbox-test")?.addEventListener("click", async () => {
       const btn = $("#btn-sandbox-test");
@@ -743,7 +719,7 @@ window.Acc.sections["render-helpers"] = ({
         if (desc) desc.innerHTML = "";
         if (log) { log.style.display = ""; log.textContent = (r.output || r.error || "").trim(); }
         toast(r.ok ? "sandbox OK" : "sandbox: " + (r.error || "not ready"), r.ok ? "ok" : "warn", 3500);
-      } catch (err) { toast("test failed: " + err.message, "error"); }
+      } catch (err) { toast("Test failed: " + err.message, "error"); }
       finally {
         // Re-enable the button directly: refreshSandboxStatus() would re-render the
         // ready state and hide the result row just populated.
@@ -759,9 +735,9 @@ window.Acc.sections["render-helpers"] = ({
       if (!ok) return;
       try {
         await api("/api/sandbox/remove", { method: "POST" });
-        toast("sandbox removed", "ok", 2500);
+        toast("Sandbox removed", "ok", 2500);
         refreshSandboxStatus();
-      } catch (err) { toast("remove failed: " + err.message, "error"); }
+      } catch (err) { toast("Remove failed: " + err.message, "error"); }
     });
     initEmailSettings();
     // Discord controls auto-save on change; "save & quit" doesn't flush settings.
@@ -773,7 +749,7 @@ window.Acc.sections["render-helpers"] = ({
     $("#sw-discord-enabled")?.addEventListener("click", (e) => {
       e.currentTarget.classList.toggle("on");
       _saveDiscord();
-      toast("discord settings saved — restart to apply", "ok", 1800);
+      toast("Discord settings saved — restart to apply", "ok", 1800);
     });
     $("#set-discord-token")?.addEventListener("change", _saveDiscord);
     $("#set-discord-owner")?.addEventListener("change", _saveDiscord);
@@ -800,7 +776,7 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-github-connect")?.addEventListener("click", async () => {
       const input = $("#set-github-pat");
       const token = ((input && input.value) || "").trim();
-      if (!token) { toast("paste a fine-grained PAT first", "warn", 2000); return; }
+      if (!token) { toast("Paste a fine-grained PAT first", "warn", 2000); return; }
       const btn = $("#btn-github-connect");
       const oldHtml = btn ? btn.innerHTML : "";
       if (btn) { btn.disabled = true; btn.innerHTML = `<i class="ph ph-circle-notch gh-spin"></i> checking…`; }
@@ -812,10 +788,10 @@ window.Acc.sections["render-helpers"] = ({
         });
         if (!r || !r.ok) throw new Error((r && r.error) || "GitHub rejected the token");
         if (input) input.value = "";
-        toast(`connected as ${r.login}`, "ok", 2500);
+        toast(`Connected as ${r.login}`, "ok", 2500);
         refreshGitHubStatus();
       } catch (e) {
-        toast("connect failed: " + (e.message || e), "err", 4000);
+        toast("Connect failed: " + (e.message || e), "err", 4000);
       } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = oldHtml; }
       }
@@ -823,16 +799,16 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-desktop-panic")?.addEventListener("click", async () => {
       try {
         await api("/api/desktop/panic", { method: "POST" });
-        toast("desktop automation panicked — all actions blocked", "warn", 4000);
+        toast("Desktop automation stopped — all actions blocked", "warn", 4000);
         refreshDesktopStatus();
-      } catch (e) { toast("panic failed: " + e.message, "error"); }
+      } catch (e) { toast("Panic failed: " + e.message, "error"); }
     });
     $("#btn-desktop-resume")?.addEventListener("click", async () => {
       try {
         await api("/api/desktop/resume", { method: "POST" });
-        toast("desktop automation resumed", "ok", 2500);
+        toast("Desktop automation resumed", "ok", 2500);
         refreshDesktopStatus();
-      } catch (e) { toast("resume failed: " + e.message, "error"); }
+      } catch (e) { toast("Resume failed: " + e.message, "error"); }
     });
     $("#sw-web").addEventListener("click", e => e.currentTarget.classList.toggle("on"));
     $("#sw-thinking")?.addEventListener("click", e => e.currentTarget.classList.toggle("on"));
@@ -852,7 +828,7 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-rescan-models-dir")?.addEventListener("click", async () => {
       const btn = $("#btn-rescan-models-dir");
       const path = ($("#set-models-dir")?.value || "").trim();
-      if (!path) { toast("pick a models folder first", "warn"); return; }
+      if (!path) { toast("Pick a models folder first", "warn"); return; }
       btn.disabled = true;
       try {
         await api("/api/models/scan-dir", {
@@ -860,9 +836,9 @@ window.Acc.sections["render-helpers"] = ({
           body: JSON.stringify({ path }),
         });
         await refreshModels();
-        toast("models folder scanned", "ok", 2000);
+        toast("Models folder scanned", "ok", 2000);
       } catch (e) {
-        toast("scan failed: " + (e.message || e), "error");
+        toast("Scan failed: " + (e.message || e), "error");
       } finally { btn.disabled = false; }
     });
     $("#set-mmproj-mode")?.addEventListener("change", syncMmprojModeUi);
@@ -890,7 +866,7 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-spec-draft-unload")?.addEventListener("click", async () => {
       const btn = $("#btn-spec-draft-unload");
       const modelPath = ($("#set-model")?.value || state.loadedModel || state.settings?.model_path || "").trim();
-      if (!modelPath) { toast("pick a model first — unload needs to know its size", "warn", 3000); return; }
+      if (!modelPath) { toast("Pick a model first — unload needs to know its size", "warn", 3000); return; }
       btn.disabled = true;
       try {
         const r = await api("/api/models/unload-draft", {
@@ -908,26 +884,26 @@ window.Acc.sections["render-helpers"] = ({
         const ctxTxt = r.tune_applied
           ? `ctx ${Number(r.num_ctx || 0).toLocaleString()}`
           : "ctx unchanged for now — next load retunes it";
-        toast(`draft unloaded — ${r.spec_strategy} auto-applied, ${ctxTxt}. reloading model…`, "ok", 6000);
+        toast(`Draft unloaded — ${r.spec_strategy} auto-applied, ${ctxTxt}. reloading model…`, "ok", 6000);
         state._reloading = true;
         const rname = String(modelPath).split(/[\\/]/).pop();
         const hint = $("#set-model-hint");
-        if (hint) hint.textContent = `reloading ${rname} (decoder unloaded)…`;
+        if (hint) hint.textContent = `Reloading ${rname} (decoder unloaded)…`;
         renderStatus();
         renderModelPill();
         try {
           await requestModelLoad(modelPath);
-          toast("model reloaded without the draft decoder", "ok", 2500);
+          toast("Model reloaded without the draft decoder", "ok", 2500);
         } catch (e) {
-          toast("reload failed: " + (e.message || e), "error", 6000);
-          if (hint) hint.textContent = `reload failed — ${rname}`;
+          toast("Reload failed: " + (e.message || e), "error", 6000);
+          if (hint) hint.textContent = `Reload failed — ${rname}`;
         } finally {
           state._reloading = false;
           renderStatus();
           renderModelPill();
         }
       } catch (e) {
-        toast("draft unload failed: " + (e.message || e), "error", 5000);
+        toast("Draft unload failed: " + (e.message || e), "error", 5000);
       } finally { btn.disabled = false; }
     });
     $("#btn-spec-draft-browse")?.addEventListener("click", async () => {
@@ -943,9 +919,9 @@ window.Acc.sections["render-helpers"] = ({
         $("#set-spec-draft-model").value = r.path;
         markLoadControlTouched("set-spec-draft-model");
         await refreshSpecDrafts();
-        toast("draft model selected; save settings to load it", "ok", 3500);
+        toast("Draft model selected; save settings to load it", "ok", 3500);
       } catch (e) {
-        toast("draft-model picker failed: " + (e.message || e), "error");
+        toast("Draft-model picker failed: " + (e.message || e), "error");
       } finally { btn.disabled = false; }
     });
     $("#set-mmproj")?.addEventListener("input", (e) => {
@@ -969,9 +945,9 @@ window.Acc.sections["render-helpers"] = ({
         $("#set-mmproj-mode").value = "manual";
         markLoadControlTouched("set-mmproj");
         syncMmprojModeUi();
-        toast("projector selected; save settings to load it", "ok", 3500);
+        toast("Projector selected; save settings to load it", "ok", 3500);
       } catch (e) {
-        toast("projector picker failed: " + (e.message || e), "error");
+        toast("Projector picker failed: " + (e.message || e), "error");
       } finally { btn.disabled = false; }
     });
     // Find a plausible sibling and pin the result as an explicit manual path.
@@ -980,7 +956,7 @@ window.Acc.sections["render-helpers"] = ({
       const inp = $("#set-mmproj");
       const modelSel = $("#set-model");
       const modelPath = (modelSel?.value || state.loadedModel || state.settings?.model_path || "").trim();
-      if (!modelPath) { toast("pick a chat model first", "warn"); return; }
+      if (!modelPath) { toast("Pick a chat model first", "warn"); return; }
       btn.disabled = true;
       try {
         const r = await api("/api/models/probe-mmproj", {
@@ -993,12 +969,12 @@ window.Acc.sections["render-helpers"] = ({
           if (mode) mode.value = "manual";
           markLoadControlTouched("set-mmproj");
           syncMmprojModeUi();
-          toast("found and selected a vision projector; save settings to load it", "ok", 4000);
+          toast("Found and selected a vision projector; save settings to load it", "ok", 4000);
         } else {
           toast(r.reason || "no matching mmproj found beside this model", "warn", 5000);
         }
       } catch (e) {
-        toast("probe failed: " + (e.message || e), "error");
+        toast("Probe failed: " + (e.message || e), "error");
       } finally { btn.disabled = false; }
     });
     $("#btn-mmproj-clear")?.addEventListener("click", () => {
@@ -1008,7 +984,7 @@ window.Acc.sections["render-helpers"] = ({
       if (mode) mode.value = "off";
       markLoadControlTouched("set-mmproj");
       syncMmprojModeUi();
-      toast("projector set to off; save settings to unload it", "ok", 3500);
+      toast("Projector set to off; save settings to unload it", "ok", 3500);
     });
     $("#btn-browse-models-dir")?.addEventListener("click", async () => {
       const btn = $("#btn-browse-models-dir");
@@ -1025,9 +1001,9 @@ window.Acc.sections["render-helpers"] = ({
           body: JSON.stringify({ path: r.path }),
         });
         await refreshModels();
-        toast("models folder set", "ok", 2000);
+        toast("Models folder set", "ok", 2000);
       } catch (e) {
-        toast("browse failed: " + (e.message || e), "error");
+        toast("Browse failed: " + (e.message || e), "error");
       } finally { btn.disabled = false; }
     });
     $("#set-models-dir")?.addEventListener("change", async (e) => {
@@ -1040,7 +1016,7 @@ window.Acc.sections["render-helpers"] = ({
         });
         await refreshModels();
       } catch (err) {
-        toast("scan failed: " + (err.message || err), "error");
+        toast("Scan failed: " + (err.message || err), "error");
       }
     });
     wireModelMenu();
@@ -1077,7 +1053,7 @@ window.Acc.sections["render-helpers"] = ({
       localStorage.setItem("accuretta:execution-target", state.executionTarget);
       try { await loadClientContext(); } catch (_) {}
       const machine = (state.remoteAccess?.machines || []).find(m => m.id === state.executionTarget);
-      toast(machine ? `Commands now target ${machine.label || "the paired Mac"}` : "Commands now target the inference PC", "info", 2200);
+      toast(machine ? `Commands now run on ${machine.label || "the paired Mac"}` : "Commands now run on this PC", "info", 2200);
     });
     $("#composer-input").addEventListener("input", e => autoResize(e.target));
     $("#composer-input").addEventListener("keydown", e => {
@@ -1936,6 +1912,7 @@ window.Acc.sections["render-helpers"] = ({
       state.view = "preview";
       $("#btn-view-preview").classList.add("active");
       $("#btn-view-code").classList.remove("active");
+      window.Acc.leaveChanges?.();
       if (state.workspacePreview) { renderWorkspacePreview(); return; }
       renderPreview();
     });
@@ -1943,9 +1920,12 @@ window.Acc.sections["render-helpers"] = ({
       state.view = "code";
       $("#btn-view-code").classList.add("active");
       $("#btn-view-preview").classList.remove("active");
+      window.Acc.leaveChanges?.();
       if (state.workspacePreview) { renderWorkspacePreview(); return; }
       renderPreview();
     });
+    // the files the latest task in this chat changed
+    $("#btn-view-changes")?.addEventListener("click", () => window.Acc.showChanges?.());
     $("#btn-refresh").addEventListener("click", () => {
       if (state.workspacePreview) { renderWorkspacePreview(); return; }
       renderPreview();
@@ -2107,71 +2087,6 @@ window.Acc.sections["render-helpers"] = ({
       });
     })();
 
-    // mobile tabs (legacy bottom bar, still wired for desktop testing)
-    $$('.mobile-tab').forEach(t => t.addEventListener("click", () => {
-      state.mobileTab = t.dataset.mtab;
-      applyMobileTab();
-    }));
-
-    // mobile top-right overflow menu
-    const mm = $("#mobile-menu");
-    const mmScrim = $("#mobile-menu-scrim");
-    const mmBtn = $("#btn-mobile-menu");
-    const closeMM = () => {
-      mm.classList.remove("open");
-      mmScrim.classList.remove("open");
-      mmBtn?.setAttribute("aria-expanded", "false");
-    };
-    const openMM = () => {
-      // The mobile menu labels the action with the next theme ("Switch to dim"),
-      // mirroring the desktop cycle.
-      const cur = document.documentElement.getAttribute("data-theme") || "light";
-      const next = nextTheme(cur);
-      const niceName = { dark: "Dark", dim: "Dim", retro: "Retro", opal: "Opal", showcase: "Showcase", neumorphic: "Neumorphic", amaranth: "Amaranth", aperture: "Aperture", "aperture-dark": "Aperture Dark", atelier: "Atelier", soft: "Soft", pastel: "Pastel", cartograph: "Cartograph", folio: "Folio", light: "Light" }[next] || next;
-      const lbl = $("#mm-theme-label");
-      if (lbl) lbl.textContent = `Switch to ${niceName.toLowerCase()}`;
-      const targetSelect = $("#execution-target-select");
-      const targetLabel = $("#mm-target-label");
-      if (targetSelect && targetLabel) {
-        const selected = targetSelect.selectedOptions?.[0]?.textContent?.trim() || "Inference PC";
-        targetLabel.textContent = `Command target: ${selected}`;
-      }
-      mm.classList.add("open");
-      mmScrim.classList.add("open");
-      mmBtn?.setAttribute("aria-expanded", "true");
-    };
-    mmBtn?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      mm.classList.contains("open") ? closeMM() : openMM();
-    });
-    mmScrim?.addEventListener("click", closeMM);
-    $$(".mm-item").forEach(it => it.addEventListener("click", () => {
-      const a = it.dataset.mm;
-      closeMM();
-      if (a === "theme") { $("#btn-theme").click(); return; }
-      if (a === "target") {
-        const select = $("#execution-target-select");
-        if (!select || select.options.length < 2) {
-          toast("Only the inference PC is available.", "info", 1800);
-          return;
-        }
-        select.selectedIndex = (select.selectedIndex + 1) % select.options.length;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-        return;
-      }
-      if (a === "github") { $("#btn-github-activity")?.click(); return; }
-      if (a === "security") { openSecurityOverview(); return; }
-      if (a === "usage") { openUsageStats(); return; }
-      if (a === "history") { $("#btn-cmd-history")?.click(); return; }
-      if (a === "settings") { openSettings(); return; }
-      if (a === "faq") { $("#btn-faq")?.click(); return; }
-      if (a === "chat" || a === "sessions" || a === "approvals") {
-        closeSecurityOverview();
-        state.mobileTab = a;
-        applyMobileTab();
-      }
-    }));
-
     // Responsive. Drag-resizing the OS window fires this every frame, and
     // restructuring the toolbar while re-compositing ~80 backdrop-blur layers made
     // the resize stutter. So mark the drag (CSS drops the blurs meanwhile) and only
@@ -2196,16 +2111,14 @@ window.Acc.sections["render-helpers"] = ({
     });
 
     // ----- mobile swipe-left from sidebar back to chat -----
-    // On the mobile sessions screen, a left swipe (>60px, mostly horizontal)
-    // returns to the chat tab. touchmove is bound to the sidebar only, so vertical
-    // scrolling in the chat list still works.
+    // On a phone's list a sideways swipe (60 px, mostly level) returns to the chat.
     (function wireSidebarSwipe() {
       const sidebar = document.getElementById("sidebar");
       if (!sidebar) return;
       let startX = 0, startY = 0, tracking = false;
       sidebar.addEventListener("touchstart", (e) => {
         if (!isMobile()) return;
-        if (state.mobileTab !== "sessions") return;
+        if (state.mobileTab === "chat") return;
         const t = e.touches[0];
         startX = t.clientX;
         startY = t.clientY;
@@ -2220,7 +2133,6 @@ window.Acc.sections["render-helpers"] = ({
         const dy = t.clientY - startY;
         if (Math.abs(dx) < 60) return;             // not far enough
         if (Math.abs(dy) > Math.abs(dx)) return;   // mostly vertical, ignore
-        // either direction returns to chat — sidebar is the "above" layer
         state.mobileTab = "chat";
         applyMobileTab();
       }, { passive: true });
@@ -2304,7 +2216,7 @@ window.Acc.sections["render-helpers"] = ({
       if (!ok) return;
       try {
         await api("/api/memories/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      } catch (e) { toast("clear failed: " + e.message, "error"); }
+      } catch (e) { toast("Clear failed: " + e.message, "error"); }
     });
     $("#btn-mem-add")?.addEventListener("click", addMemoryFromInput);
     $("#mem-add-text")?.addEventListener("keydown", (e) => {
@@ -2332,9 +2244,9 @@ window.Acc.sections["render-helpers"] = ({
       });
       vResizer.addEventListener("pointermove", (e) => {
         if (!dragging) return;
-        const bodyRect = $("#preview-body")?.getBoundingClientRect();
+        const bodyRect = vResizer.parentElement?.getBoundingClientRect();
         if (bodyRect) {
-          const h = Math.max(100, Math.min(bodyRect.height * 0.8, bodyRect.bottom - e.clientY));
+          const h = Math.max(120, Math.min(bodyRect.height * 0.6, bodyRect.bottom - e.clientY));
           app.style.setProperty("--terminal-h", h + "px");
         }
       });
@@ -2436,6 +2348,7 @@ window.Acc.sections["render-helpers"] = ({
         state.currentHtml = code;
         state.currentFiles = {};
         state.view = "preview";
+        window.Acc.leaveChanges?.();
         $("#btn-view-preview")?.classList.add("active");
         $("#btn-view-code")?.classList.remove("active");
         if (app.classList.contains("preview-collapsed") && !isMobile()) {

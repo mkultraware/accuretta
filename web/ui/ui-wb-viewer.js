@@ -54,13 +54,13 @@ window.Acc.sections["wb-viewer"] = ({
       body.appendChild(view);
     } catch (e) {
       banner.className = "doc-preview-banner err";
-      banner.textContent = `error: ${e.message || e}`;
+      banner.textContent = `Error: ${e.message || e}`;
     }
     state.workspacePreview = null;
     const pill = document.getElementById("preview-url");
-    if (pill) pill.textContent = `image · ${name}`;
+    if (pill) pill.textContent = `${name}`;
     const meta = document.getElementById("preview-meta");
-    if (meta) meta.textContent = `image · ${name}`;
+    if (meta) meta.textContent = `${name}`;
   }
 
   // Pictures the agent showed with show_image: a card each under its reply, the
@@ -106,9 +106,9 @@ window.Acc.sections["wb-viewer"] = ({
     body.appendChild(view);
     state.workspacePreview = null;
     const pill = document.getElementById("preview-url");
-    if (pill) pill.textContent = `image · ${name}`;
+    if (pill) pill.textContent = `${name}`;
     const meta = document.getElementById("preview-meta");
-    if (meta) meta.textContent = `image · ${name}`;
+    if (meta) meta.textContent = `${name}`;
   }
   document.addEventListener("click", (e) => {
     const btn = e.target.closest?.(".shown-image-view");

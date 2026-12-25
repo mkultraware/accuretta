@@ -81,11 +81,13 @@ window.Acc.sections["mobile-preview"] = ({
     // Insert into the chat flow at the end of the current messages
     const chatInner = $("#chat-inner");
     if (chatInner) {
+      let isNew = true;
       chatInner.querySelectorAll(":scope > .mobile-preview-card").forEach(old => {
-        if (old.dataset.page === card.dataset.page) old.remove();
+        if (old.dataset.page === card.dataset.page) { old.remove(); isNew = false; }
       });
       chatInner.appendChild(card);
-      scrollToBottom(true);
+      if (isNew) window.Acc.steady?.open(card);
+      scrollToBottom();
     }
   }
 
@@ -103,7 +105,8 @@ window.Acc.sections["mobile-preview"] = ({
     stem = stem.replace(/[._-](?:q\d[a-z0-9_]*|iq\d[a-z0-9_]*|f16|fp16|f32|bf16)\b.*$/i, "");
     stem = stem.replace(/[._-](?:imat|kquants?|gguf|ggml|hf|fixed|fix|merged|abliterated)\b.*$/i, "");
     // collapse separators to spaces
-    let parts = stem.split(/[._\-\s]+/).filter(Boolean);
+    // (a dot between two digits is part of a number: Glimmer 1.5, 0.6B)
+    let parts = stem.split(/(?:[_\-\s]|\.(?!\d)|(?<!\d)\.)+/).filter(Boolean);
     // keep at most ~5 segments — anything beyond that is usually metadata.
     // We also re-capitalize each segment so "qwen2.5" → "Qwen2.5", "32b" → "32B".
     parts = parts.slice(0, 5).map(p => {
@@ -132,7 +135,7 @@ window.Acc.sections["mobile-preview"] = ({
     nameEl.classList.toggle("shimmer", loading);
     pill.setAttribute("aria-busy", String(loading));
     if (state.missingModel && !state.loadedModel && !loadingPath) {
-      nameEl.textContent = "select model";
+      nameEl.textContent = "Select model";
       pill.title = `${String(state.missingModel).split(/[\\/]/).pop()} is no longer on disk — click to pick another model`;
     } else if (loadedPath) {
       const fullName = String(loadedPath).split(/[\\/]/).pop();
@@ -143,11 +146,11 @@ window.Acc.sections["mobile-preview"] = ({
         : state._reloading ? `${fullName} — reloading with new settings…`
         : `${fullName} — click to change model`;
     } else if (state.models && state.models.length) {
-      nameEl.textContent = "select model";
+      nameEl.textContent = "Select model";
       pill.title = "Click to pick a model";
     } else {
-      nameEl.textContent = "no models";
-      pill.title = state.modelsError || "Pick a models folder in Settings";
+      nameEl.textContent = "No models";
+      pill.title = state.modelsError || "Choose a models folder in Settings";
     }
     // Vision badge: a small eye chip on the pill when the loaded model has its own
     // vision tower (mmproj), meaning images go straight to the chat model.
@@ -186,7 +189,7 @@ window.Acc.sections["mobile-preview"] = ({
       mode = "agent";
     }
     state.mode = mode;
-    $("#composer-input")?.setAttribute("placeholder", mode === "research" ? "What would you like to research?" : "ask, build, or instruct…");
+    $("#composer-input")?.setAttribute("placeholder", mode === "research" ? "What would you like to research?" : "Ask, build or instruct");
     const meta = COMPOSER_MODES[mode];
     document.querySelectorAll("#composer-mode-menu .mode-option").forEach(option => {
       const active = option.dataset.composerMode === mode;

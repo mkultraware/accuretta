@@ -8,7 +8,7 @@ window.Acc.sections["sidebar"] = ({
   folderLeafName, openFaq, openSecurityOverview, openSettings, openSettingsAt, renderChatList,
   renderTreeNode, state, stepTheme, wb, wbChatGroup, wbNorm, wbStore,
 }) => {
-  // Profile on top, Quick search, New session, Security overview, Customize,
+  // Profile on top, Search, New session, Security overview, Customize,
   // a Sessions / Files switch over the list (projects holding their sessions,
   // or each project folder's file tree), then the theme
   // toggle, Support, Settings and today's usage. The old controls keep their
@@ -54,7 +54,7 @@ window.Acc.sections["sidebar"] = ({
     const n = Number(wb.status?.tokens_today) || 0;
     const tokens = n >= 1000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}K` : String(n);
     const saved = $("#cost-session")?.textContent?.trim() || "$0.00";
-    const text = `${tokens} tokens · ${saved} saved`;
+    const text = `${tokens} tokens, ${saved} saved`;
     if (line.textContent !== text) line.textContent = text;
   }
 
@@ -255,10 +255,10 @@ window.Acc.sections["sidebar"] = ({
     const search = $("#btn-search-sessions");
     if (nav && search) {
       const label = search.querySelector("span");
-      if (label) label.textContent = "Quick search";
+      if (label) label.textContent = "Search";
       nav.prepend(search);
       nav.insertAdjacentHTML("beforeend",
-        `<button type="button" class="workspace-nav-action" id="sb-security" title="Security overview"><i class="ph ph-lightning" aria-hidden="true"></i><span>Security overview</span></button>`
+        `<button type="button" class="workspace-nav-action" id="sb-security" title="Security overview"><i class="ph ph-shield" aria-hidden="true"></i><span>Security overview</span><span class="sb-sec-count" id="sb-sec-count" hidden></span></button>`
         + `<button type="button" class="workspace-nav-action" id="sb-customize" title="Customize"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i><span>Customize</span></button>`);
       $("#sb-customize").addEventListener("click", () => openSettingsAt("skills"));
       $("#sb-security").addEventListener("click", openSecurityOverview);
@@ -271,7 +271,7 @@ window.Acc.sections["sidebar"] = ({
       + `<button type="button" class="sb-theme-name" data-step="1"><span class="sb-theme-swatch" aria-hidden="true"></span><span id="sb-theme-label">Theme</span></button>`
       + `<button type="button" class="sb-theme-step" data-step="1" title="Next theme" aria-label="Next theme"><i class="ph ph-caret-right" aria-hidden="true"></i></button></div>`
       + `<button type="button" class="sb-link" id="sb-support" title="Support"><i class="ph ph-headset" aria-hidden="true"></i><span>Support</span></button>`
-      + `<div class="sb-link-row"><button type="button" class="sb-link" id="sb-settings" title="Settings"><i class="ph ph-gear-six" aria-hidden="true"></i><span>Settings</span><small class="sb-link-sub">Look, approvals, memory</small></button></div>`
+      + `<div class="sb-link-row"><button type="button" class="sb-link" id="sb-settings" title="Settings"><i class="ph ph-gear-six" aria-hidden="true"></i><span>Settings</span></button></div>`
       + `<button type="button" class="sb-usage" id="sb-usage" title="Usage stats">`
       + `<span class="sb-usage-icon" aria-hidden="true"><i class="ph ph-chart-bar"></i></span>`
       + `<span class="sb-usage-text"><b>Today</b><small id="sb-usage-line">0 tokens</small></span>`
@@ -317,17 +317,6 @@ window.Acc.sections["sidebar"] = ({
     filesView.className = "sb-files-view";
     $("#chatlist")?.after(filesView);
     if (sbView() === "files") sbSetView("files"); else sbSyncView();
-
-    // Phones: the menu is a Sessions sheet with its own header (phone.css):
-    // × back to the chat, + a new session.
-    const phoneHead = document.createElement("div");
-    phoneHead.className = "m-sb-head";
-    phoneHead.innerHTML = `<button type="button" class="iconbtn" id="m-sb-close" aria-label="Back to the chat"><i class="ph ph-x" aria-hidden="true"></i></button>`
-      + `<span class="m-sb-title">Sessions</span>`
-      + `<button type="button" class="iconbtn" id="m-sb-new" aria-label="New session"><i class="ph ph-plus" aria-hidden="true"></i></button>`;
-    sidebar.prepend(phoneHead);
-    $("#m-sb-close").addEventListener("click", () => $("#btn-toggle-sidebar")?.click());
-    $("#m-sb-new").addEventListener("click", () => $("#btn-new-chat")?.click());
 
     // The list may have drawn before this layout existed; redraw it in sections.
     if (state.chats) renderChatList();

@@ -28,7 +28,7 @@ window.Acc.sections["cmd-history"] = ({
       if (countEl) countEl.textContent = entries.length ? `${entries.length} entries` : "0 entries";
       renderCmdHistory(entries);
     } catch (e) {
-      body.innerHTML = `<div class="cmd-history-empty">Failed to load history: ${esc(e.message || String(e))}</div>`;
+      body.innerHTML = `<div class="cmd-history-empty">The list could not be read: ${esc(e.message || String(e))}</div>`;
       if (countEl) countEl.textContent = "—";
     }
   }
@@ -36,15 +36,15 @@ window.Acc.sections["cmd-history"] = ({
     const body = $("#cmd-history-body");
     if (!body) return;
     if (!entries.length) {
-      body.innerHTML = `<div class="cmd-history-empty">No commands recorded yet.<br><br><span style="font-size:11px;">Host PowerShell, project tests, and WSL guest commands show up here after they actually start.</span></div>`;
+      body.innerHTML = `<div class="cmd-history-empty">No commands yet. They show up here once they have really started.</div>`;
       return;
     }
     const chatsMap = (state.chats && state.chats.chats) || {};
     const chevSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
     body.innerHTML = entries.map((e, idx) => {
       const okClass = e.spawn_error ? "fail" : (e.timed_out ? "warn" : (e.ok ? "ok" : "fail"));
-      const exitLabel = e.spawn_error ? "ERR" : (e.timed_out ? "TIME" : (e.ok ? "OK" : `EXIT ${e.exit ?? "?"}`));
-      const cmdPreview = String(e.command || "").split("\n")[0].slice(0, 240);
+      const exitLabel = e.spawn_error ? "Not started" : (e.timed_out ? "Too slow" : (e.ok ? "Done" : `Exit ${e.exit ?? "?"}`));
+      const cmdPreview = (String(e.command || "").split("\n").find(line => line.trim()) || "").trim().slice(0, 240);
       // ts comes from the bridge as milliseconds (Python int(time.time() * 1000));
       // relTime expects seconds, so divide.
       const when = e.ts ? relTime(Math.floor(e.ts / 1000)) : "—";
@@ -57,7 +57,7 @@ window.Acc.sections["cmd-history"] = ({
         : `<pre class="cmd-detail-pre empty">(empty)</pre>`;
       const dur = e.duration_ms != null ? `${e.duration_ms.toLocaleString()} ms` : "—";
       const noteLine = e.timed_out ? "<b>Timed out</b> · " : (e.spawn_error ? "<b>Spawn error</b> · " : "");
-      const target = e.target === "sandbox" ? "WSL GUEST" : "HOST";
+      const target = e.target === "sandbox" ? "Sandbox" : "This PC";
       const targetClass = e.target === "sandbox" ? "is-sandbox" : "is-host";
       return `<div class="cmd-row" data-idx="${idx}">
   <div class="cmd-row-summary">
@@ -73,11 +73,11 @@ window.Acc.sections["cmd-history"] = ({
       <pre class="cmd-detail-pre" data-cmd>${esc(e.command || "")}</pre>
     </div>
     <div class="cmd-detail-section">
-      <div class="cmd-detail-label">stdout<button class="cmd-detail-copy" data-copy="stdout">Copy</button></div>
+      <div class="cmd-detail-label">Output<button class="cmd-detail-copy" data-copy="stdout">Copy</button></div>
       ${stdoutPre}
     </div>
     <div class="cmd-detail-section">
-      <div class="cmd-detail-label">stderr<button class="cmd-detail-copy" data-copy="stderr">Copy</button></div>
+      <div class="cmd-detail-label">Errors<button class="cmd-detail-copy" data-copy="stderr">Copy</button></div>
       ${stderrPre}
     </div>
     <div class="cmd-detail-meta">
@@ -105,10 +105,10 @@ window.Acc.sections["cmd-history"] = ({
         if (what === "cmd") text = e.command || "";
         else if (what === "stdout") text = e.stdout || "";
         else if (what === "stderr") text = e.stderr || "";
-        if (!text) { toast("nothing to copy", "warn", 1500); return; }
+        if (!text) { toast("Nothing to copy", "warn", 1500); return; }
         copyText(text).then(
-          () => { toast("copied", "ok", 1500); },
-          () => { toast("clipboard failed", "error", 2000); },
+          () => { toast("Copied", "ok", 1500); },
+          () => { toast("Clipboard failed", "error", 2000); },
         );
       });
     });
@@ -124,10 +124,10 @@ window.Acc.sections["cmd-history"] = ({
     if (!ok) return;
     try {
       await api("/api/cmd-history", { method: "DELETE" });
-      toast("history cleared", "ok", 1500);
+      toast("History cleared", "ok", 1500);
       await loadCmdHistory();
     } catch (e) {
-      toast("clear failed: " + (e.message || e), "error");
+      toast("Clear failed: " + (e.message || e), "error");
     }
   }
 
@@ -152,11 +152,11 @@ window.Acc.sections["cmd-history"] = ({
         ? "native vision is currently active; save settings to unload it."
         : "projector off. no mmproj will load, even if one is beside the model.";
     } else if (mode === "auto") {
-      hint.textContent = "the app will choose a matching projector beside this model when it reloads.";
+      hint.textContent = "The app will choose a matching projector beside this model when it reloads.";
     } else if (input?.value.trim()) {
-      hint.textContent = "manual projector selected. save settings to load it.";
+      hint.textContent = "Manual projector selected. save settings to load it.";
     } else {
-      hint.textContent = "choose or paste a projector .gguf path, then save settings.";
+      hint.textContent = "Choose or paste a projector .gguf path, then save settings.";
     }
   }
   return {

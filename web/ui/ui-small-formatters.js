@@ -9,13 +9,6 @@ window.Acc.sections["small-formatters"] = ({ fileIconFor }) => {
     const short = base.replace(/[-_.](?:I?Q\d\w*|F16|BF16|F32|FP16|MXFP4\w*)(?:[-_.].*)?$/i, "");
     return (short || base).slice(0, 22);
   }
-  function wbModelColor(name) {
-    const key = wbModelShort(name).toLowerCase();
-    if (!key) return "var(--fg-faint)";
-    let h = 0;
-    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 360;
-    return `hsl(${(h + 230) % 360} 72% 64%)`;
-  }
   function wbShortTime(t) {
     if (!t) return "";
     const diff = Math.max(0, Date.now() / 1000 - t);
@@ -27,9 +20,9 @@ window.Acc.sections["small-formatters"] = ({ fileIconFor }) => {
   }
   function wbDuration(secs) {
     const s = Math.max(0, Math.round(Number(secs) || 0));
-    if (s < 60) return `${s}s`;
-    if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-    return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+    if (s < 60) return `${s} s`;
+    if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+    return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
   }
   function wbClock(t) {
     if (!t) return "";
@@ -68,7 +61,7 @@ window.Acc.sections["small-formatters"] = ({ fileIconFor }) => {
     return fileIconFor(name, ext);
   }
   return {
-    wbModelShort, wbModelColor, wbShortTime, wbDuration, wbClock, wbFormatBytes, WB_IMAGE_EXT,
+    wbModelShort, wbShortTime, wbDuration, wbClock, wbFormatBytes, WB_IMAGE_EXT,
     wbFileKind, wbFileIcon,
   };
 };

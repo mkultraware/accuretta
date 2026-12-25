@@ -126,12 +126,13 @@ window.Acc.sections["tool-card"] = ({
   // The flow keeps this many file rows on screen, the newest at the bottom.
   // Older ones fold into the card's list with the other finished steps.
   const TFLOW_SHOWN = 3;
+  const TFLOW_NAME_AFTER = 250;
   // A file the model is still writing. Its call hasn't started, so it has no
   // row yet: a draft holds its place at the bottom of the flow and becomes the
-  // call's own row at tool_start. Phones have no flow; they keep the status line.
+  // call's own row at tool_start.
   function showToolDraft(stack, evt) {
     const name = String(evt.name || "");
-    if (!stack || !TFLOW_EDIT_TOOLS.has(name) || window.matchMedia?.("(max-width: 600px)")?.matches) return false;
+    if (!stack || !TFLOW_EDIT_TOOLS.has(name)) return false;
     const group = ensureToolActivityGroup(stack);
     const drafts = (group._drafts ||= new Map());
     const key = String(evt.call ?? "0");
@@ -356,7 +357,8 @@ window.Acc.sections["tool-card"] = ({
       return;
     }
     const existingByRow = new Map();
-    [...flowHost.children].forEach(el => {
+    const onScreen = () => [...flowHost.children].filter(el => !el._leaving);
+    onScreen().forEach(el => {
       if (el._srcRow) existingByRow.set(el._srcRow, el);
     });
     const exploreRows = [];
@@ -381,8 +383,11 @@ window.Acc.sections["tool-card"] = ({
       else exploreRows.push(r);
     });
     newDrafts.forEach(draft => prominentRows.push({ row: draft, kind: "edit", draft }));
+    const headComes = group.dataset.flowExplore === "0" && exploreRows.length > 0;
     group.dataset.flowActive = "1";
     group.dataset.flowExplore = exploreRows.length > 0 ? "1" : "0";
+    // The first step that isn't a file brings the line above the files.
+    if (headComes && live) window.Acc.steady?.open(group.querySelector(":scope > .tcard-head"));
 
     // Sync desktop animated ticker head: active tool/command while running,
     // stacked medallions + grouped summary ("... · ran N commands") when settled.
@@ -392,8 +397,14 @@ window.Acc.sections["tool-card"] = ({
     const runningExplore = exploreRows.filter(r => r.classList.contains("running"));
     const activeRow = (live && runningExplore.length) ? runningExplore[runningExplore.length - 1] : null;
     group._flowActiveRow = activeRow;
+    // A step over in an instant isn't announced: the line goes from one summary to the
+    // next, without flashing the step's own name in between.
+    const age = activeRow ? Date.now() - Number(activeRow.dataset.t0 || 0) : TFLOW_NAME_AFTER;
+    const tooNew = age < TFLOW_NAME_AFTER && !!flowSummary?.childElementCount;
+    clearTimeout(group._flowNameTimer);
+    if (tooNew) group._flowNameTimer = setTimeout(() => { if (group.isConnected) tcardSync(group); }, TFLOW_NAME_AFTER - age + 5);
 
-    if (exploreRows.length > 0) {
+    if (exploreRows.length > 0 && !tooNew) {
       let sliced;
       if (activeRow) {
         // Show the currently executing tool's own icon (search / MCP / >_).
@@ -443,7 +454,7 @@ window.Acc.sections["tool-card"] = ({
           flowRun.innerHTML = "";
         }
       }
-    } else if (flowRun && flowRun.childNodes.length) {
+    } else if (!tooNew && flowRun && flowRun.childNodes.length) {
       flowRun.innerHTML = "";
     }
 
@@ -492,7 +503,7 @@ window.Acc.sections["tool-card"] = ({
         });
       }
       kept.add(item);
-      const curAtIdx = flowHost.children[idx];
+      const curAtIdx = onScreen()[idx];
       if (curAtIdx !== item) flowHost.insertBefore(item, curAtIdx || null);
       item.dataset.kind = kind;
       item.dataset.state = st;
@@ -506,6 +517,7 @@ window.Acc.sections["tool-card"] = ({
       if (kind === "edit") {
         icoEl.innerHTML = name === "delete_file" ? TFLOW_GLYPH.del : TFLOW_GLYPH.edit;
         verbEl.textContent = tflowEditVerb(name, isRun);
+        verbEl.dataset.wide = tflowEditVerb(name, true);
         verbEl.hidden = false;
         const p = draft?.path || res?.path || args.path || row.dataset?.path || "";
         targetEl.textContent = shortPath(p) || "file";
@@ -558,8 +570,13 @@ window.Acc.sections["tool-card"] = ({
         if (det && html) det.innerHTML = html;
       }
     });
-    [...flowHost.children].forEach(el => {
-      if (!kept.has(el)) el.remove();
+    // A row that goes into the line above closes while the newest one opens.
+    onScreen().forEach(el => {
+      if (kept.has(el)) return;
+      if (!live || !window.Acc.steady) { el.remove(); return; }
+      el._leaving = true;
+      el.inert = true;
+      window.Acc.steady.close(el, () => el.remove());
     });
   }
   function tcardRowState(row) {
@@ -992,7 +1009,7 @@ window.Acc.sections["tool-card"] = ({
       line.classList.add(row._stopRequested ? "stopped" : "err");
       line.querySelector(".tcard-label")?.classList.remove("shimmer");
       const meta = line.querySelector(".tcard-meta");
-      if (meta && !meta.textContent) meta.textContent = "stopped";
+      if (meta && !meta.textContent) meta.textContent = "Stopped";
     });
 
     // Under the call list, the richer file/command/MCP cards for anyone who
@@ -1023,11 +1040,6 @@ window.Acc.sections["tool-card"] = ({
     }
 
     tcardSetOpen(group, $("#app")?.dataset.activityDetail === "detailed");
-    const col = bubble.parentNode;
-    // Desktop keeps the inline flow activity stream above the reply prose;
-    // phones preserve the post-bubble layout.
-    const isPhoneView = window.matchMedia && window.matchMedia("(max-width: 600px)").matches;
-    if (isPhoneView && col && bubble.nextSibling !== stack) col.insertBefore(stack, bubble.nextSibling);
   }
 
   function ensureToolActivityGroup(stack) {
@@ -1360,7 +1372,7 @@ window.Acc.sections["tool-card"] = ({
       case "git_diff":       return `Reviewed repository changes`;
       case "update_plan":    return `Updated the task plan`;
       case "capability_report": return `Checked available capabilities`;
-      case "switch_execution_target": return `Commands now target ${res.target_label || "the selected device"}`;
+      case "switch_execution_target": return `Commands now run on ${res.target_label || "the selected device"}`;
       case "remote_shell":   return `Mac command completed`;
       case "remote_read_file": return res.path ? `Read ${fileKindPhrase(res.path)} on Mac` : "Read a file on Mac";
       case "remote_list_directory": return `Looked in ${shortPath(res.path) || "a folder"} on Mac`;

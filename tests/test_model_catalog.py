@@ -292,7 +292,7 @@ class FrontendTests(unittest.TestCase):
         for route in ("/api/models/catalog", "/api/models/catalog/download",
                       "/api/models/catalog/cancel", "/api/models/catalog/search"):
             self.assertIn(route, src)
-        self.assertIn('matchMedia("(max-width: 600px)")', src)
+        self.assertIn('matchMedia("(max-width: 599px)")', src)
         self.assertIn("${esc(entry.name)}", src)
         self.assertIn("${esc(entry.blurb)}", src)
         css = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")

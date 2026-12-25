@@ -1,14 +1,10 @@
-"""The phone layout (screens 600px wide or less).
+"""The layout with less room (web/css/phone.css and the scripts beside it).
 
-Everything for phones lives in web/css/phone.css, which loads last and keeps
-every layout rule inside the phone query, so the desktop never sees it. On a
-phone: the header is the menu, the chat's title with one status line (folder
-chip and what the agent is doing) and task details; the answer is plain text
-and your message a soft bubble on the right; the prompt box is one text line
-over "+ · model · access … send"; an approval for the chat on screen takes the
-prompt box's place and folds back once answered; and an empty session is the
-Now screen (running work, what waits for you, recent sessions with the start
-of their last answer)."""
+Under 1200px the sidebar is a rail, under 840 controls grow for fingers, and
+under 600 there is one place at a time: Sessions, Files, Security and Settings
+on a bar at the bottom, and a chat that covers it. The chat's header is a back
+arrow, its title over one status line, and More. The folder sits in the message
+box, menus come up from the bottom edge, and Settings is a list, then a page."""
 import re
 import unittest
 
@@ -38,229 +34,157 @@ def _flat(text: str) -> str:
 class PhoneStylesheet(unittest.TestCase):
     def setUp(self):
         self.css = (bridge.ROOT / "web" / "css" / "phone.css").read_text(encoding="utf-8")
-        self.media = _braced(self.css, "@media (max-width: 600px)")
-        self.flat = _flat(self.media)
+        self.phone = _flat(_braced(self.css, "@media (max-width: 599px)"))
+        self.touch = _flat(_braced(self.css, "@media (max-width: 839px)"))
 
-    def test_loads_last_and_is_served(self):
+    def test_loads_after_the_shared_design_and_is_served(self):
         index = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
         links = re.findall(r'<link rel="stylesheet" href="/web/css/([\w-]+)\.css', index)
-        self.assertEqual(links[-1], "phone")
+        self.assertLess(links.index("design"), links.index("phone"))
         handler = (bridge.ROOT / "accuretta" / "server" / "http_handler.py").read_text(encoding="utf-8")
         # whitelisted, and in the no-cache list so a phone never keeps an old copy
         self.assertEqual(handler.count('"web/css/phone.css"'), 2)
 
-    def test_layout_rules_stay_inside_the_phone_query(self):
-        # Outside the query: hide the phone status line, no hover tooltips on
-        # touch screens, the keyframes, and switching animation off.
-        outside = self.css.replace(self.media, "")
-        outside = re.sub(r"/\*.*?\*/", "", outside, flags=re.S)
-        selectors = {s.strip() for s in re.findall(r"([^{};]+)\{", outside)}
-        allowed = {
-            "#app .topbar .m-chat-status", "@media (hover: none)", ".acc-tooltip",
-            "#sidebar :is(.m-sb-head, .sb-link-sub), #chatlist .wb-row-preview",
-            "#app .topbar :is(#m-back, .m-home-mark, #m-search), #chat-inner .bubble-when", "@keyframes m-sheet-up",
-            "#model-pill-menu.open",
-            "@media (max-width: 600px)", "@keyframes m-ask-grow", "@keyframes m-ask-in",
-            "@keyframes m-box-back", "@keyframes m-composer-launch", "@keyframes m-plan-dot",
-            "from", "to", "0%", "20%", "100%", "0%, 100%", "35%",
-            "@media (prefers-reduced-motion: reduce)",
-            "#app .composer-wrap > .composer",
-        }
-        for selector in selectors:
-            if selector.startswith("#app .composer-wrap.asking") or selector.startswith("#app .composer-wrap.settle"):
-                continue
-            self.assertIn(selector, allowed, selector)
-        reduced = _flat(_braced(self.css, "@media (prefers-reduced-motion: reduce)"))
-        self.assertIn("animation: none !important;", reduced)
-        self.assertIn("transition: none;", reduced)
+    def test_a_wide_window_only_loses_the_phone_parts(self):
+        outside = re.sub(r"/\*.*?\*/", "", self.css, flags=re.S)
+        for head in ("@media (max-width: 599px)", "@media (max-width: 839px)", "@media (max-width: 1199px)",
+                     "@media (min-width: 600px) and (max-width: 1199px)", "@media (hover: none)"):
+            outside = outside.replace(_braced(outside, head), "")
+        rules = [r.strip() for r in re.findall(r"([^{}]+\{[^{}]+\})", outside)]
+        self.assertEqual(rules, ["#m-back, #m-chat-status, .mobile-tabs, .settings-back { display: none; }"])
 
-    def test_old_phone_block_left_workbench(self):
-        workbench = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")
-        self.assertNotIn("/* ---- Phones (2026-12-20", workbench)
+    def test_small_screen_rules_live_in_this_file_only(self):
+        for name in ("app", "workbench", "ui-pass", "workspace-shell"):
+            css = (bridge.ROOT / "web" / "css" / f"{name}.css").read_text(encoding="utf-8")
+            self.assertNotIn("@media (max-width: 600px)", css, name)
 
-    def test_header_is_menu_title_status_and_task_details(self):
-        self.assertIn("#app .status-line { display: none !important; }", self.flat)
-        self.assertIn("#app .topbar :is(#btn-toggle-sidebar-m, #btn-settings-m, #btn-mobile-menu) { display: none !important; }", self.flat)
-        # desktop's standalone folder badge duplicates #project-chip in #m-chat-status
-        self.assertIn("#app .topbar #topbar-project-context { display: none !important; }", self.flat)
-        # the hidden status bar must not leave an empty grid row above the chat
-        self.assertIn("grid-template-rows: auto minmax(0, 1fr) !important;", self.flat)
+    def test_four_places_on_a_bar_that_a_chat_covers(self):
+        self.assertIn(".mobile-tabs { position: fixed; inset: auto 0 0 0;", self.phone)
+        self.assertIn("grid-template-columns: repeat(4, minmax(0, 1fr))", self.phone)
+        self.assertIn('body[data-place="chat"] .mobile-tabs { display: none; }', self.phone)
+        index = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'data-mtab="(\w+)"', index), ["sessions", "files", "security", "settings"])
 
-    def test_conversation_reads_like_a_phone_chat(self):
-        self.assertRegex(self.flat, r"\.bubble\.user \{[^}]*border: 1px solid [^}]*border-radius: 22px !important")
-        self.assertIn(".avatar", self.media)
-        # stop/fail notices stay; the "hand off" button on a finished answer does not
-        self.assertIn(".task-handoff:not(.is-stopped, .is-failed) { display: none !important; }", self.flat)
+    def test_header_is_back_title_status_and_more(self):
+        self.assertIn("#app .topbar #m-back { display: inline-flex;", self.phone)
+        self.assertIn("#app .topbar :is(.wb-tabs, .client-context-control, #btn-toggle-preview) { display: none; }", self.phone)
+        self.assertIn("#app .topbar .m-chat-status { position: relative; display: block;", self.phone)
+        # the name and its line are one tap target, tall enough for a finger
+        self.assertIn('.m-chat-status::before { content: ""; position: absolute; inset: -24px 0 -4px; }', self.phone)
+        # the status bar is a wide window's; its row must not stay behind
+        self.assertIn(".wb-statusbar { display: none; }", self.touch)
+        self.assertIn("#app > .center { grid-template-rows: 64px minmax(0, 1fr) auto auto; }", self.touch)
 
-    def test_prompt_box_is_one_line_then_the_controls(self):
-        self.assertIn('grid-template-areas: "deck deck" "queue queue" "tray tray" "input input" "tools foot" !important;', self.flat)
-        # empty rows above the text must not each add a gap
-        self.assertIn("row-gap: 0 !important;", self.flat)
-        # the text field grows with its text instead of the script's fixed height
-        supports = _flat(_braced(self.media, "@supports (field-sizing: content)"))
-        self.assertIn("field-sizing: content;", supports)
-        self.assertIn("height: auto !important;", supports)
-        # the access menu opens as a sheet above the box, not clipped inside the row
-        self.assertIn(":is(.composer-tools, .perms-control) { position: static !important; }", self.flat)
-        self.assertRegex(self.flat, r"#perms-popover \{[^}]*bottom: calc\(100% \+ 8px\) !important")
+    def test_controls_are_big_enough_for_fingers(self):
+        shared = _flat((bridge.ROOT / "web" / "css" / "colors_and_type.css").read_text(encoding="utf-8"))
+        block = _braced(shared, "@media (max-width: 839px)")
+        self.assertIn("--ctl: 44px;", block)
 
-    def test_approval_takes_the_box_and_shows_everything(self):
-        self.assertIn(".composer-wrap.asking > .composer { opacity: 0; pointer-events: none; }", self.flat)
-        self.assertRegex(self.flat, r"\.revealer-card-body\.strip-body \{[^}]*display: block !important;[^}]*max-height: none !important;[^}]*opacity: 1 !important")
-        self.assertIn(".permissions-actions {", self.flat)
-        self.assertIn("height: 48px", self.flat)
-        self.assertIn("animation: m-ask-grow", self.flat)
-        self.assertIn("body.m-asking #app .chat-jump-bottom", self.flat)
+    def test_text_is_smaller_on_a_phone_and_the_page_never_zooms_into_a_field(self):
+        shared = _flat((bridge.ROOT / "web" / "css" / "colors_and_type.css").read_text(encoding="utf-8"))
+        block = _braced(shared, "@media (max-width: 599px), (hover: none) and (max-height: 500px)")
+        for size in ("--t-body: 14px; --l-body: 20px;", "--t-read: 14px; --l-read: 20px;",
+                     "--t-title: 16px; --l-title: 24px;", "--t-large: 20px; --l-large: 28px;"):
+            self.assertIn(size, block)
+        self.assertNotIn("--ctl", block)             # the text shrinks, what a finger hits doesn't
+        self.assertGreater(shared.index("(max-width: 599px)"), shared.index("(max-width: 839px)"))
+        # iOS zooms the page into a field with text under 16px, unless the page says no
+        page = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertRegex(page, r'<meta name="viewport" content="[^"]*maximum-scale=1')
 
-    def test_now_screen(self):
-        # Now is home: the mark, the folder chip, search and Settings; no title
-        self.assertIn("body.m-now #app .topbar :is(#chat-title, #m-chat-status-text) { display: none !important; }", self.flat)
-        self.assertIn("body.m-now #app .topbar .m-home-mark { display: block !important;", self.flat)
-        self.assertIn("body.m-now #app .topbar :is(#m-search, #btn-settings-m) { display: inline-flex !important;", self.flat)
-        self.assertIn("body:not(.m-now) #app .topbar #m-back { display: inline-flex;", self.flat)
-        self.assertIn("body.m-now #app .chat-jump-bottom { display: none !important; }", self.flat)
-        for needle in (".wv-project-head {", ".wv-project > .wv-recent { padding-left: 27px; }", ".wv-recent.is-needs .wv-row-m { color: var(--warning); }"):
-            self.assertIn(needle, self.flat, needle)
-        self.assertIn("#app .chat.is-welcome #chat-inner .welcome-v2 { display: none !important; }", self.flat)
-        self.assertIn(":root[data-theme] body.m-now #app .composer-wrap > .composer-projects:not(:has(.strip-front.notifications)) { display: none !important; }", self.flat)
-        for needle in (".wv-card", ".wv-bar", ".wv-wait", ".wv-recent-p"):
-            self.assertIn(needle, self.flat, needle)
+    def test_the_line_under_a_reply_stays_one_line(self):
+        for rule in ("#app .bubble-meta > .m-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+                     "#app .bubble-meta:not(.shows-sum) .m-when ~ .m-sum, #app .bubble-meta.shows-sum .m-when { display: none; }"):
+            self.assertIn(rule, self.phone)
+        src = frontend_source()
+        self.assertIn('classList.toggle("shows-sum")', src)
+        # app.js hands the maker of that line to both places that write it
+        app = (bridge.ROOT / "web" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertGreaterEqual(app.count("wbReplyLine: (...args) => wbReplyLine(...args)"), 2)
 
-    def test_messages_carry_their_time_and_actions(self):
-        self.assertIn("border-radius: 22px !important;", self.flat)
-        self.assertIn("#app #chat-inner > .bubble-row.user .bubble-col > .bubble-meta { display: none !important; }", self.flat)
-        self.assertIn("#app #chat-inner > .bubble-row.user .bubble-actions .bubble-when { order: -2;", self.flat)
-        self.assertRegex(self.flat, r"#app #chat-inner \.bubble-actions \.bubble-when \{[^}]*order: 9;")
+    def test_undo_and_review_always_fit_beside_the_count(self):
+        self.assertIn("#app #chat-inner .turn-changes .tc-head { display: grid; grid-template-columns: minmax(0, 1fr) auto;", self.phone)
+        self.assertIn("#app #chat-inner .turn-changes .tc-actions { grid-area: 1 / 2 / span 2; }", self.phone)
+        self.assertIn("#app #chat-inner .turn-changes .tc-openfolder { display: none; }", self.phone)
 
-    def test_access_is_its_icon_and_models_are_a_sheet(self):
-        self.assertIn("#btn-perms > :not(.ph) { display: none !important; }", self.flat)
-        sheet = self.flat[self.flat.index("#model-pill-menu.open {"):]
+    def test_the_copy_button_never_lies_on_the_code(self):
+        design = _flat((bridge.ROOT / "web" / "css" / "design.css").read_text(encoding="utf-8"))
+        at = design.index("pre.code-card:has(> .code-card-actions)")
+        self.assertIn("grid-template-columns: minmax(0, 1fr) auto", design[at:at + 300])
+
+    def test_only_a_notice_shows_above_the_box(self):
+        self.assertIn(".composer-wrap > .composer-projects:not(.inbox-on) { display: none; }", self.phone)
+        self.assertIn("#app .composer .composer-tools > #project-chip { display: grid;", self.phone)
+        self.assertIn("#app .composer #btn-perms > :not(.ph) { display: none; }", self.phone)
+
+    def test_menus_come_up_from_the_bottom_edge(self):
+        sheet = self.phone[self.phone.index(":is(.wb-menu, .project-menu,"):]
         sheet = sheet[:sheet.index("}")]
-        for needle in ("position: fixed !important;", "inset: auto 0 0 0 !important;", "border-radius: 22px 22px 0 0 !important;", "animation: m-sheet-up"):
+        for needle in (".model-pill-menu", ".perms-popover", ".ctx-breakdown", "position: fixed !important;",
+                       "inset: auto 0 0 0 !important;", "env(safe-area-inset-bottom, 0px)"):
             self.assertIn(needle, sheet)
-        self.assertIn("#model-pill-menu .wb-mp-rail { display: none; }", self.flat)
-        reduced = _flat(_braced(self.css, "@media (prefers-reduced-motion: reduce)"))
-        self.assertIn("#model-pill-menu.open { animation: none !important; }", reduced)
 
     def test_shutdown_never_shows_on_a_phone(self):
-        self.assertIn("#btn-shutdown-side", self.media)
+        # the sidebar's foot holds the power button, More holds the other way in
+        self.assertRegex(self.phone, r"#app #sidebar :is\([^)]*\.sb-bottom[^)]*\) \{ display: none; \}")
+        self.assertIn('.topbar-more-menu [data-more="shutdown"] { display: none; }', self.phone)
 
-    def test_answer_actions_sit_right_under_the_answer(self):
-        # Keep bubble actions tight under the answer on mobile instead of far right.
-        self.assertIn("#app #chat-inner .bubble-actions { justify-self: start; display: flex; gap: 1px; margin: -9px 0 0 -5px; opacity: 1; }", self.flat)
-        self.assertIn("width: 26px; height: 26px;", self.flat)
-        self.assertIn("font-size: 13.5px;", self.flat)
-        self.assertIn("font: 400 11.5px/1 var(--font-sans);", self.flat)
-        self.assertIn('.bubble-action[data-act="copy"] { order: -1; }', self.flat)
+    def test_settings_is_a_list_then_one_page(self):
+        self.assertIn("#settings-drawer.has-page:not(.is-searching) .settings-tools { display: none; }", self.phone)
+        self.assertIn("#settings-drawer .settings-back { display: inline-grid;", self.phone)
+        self.assertIn("#settings-body :is([data-desk], .desk-only) { display: none; }", self.phone)
 
-    def test_mobile_dot_field_and_thinking_border_follow_composer_curve(self):
-        # transparent composer-wrap + welcome overlays let the tailored mobile
-        # dot-matrix and send ripple hug the 22px curved prompt box cleanly.
-        self.assertNotIn(".dot-field { display: none", self.flat)
-        self.assertRegex(
-            self.flat,
-            r"#app \.composer-wrap \{[^}]*background: transparent !important;",
-        )
-        self.assertIn("#app .chat.is-welcome > .chat-scroll { background: transparent !important; }", self.flat)
-        self.assertRegex(
-            self.flat,
-            r"composer\.status-thinking::before \{[^}]*border-radius: 22px !important;",
-        )
-
-    def test_now_screen_collapses_groups_fades_bottom_and_signals_new_chat(self):
-        self.assertIn("#app .wv-below .wv-category.is-collapsed > .wv-category-body { display: none; }", self.flat)
-        self.assertIn("#app .wv-below .wv-project.is-collapsed > .wv-recent { display: none; }", self.flat)
-        self.assertIn("-webkit-line-clamp: 1;", self.flat)
-        self.assertIn("-webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 140px), transparent 100%);", self.flat)
-        self.assertIn("mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 140px), transparent 100%);", self.flat)
-        self.assertIn('body.m-now:not(.m-asking) #app .composer-wrap:not(:has(> .composer-projects .strip-front.notifications))::before { content: "New chat";', self.flat)
-        self.assertIn("composer.is-launching::before {", self.flat)
-
-    def test_inline_mobile_plan_card(self):
-        self.assertIn("#app #chat-inner > .bubble-row:not(.user) .bubble-col > #plan-panel { order: -1; }", self.flat)
-        self.assertIn("#app #plan-panel .plan-head { display: none !important; }", self.flat)
-        self.assertIn("#app #plan-panel .plan-step.is-active .plan-dots {", self.flat)
-        self.assertIn("animation: m-plan-dot 1.2s ease-in-out infinite;", self.flat)
-        self.assertIn("#app #plan-panel.m-plan-expanded .plan-text {", self.flat)
-        task_js = (bridge.ROOT / "web" / "ui" / "ui-task-progress.js").read_text(encoding="utf-8")
-        self.assertIn("function _inlinePlanHost()", task_js)
-        self.assertIn('<span class="plan-dots"><i></i><i></i><i></i><i></i></span>', task_js)
-        self.assertIn('panel.classList.add("plan-inline-mobile");', task_js)
-
-    def test_steer_is_a_pill_beside_stop(self):
-        rule = self.flat[self.flat.index('.wb-act[data-state="steer"] #btn-send {'):]
-        rule = rule[:rule.index("}")]
-        # the desktop's 44px flex basis and max width squeezed it to "Stee"
-        for needle in ("flex: 0 0 auto !important;", "width: auto !important;", "max-width: none !important;", "border-radius: 20px !important;"):
-            self.assertIn(needle, rule)
-
-    def test_settings_hide_the_desk_on_phones(self):
-        self.assertIn("#settings-drawer :is(.settings-pages [data-desk], .settings-pages-group[data-desk]), #settings-body :is([data-desk], .desk-only) { display: none !important; }", self.flat)
-
-    def test_menu_is_a_sessions_sheet(self):
-        for needle in ("#app #sidebar .m-sb-head {", "#app #sidebar #btn-search-sessions {", "#app #sidebar .chatrow.wb-row .wb-row-preview {",
-                       "#app #sidebar .chatrow.wb-row .del { display: none !important; }", "#app #sidebar #sb-settings > .sb-link-sub {"):
-            self.assertIn(needle, self.flat, needle)
-        self.assertIn("#app #sidebar :is(.brand, #btn-new-chat, #sb-security, #sb-customize, #sb-support, #btn-shutdown-side, #sb-usage, .sb-views, .sb-theme) { display: none !important; }", self.flat)
-        # app.css shows the menu only while it's open; a display here kept it over the chat
-        sheet = self.flat[self.flat.index("#app #sidebar.sidebar {"):]
-        self.assertNotIn("display", sheet[:sheet.index("}")])
+    def test_second_pane_covers_the_chat(self):
+        self.assertIn("#app > .preview { position: fixed; inset: 0;", self.phone)
 
     def test_no_line_above_the_phone_prompt_box(self):
-        app = (bridge.ROOT / "web" / "css" / "app.css").read_text(encoding="utf-8")
-        rule = app[app.index("/* Keep the composer in the chat grid and pad controls above the safe area."):]
-        rule = rule[:rule.index("}")]
-        self.assertNotIn("border-top", rule.split("*/", 1)[1])
+        box = self.phone[self.phone.index("#app .composer-wrap {"):]
+        self.assertNotIn("border", box[:box.index("}")])
 
 
 class PhoneScripts(unittest.TestCase):
     def setUp(self):
         self.src = frontend_source()
 
-    def test_only_this_chats_approval_takes_the_box(self):
+    def test_a_waiting_approval_is_checked_again_when_the_chat_changes(self):
         tree = (bridge.ROOT / "web" / "ui" / "ui-file-tree.js").read_text(encoding="utf-8")
-        self.assertIn('setClass(wrap, "asking", asking);', tree)
-        self.assertIn('setClass(document.body, "m-asking", asking);', tree)
-        self.assertIn('wrap.classList.add("settle");', tree)
-        self.assertIn("request.chat_id === state.chatId", tree)
-        # opening another chat re-checks it
         self.assertIn("window.Acc.syncComposerInbox = sync;", tree)
         self.assertGreaterEqual(self.src.count("window.Acc?.syncComposerInbox?.();"), 2)
 
     def test_status_line_under_the_title(self):
         index = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="m-chat-status"', index)
+        # a real button: it opens the context card
+        self.assertRegex(index, r'<button[^>]*id="m-chat-status"')
         self.assertIn('id="m-chat-status-text"', index)
         self.assertIn("function renderPhoneStatus(isStreaming)", self.src)
-        self.assertIn('"working" : "ready"', self.src)
+        for words in ('"waiting for you"', '"loading the model"', '"no model loaded"', '"working"', "% of context"):
+            self.assertIn(words, self.src)
 
     def test_layout_switch_moves_chip_and_model_both_ways(self):
         helpers = (bridge.ROOT / "web" / "ui" / "ui-render-helpers.js").read_text(encoding="utf-8")
-        self.assertIn("if (mobile && projectChip.parentNode !== phoneStatus) phoneStatus.prepend(projectChip);", helpers)
+        self.assertIn("if (mobile && projectChip.previousElementSibling !== access) access.after(projectChip);", helpers)
         self.assertIn("else if (!mobile && projectChip.parentNode !== projectStrip) projectStrip.prepend(projectChip);", helpers)
         self.assertIn("if (mobile && modelGroup.previousElementSibling !== addBtn) addBtn.after(modelGroup);", helpers)
         self.assertIn("else if (!mobile && modelGroup.nextElementSibling !== actBtn) actBtn.before(modelGroup);", helpers)
 
-    def test_now_screen_is_built_on_phones_only(self):
-        self.assertIn("function welcomeNow()", self.src)
-        self.assertIn('document.body.classList.toggle("m-now", isPhone());', self.src)
-        self.assertIn('document.body.classList.remove("m-now");', self.src)
-        self.assertIn('if (isPhone() && document.getElementById("welcome-below")) enterWelcome();', self.src)
+    def test_every_script_agrees_on_where_a_phone_starts(self):
+        # The stylesheet starts at 599px; a script asking at 600 would disagree for one width.
+        self.assertNotIn("(max-width: 600px)", self.src)
+        self.assertIn('const isMobile = () => window.matchMedia("(max-width: 599px)").matches;', self.src)
 
     def test_stopped_and_failed_handoffs_are_marked(self):
         self.assertIn('(row._notificationCancelled ? " is-stopped" : row._notificationFailed ? " is-failed" : "")', self.src)
 
-    def test_settings_pages_for_the_desk_are_marked(self):
+    def test_every_settings_page_opens_on_a_phone(self):
         settings = (bridge.ROOT / "web" / "ui" / "ui-settings.js").read_text(encoding="utf-8")
-        for page in ("tools", "storage", "model", "performance", "generation", "developer", "security", "red-team", "github", "email", "remote"):
-            self.assertIn(f'{{ id: "{page}", desk: true,', settings, page)
-        for page in ("general", "profile", "appearance", "usage", "memory", "approvals", "skills"):
+        for page in ("general", "profile", "appearance", "usage", "memory", "tools", "storage", "model", "performance",
+                     "generation", "developer", "approvals", "security", "red-team", "skills", "github", "email", "remote"):
             self.assertIn(f'{{ id: "{page}", label:', settings, page)
+        self.assertNotIn("desk: true", settings)
+        # what only makes sense at the PC still stays there
         self.assertIn('const SETTINGS_DESK_SECTIONS = ["keyboard-shortcuts", "preview", "machine-context"];', settings)
-        self.assertIn("if (fallback) page = pages.find(p => !p.desk);", settings)
         index = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn('<div class="form-row desk-only">\n      <button class="btn sm" id="btn-run-setup-wizard"', index)
-        self.assertIn('<div class="form-row inline desk-only">\n      <label>Notch overlay', index)
+        self.assertIn('<div class="form-row desk-only">\n      <label>First-run setup</label>', index)
 
     def test_no_pc_folder_window_away_from_the_pc(self):
         chat = (bridge.ROOT / "web" / "ui" / "ui-chat.js").read_text(encoding="utf-8")
@@ -272,50 +196,29 @@ class PhoneScripts(unittest.TestCase):
         route = handler[handler.index('if p == "/api/browse-folder":'):]
         self.assertLess(route.index("if not self._from_this_pc():"), route.index("filedialog"))
 
-    def test_sessions_sheet_header_and_previews(self):
-        sidebar = (bridge.ROOT / "web" / "ui" / "ui-sidebar.js").read_text(encoding="utf-8")
-        self.assertIn('phoneHead.className = "m-sb-head";', sidebar)
-        self.assertIn('$("#m-sb-close").addEventListener("click", () => $("#btn-toggle-sidebar")?.click());', sidebar)
-        self.assertIn('$("#m-sb-new").addEventListener("click", () => $("#btn-new-chat")?.click());', sidebar)
-        self.assertIn('<small class="sb-link-sub">Look, approvals, memory</small>', sidebar)
-        self.assertIn('${chatPreview(c) ? `<span class="wb-row-preview">${esc(chatPreview(c))}</span>` : ""}', self.src)
-        # an opened chat holds messages, not the summary's preview: read the same way
-        self.assertIn('if (m?.role !== "assistant" || m.tool_calls || m._internal || typeof m.content !== "string") continue;', self.src)
-
-    def test_home_back_arrow_and_list(self):
-        index = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
-        for needle in ('id="m-back"', 'class="brand-mark m-home-mark"', 'id="m-search"'):
-            self.assertIn(needle, index)
-        # back reuses an empty session instead of piling up new ones
-        self.assertIn("if (empty) await selectChat(empty); else await newChat();", self.src)
-        self.assertIn('document.getElementById("m-back")?.addEventListener("click", phoneGoHome);', self.src)
-        self.assertIn("if (phone) { below.innerHTML = welcomeNowHtml() + welcomeListHtml(); return; }", self.src)
-        self.assertIn(".filter(id => chats[id] && id !== state.chatId && !isEmptyChat(chats[id]))", self.src)
-        # the width listener's list is kept, or it can be collected with its listener
-        self.assertIn('const phoneQuery = window.matchMedia("(max-width: 600px)");', self.src)
+    def test_the_bar_takes_you_back_to_the_list_you_came_from(self):
+        tabs = (bridge.ROOT / "web" / "ui" / "ui-mobile-tabs.js").read_text(encoding="utf-8")
+        self.assertIn('$("#m-back")?.addEventListener("click", () => goTo(lastList));', tabs)
+        self.assertIn('document.body.dataset.place = now;', tabs)
+        # Settings and Security open from many places: the bar follows them itself
+        self.assertIn('["settings-drawer", "security-page"].forEach(', tabs)
         # every model in one sheet on phones
         self.assertIn(": phone ? groups : groups.filter(g => g.family === mp.family);", self.src)
-        # times beside the icons
-        self.assertIn("if (m.t) row.dataset.t = String(m.t);", self.src)
-        self.assertIn('<span class="bubble-when">${esc(wbClock(Number(lastAssistant.dataset.t) || Math.floor(Date.now() / 1000)))}</span>', self.src)
 
     def test_settings_drawer_does_not_slide_in_on_load(self):
         index = (bridge.ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn('<aside class="drawer settings-window" id="settings-drawer"', index)
 
-    def test_collapsible_now_groups_and_new_chat_placeholder(self):
+    def test_the_real_logo_opens_a_new_session(self):
         palette = (bridge.ROOT / "web" / "ui" / "ui-command-palette.js").read_text(encoding="utf-8")
-        self.assertIn('const PHONE_NOW_OPEN_KEY = "accuretta:phoneNowOpen";', palette)
-        self.assertIn('data-toggle-group="cat:projects"', palette)
-        self.assertIn('data-toggle-group="${esc(key)}"', palette)
-        self.assertIn('<div class="wv-label">Earlier</div>', palette)
-        self.assertIn('inp.placeholder = phone ? "Start a new chat…" : "ask, build, or instruct…";', palette)
-        self.assertIn("window.AccDots?.field.show();", palette)
-        dot_matrix = (bridge.ROOT / "web" / "js" / "dot-matrix.js").read_text(encoding="utf-8")
-        self.assertIn("const isPhone = W <= 600;", dot_matrix)
-        self.assertIn("const gap = isPhone ? 14 : GAP;", dot_matrix)
-        send_stream = (bridge.ROOT / "web" / "ui" / "ui-send-stream.js").read_text(encoding="utf-8")
-        self.assertIn('comp.classList.add("is-launching");', send_stream)
+        # the app's own icon, not a redrawn one: the picture on the home screen and in the README
+        self.assertIn('<img class="wv-mark" src="/assets/brand/logo-mark-dark.png"', palette)
+        self.assertNotIn("brand-mark", palette)
+        self.assertTrue((bridge.ROOT / "assets" / "brand" / "logo-mark-dark.png").is_file())
+
+    def test_a_long_menu_scrolls_instead_of_squeezing_its_rows(self):
+        design = (bridge.ROOT / "web" / "css" / "design.css").read_text(encoding="utf-8")
+        self.assertIn(".wb-menu > * { flex-shrink: 0; }", design)
 
     def test_ios_background_stream_recovery_hooks(self):
         live = (bridge.ROOT / "web" / "ui" / "ui-live-events.js").read_text(encoding="utf-8")

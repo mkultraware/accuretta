@@ -1,16 +1,8 @@
+<p align="center">
+  <img src="assets/docs/accuretta-windows.png" alt="Accuretta, the best agent for your own GPU. Two windows of the app: a dark one working through a plan, and a light one with the finished page beside the chat." width="1100" />
+</p>
+
 <div align="center">
-
-<picture>
-  <source srcset="assets/brand/logo-mark-dark.png" media="(prefers-color-scheme: dark)">
-  <source srcset="assets/brand/logo-mark-light.png" media="(prefers-color-scheme: light)">
-  <img src="assets/brand/logo-mark-light.png" alt="Accuretta logo" width="130" />
-</picture>
-
-# Accuretta
-
-**The best agent for your own GPU.**
-
-Run a local model with real tools, long tasks and safe autonomy, tuned to the hardware you own.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-B5544A.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
@@ -19,20 +11,22 @@ Run a local model with real tools, long tasks and safe autonomy, tuned to the ha
 
 </div>
 
+Accuretta is an agent workspace built around a local model on your own GPU. Give it a job and it plans the steps, writes the files, runs the checks and shows you the result. Files, terminals, live previews, computer use, a browser that acts, remote computers and security tools all sit in one window.
+
+The model weights, prompts, history, settings, and workspace live on the computer running the bridge. There is no hosted model account, frontend build step, npm dependency tree, or Electron shell. The core is static HTML, CSS, JavaScript, and one Python bridge you can inspect yourself.
+
 <p align="center">
-  <img src="assets/docs/interface-aperture.png" alt="Accuretta using the Aperture theme, with sessions and workspace files on the left, local model status and chat in the center, and preview plus terminal tools on the right." width="1100" />
+  <img src="assets/docs/accuretta-at-work.gif" alt="Accuretta builds a small web page: a prompt goes in, the steps are ticked off as files are written and checks run, and the finished page opens beside the chat." width="1100" />
 </p>
 
-Accuretta is an agent workspace built around a local model on your own GPU. Most agents treat local models as an afterthought. Accuretta is built around them:
+<p align="center"><em>From a prompt to a finished page. Recorded with a stand-in model; real speed depends on yours.</em></p>
+
+Most agents treat local models as an afterthought. Accuretta is built around them:
 
 - **Tuned to your hardware.** It reads the model file and your GPU, picks context size, GPU offload and KV cache settings, and checks the real speed at load time.
 - **Faster engines where they exist.** Inkling 2 Mini runs on the Maya engine at about 150 tokens a second writing and 3,800 reading on an RTX 4090, against about 55 and 400 on llama.cpp.
 - **Long tasks on small contexts.** Old history is folded into compact notes, task state is kept by the app, and `/goal` runs keep going for hours.
 - **Autonomy that stops for the right things.** In a replay of 1,192 real agent actions, it asked about 1 in 100. Turning off Windows Defender, deleting backups or sending your keys off the PC are stopped in every mode.
-
-Files, terminals, live previews, computer use, a browser that acts, remote computers and security tools all sit in one interface.
-
-The model weights, prompts, history, settings, and workspace live on the computer running the bridge. There is no hosted model account, frontend build step, npm dependency tree, or Electron shell. The core is static HTML, CSS, JavaScript, and one Python bridge you can inspect yourself.
 
 ## What is included
 
@@ -131,10 +125,6 @@ For authorized red-team work, Accuretta keeps a per-engagement evidence ledger. 
 IDE mode expects one HTML document and renders it in the right pane while the model writes. Each result becomes a saved preview version, so an earlier page is one click away.
 
 Previews run separately from the control interface. Their temporary browser storage is discarded on reload. Screenshot capture supports ordinary HTML, styles, form values, and readable images; embedded pages and some complex effects are not reproduced. Protected images or external background images can prevent capture.
-
-<p align="center">
-  <img src="assets/docs/build-preview-demo.gif" alt="Accuretta building and rendering a web page beside the chat." width="900" />
-</p>
 
 Accuretta also records verification debt. A file edit adds the path to the task's structured state. Syntax checks label a file as syntax checked, while a recognised whole-project test run can clear it only when the file's content is unchanged. Context compaction and restarts preserve that record, so an untested edit cannot quietly become “finished” because the model lost the earlier messages.
 

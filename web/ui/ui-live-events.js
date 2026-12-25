@@ -12,8 +12,8 @@ window.Acc.sections["live-events"] = ({
   populateSettingsForm, receiveApproval, reflectApprovalInLiveTurn, refreshDesktopStatus,
   renderApprovals, renderBubble, renderChatList, renderCtxGauge, renderMessages, renderModelPill,
   renderReasoningEffort, renderSkillPill, renderStatus, renderTaskHandoff, renderWorkspace,
-  scheduleMessageQueueDrain, scrollToBottom, secretRailFinalize, setGoalModeUI, setStreamingUI,
-  state, streamPaceFinish, toast, updateThinkLine, wbDecorateLiveRow,
+  scheduleMessageQueueDrain, scrollToBottom, secretRailFinalize, sendPresence, setGoalModeUI, setStreamingUI,
+  state, streamPaceFinish, toast, _toasts, updateThinkLine, wbDecorateLiveRow,
 }) => {
   // A turn can run on another surface while this window is open (the notch
   // overlay's composer). The bridge persists its user message and broadcasts
@@ -119,19 +119,20 @@ window.Acc.sections["live-events"] = ({
             <div class="think-header" style="cursor: pointer;">
               <i class="ph ph-caret-right think-caret"></i>
               <i class="ph ph-brain think-check-icon"></i>
-              <span class="think-title shimmer">Thinking…</span>
+              <span class="think-title">Thinking…</span>
             </div>
             <div class="think-content hidden"></div>
           </div>
           <div class="tool-stack" id="tool-stack"></div>
           <div class="bubble agent hidden" id="stream-bubble"></div>
-          <div class="bubble-meta streaming">streaming<span class="typing"><span></span><span></span><span></span></span></div>
+          <div class="bubble-meta streaming"></div>
         </div>`;
+      window.Acc.sayThinking(agentRow.querySelector(".think-line"));
       const welcome = document.querySelector("#chat-inner .welcome-screen");
       if (welcome) { leaveWelcome(); $("#chat-inner").innerHTML = ""; }
       $("#chat-inner").appendChild(agentRow);
       window.AccurettaOrb?.setState(agentRow, "thinking");
-      scrollToBottom(true);
+      scrollToBottom(true, true);
       const ctx = {
         bubble: agentRow.querySelector("#stream-bubble"),
         toolStack: agentRow.querySelector("#tool-stack"),
@@ -169,7 +170,7 @@ window.Acc.sections["live-events"] = ({
       if (state.chatId !== id) return;               // user switched away mid-fetch
       state.messages.push(u);
       if (foreignTurn.row.parentNode) foreignTurn.row.parentNode.insertBefore(renderBubble(u), foreignTurn.row);
-      scrollToBottom(true);
+      scrollToBottom(true, true);
     }).catch(() => {});
   }
 
@@ -193,10 +194,7 @@ window.Acc.sections["live-events"] = ({
       try {
         updateThinkLine(row, false);
         const meta = row.querySelector(".bubble-meta");
-        if (meta) {
-          meta.classList.remove("streaming");
-          meta.querySelectorAll(".typing").forEach(d => d.remove());
-        }
+        if (meta) meta.classList.remove("streaming");
         finalizeToolGroup(row);
         collapseWorkBlock(row);
         osintCardFinalize(row);
@@ -252,6 +250,10 @@ window.Acc.sections["live-events"] = ({
       if (Number.isFinite(rawId) && rawId > _lastEventId) _lastEventId = rawId;
       let evt;
       try { evt = JSON.parse(e.data); } catch { return; }
+      if (evt.type === "presence:ask") {
+        if (document.visibilityState === "visible") sendPresence();
+        return;
+      }
       // A mirrored foreign turn owns these events: paint them into its live
       // row exactly like a locally-sent turn. chat_end is its finish line (the
       // bridge persists the whole turn before broadcasting it).
@@ -260,6 +262,12 @@ window.Acc.sections["live-events"] = ({
           finishForeignTurn();
           return;
         }
+        // Another chat than the one on screen: say so, with a way there.
+        const done = evt.chat_id && evt.chat_id !== state.chatId && state.chats?.chats?.[evt.chat_id];
+        if (done) window.Acc.notice({
+          kind: "ok", key: "chat-finished", text: done.title || "A chat finished",
+          acts: [{ label: "Open", run: () => { state._pendingOpenChat = evt.chat_id; openRequestedChat(); } }],
+        });
       } else {
         maybeAttachForeignTurn(evt);
         if (handleForeignEvent(evt)) return;
@@ -276,7 +284,7 @@ window.Acc.sections["live-events"] = ({
         loadSettings().then(renderStatus).then(renderModelPill);
       } else if (evt.type === "security:update") {
         // the popup too: it may have been answered on another screen
-        if ($("#security-page")?.classList.contains("open") || !$("#security-attention")?.hidden) loadSecurityOverview();
+        if ($("#security-page")?.classList.contains("open") || _toasts.has("security-attention")) loadSecurityOverview();
       } else if (evt.type === "security:attention") {
         // Notable scheduled-scan finding: refresh regardless of page state so
         // the popup near the security button appears while the user is active.
@@ -351,8 +359,8 @@ window.Acc.sections["live-events"] = ({
       } else if (evt.type === "summary_folded") {
         window._lastCompactionAt = Date.now();
         const chatId = evt.chat_id || state.chatId;
-        // A previous live divider for this chat is stale once the boundary
-        // moved forward (multi-fold turns); drop it before the new one lands.
+        // A previous live divider for this chat is stale once the boundary moved
+        // forward (multi-fold turns): finishCompactionRow gives it the new words.
         if (state.chats && state.chats.chats && state.chats.chats[chatId]) {
           const raw = state.chats.chats[chatId];
           raw.fold_mark = raw.fold_mark || {};
@@ -368,12 +376,6 @@ window.Acc.sections["live-events"] = ({
             state.foldBoundaryIdx = boundary.idx;
             state.foldMark = boundary.stats;
           }
-        }
-        const inner = $("#chat-inner");
-        if (inner) {
-          const escId = String(chatId).replace(/["\\]/g, "\\$&");
-          const stale = inner.querySelector(`.compaction-inline-row.is-divider[data-chat-id="${escId}"]`);
-          if (stale) try { stale.remove(); } catch {}
         }
         finishCompactionRow(chatId, "done", evt);
       } else if (evt.type === "skill:loaded") {
@@ -409,8 +411,8 @@ window.Acc.sections["live-events"] = ({
         // must not settle into a divider — just clear it.
         finishCompactionRow(evt.chat_id || state.chatId, "clear");
       } else if (evt.type === "desktop:panic") {
-        if (evt.on) toast("desktop automation PANICKED — all actions blocked", "warn", 6000, "desktop-panic");
-        else toast("desktop automation resumed", "ok", 2000, "desktop-panic");
+        if (evt.on) toast("Desktop automation stopped — all actions blocked", "warn", 6000, "desktop-panic");
+        else toast("Desktop automation resumed", "ok", 2000, "desktop-panic");
         refreshDesktopStatus();
       } else if (evt.type === "memories:update") {
         if ($("#settings-drawer")?.classList.contains("open")) loadMemories();
@@ -463,12 +465,12 @@ window.Acc.sections["live-events"] = ({
         const max = 3;
         const sec = Math.round(evt.delay || 2);
         toast(
-          `llama-server crashed — auto-restart attempt ${att}/${max} in ${sec}s…`,
+          `Llama-server crashed — auto-restart attempt ${att}/${max} in ${sec}s…`,
           "warn", 4500, "llama-watchdog"
         );
       } else if (evt.type === "llama:watchdog_restored") {
         toast(
-          `llama-server back up${evt.pid ? ` (pid ${evt.pid})` : ""} — keep going.`,
+          `Llama-server back up${evt.pid ? ` (pid ${evt.pid})` : ""} — keep going.`,
           "ok", 3000, "llama-watchdog"
         );
         // Refresh model pill / status since the loaded model is back.
@@ -491,20 +493,20 @@ window.Acc.sections["live-events"] = ({
         // "why these settings?" block.
         const nm = (evt.model || "").split(/[\\/]/).pop() || "model";
         const parts = [];
-        if (evt.ctx) parts.push(`ctx ${Number(evt.ctx).toLocaleString()}`);
+        if (evt.ctx) parts.push(`${Number(evt.ctx).toLocaleString("en-US")} tokens of context`);
         if (evt.n_cpu_moe) parts.push(`n-cpu-moe ${evt.n_cpu_moe}`);
         if (evt.kv_cache_type) {
           const kvv = evt.kv_cache_type_v && evt.kv_cache_type_v !== evt.kv_cache_type
             ? `/${String(evt.kv_cache_type_v).toUpperCase()}` : "";
           parts.push(`${String(evt.kv_cache_type).toUpperCase()}${kvv} KV`);
         }
-        let html = `auto-tuned <b>${esc(nm)}</b>` +
-          (parts.length ? ` — ${esc(parts.join(" · "))}` : "");
-        if (evt.quant_downshift) html += ` · ⚠ ${esc(evt.quant_downshift)}`;
+        let html = `Settings chosen for <b>${esc(nm)}</b>` +
+          (parts.length ? `: ${esc(parts.join(", "))}` : "");
+        if (evt.quant_downshift) html += `. ${esc(evt.quant_downshift)}`;
         const notes = String(evt.notes || "").trim();
         if (notes) {
           const lines = notes.split(/(?<=\.)\s+/).filter(Boolean).map(esc).join("<br>");
-          html += `<details class="toast-details"><summary>why these settings?</summary>` +
+          html += `<details class="toast-details"><summary>Why these settings?</summary>` +
                   `<div class="toast-details-body">${lines}</div></details>`;
         }
         toast(html, "ok", 30000, "auto-tuned", true);

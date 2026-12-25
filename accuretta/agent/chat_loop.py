@@ -57,6 +57,9 @@ from accuretta.agent.research_runs import _research_context
 from accuretta.agent.research_runs import _research_store
 from accuretta.agent.rolling_summary import _log_compact
 from accuretta.agent.skills import _active_skill_section
+from accuretta.agent.project_rules import rules_for_touched_folder
+from accuretta.agent.steady_head import HELD as _PROMPT_HEAD
+from accuretta.agent.steady_head import template_takes_date
 from accuretta.agent.system_prompt import _rt_mode_line
 from accuretta.agent.system_prompt import _text_tool_lines
 from accuretta.agent.thinking_recovery import _REASONING_CLEANUP_KEEP_ROUNDS
@@ -72,6 +75,10 @@ from accuretta.agent.token_budget import _count_msg_tokens
 from accuretta.agent.token_budget import _live_speed
 from accuretta.agent.token_budget import _note_reply_counts
 from accuretta.agent.token_budget import truncate_messages
+from accuretta.agent.spilled_call import native_call_args
+from accuretta.agent.spilled_call import reads_as_call_rest
+from accuretta.agent.spilled_call import rejoin_spilled_call
+from accuretta.agent.spilled_call import spill_opening
 from accuretta.agent.tool_call_parse import _normalize_tool_argument_shapes
 from accuretta.agent.tool_call_parse import _tool_text_view
 from accuretta.agent.tool_call_parse import extract_tool_calls
@@ -192,8 +199,8 @@ from accuretta.runtime.llama_stream import _is_llama_unreachable
 from accuretta.runtime.llama_stream import _llama_error_text
 from accuretta.runtime.model_advisor import _HARNESS_INTERVENTION_KEYS
 from accuretta.runtime.model_observation import _record_model_observation
-from accuretta.runtime.model_presets import _model_features
 from accuretta.runtime.model_sampling import _mark_model_reasoning_observed
+from accuretta.runtime.model_sampling import _model_keeps_its_sampling
 from accuretta.runtime.model_sampling import _model_no_think_sampling
 from accuretta.runtime.model_sampling import _model_no_tools_sampling
 from accuretta.runtime.reasoning_capability import _reasoning_capability
@@ -385,6 +392,17 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         _goal_limit = 0
         _goal_renewals = 0
         _goal_window_from = 0      # index into turn_tool_outcomes where this window began
+        # A message sent while the model is still loading: what its template does
+        # with earlier reasoning is asked just below, and a server that is loading
+        # can't say. Guessed wrong, this turn went out without the reasoning and
+        # notes the next one carries, and the chat was read twice.
+        if _llama.is_running() and not llama_ready(timeout=2.0):
+            emit({"type": "notice", "quiet": True,
+                  "note": "the model is still loading — waiting for it before continuing"})
+            _load_deadline = time.time() + _MODEL_LOAD_WAIT_S
+            while (time.time() < _load_deadline and not cancel_ev.is_set()
+                    and _llama.is_running() and not llama_ready(timeout=2.0)):
+                time.sleep(0.5)
         # Where earlier reasoning goes back to the model (either by preset/setting
         # or because the model's template renders earlier reasoning_content, as
         # NemoChonk and Muse Glimmer 1.5 do), keep prior task-state notes pinned in
@@ -395,8 +413,11 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         )
         # Cut point of the latest reasoning cleanup (see _reasoning_cleanup_anchor).
         _reasoning_keep_from: dict | None = None
+        # The day this chat started, for templates that write the date themselves.
+        _head_date = ""
         try:
             _c0 = read_chat(chat_id) or {}
+            _head_date = str((_c0.get(_PROMPT_HEAD) or {}).get("iso") or "")
             if settings.get("rt_mission_state", True) and isinstance(_c0.get("mission"), dict):
                 _rt_chat["mission"] = dict(_c0["mission"])
             _rt_on = bool(settings.get("red_team_enabled")
@@ -946,12 +967,13 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             # second-guess correct tool work and loop, because the penalties push it away
             # from reaffirming what it just did. With tools in play, clamp temperature and
             # zero the presence/frequency penalties, as coding agents do; IDE turns keep
-            # the user's settings. Models whose vendor sampling is the agentic profile
-            # (Sage-A1.5: temp 1.0 + presence 1.5; Nanbeige4.3: temp 1.0) keep theirs.
+            # the user's settings. That is a guess for models nothing is known about: one
+            # whose maker's own values are known (model_recommended.py) keeps those, as the
+            # makers run their coding tests on them (Qwen3.8, Ornith and Cascade at 1.0).
             # The repeat penalty goes too: it pushes down every token seen in the last
             # 64, and code and JSON repeat quotes, brackets, indentation and path parts
-            # on purpose. Both vendor profiles above run with it off.
-            if use_tools and "vendor_agentic_sampling" not in _model_features():
+            # on purpose.
+            if use_tools and not _model_keeps_its_sampling():
                 try:
                     _t = float(payload.get("temperature", 0.4) or 0.0)
                 except (ValueError, TypeError):
@@ -977,6 +999,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 _native_param = str(
                     reasoning_capability.get("native_parameter") or "reasoning_effort")
                 tpl_kwargs[_native_param] = _reasoning_cfg["native_effort"]
+            if _head_date and template_takes_date():
+                tpl_kwargs["current_date"] = _head_date
             # Templates without the switch ignore it, so a round that should not think
             # gets a tighter thinking guard below.
             no_think_forced = False
@@ -1218,6 +1242,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             reasoning_buf: list[str] = []
             answer_buf: list[str] = []
             tool_calls_by_index: dict[int, dict] = {}
+            # Text that came after a native call, by the call before it. A server that
+            # cannot read a call's arguments sends their rest as the answer's text, so
+            # this waits for the reply's end, where it is told from a real answer.
+            text_after_call: dict[int, str] = {}
             last_stats: dict = {}
             finish_reason = None
             # Text-tools mode streams the model's <tool_call> XML as content. Keep it out
@@ -1384,7 +1412,16 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                             reasoning_buf.append("</think>")
                             emit({"type": "thinking_end"})
                             reasoning_open = False
-                        if piece:
+                        if piece and native_tools and tool_calls_by_index:
+                            _idx = next(reversed(tool_calls_by_index))
+                            text_after_call[_idx] = text_after_call.get(_idx, "") + piece
+                            repeat_stopped = repeat_guard.feed(piece)
+                            _slot = tool_calls_by_index[_idx]
+                            _opening = spill_opening(_slot["name"], _slot["arguments"])
+                            if _opening:
+                                _maybe_emit_call_progress(emit_progress, call_progress, _idx, _slot["name"],
+                                                          _opening + text_after_call[_idx])
+                        elif piece:
                             content_buf.append(piece)
                             answer_buf.append(piece)
                             repeat_stopped = repeat_guard.feed(piece)
@@ -1527,7 +1564,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # stall above, tokens were flowing, so return the partial marked failed: the
                 # caller persists it and both surfaces show where the turn stopped instead of
                 # leaving a user message with no reply.
-                _dead_txt = "".join(content_buf)
+                _dead_txt = "".join(content_buf + [
+                    _text for _idx, _text in text_after_call.items()
+                    if not reads_as_call_rest(tool_calls_by_index[_idx]["name"],
+                                              tool_calls_by_index[_idx]["arguments"], _text)])
                 print(f"[chat] llama-server stream cut mid-generation: {type(e).__name__} "
                       f"(streamed {len(_dead_txt)} chars)", flush=True)
                 try:
@@ -1549,6 +1589,20 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 except Exception:
                     pass
                 _set_cancel_resp(chat_id, None)
+
+            for _idx, _text in text_after_call.items():
+                _slot = tool_calls_by_index[_idx]
+                _whole = rejoin_spilled_call(_slot["name"], _slot["arguments"], _text)
+                if _whole or reads_as_call_rest(_slot["name"], _slot["arguments"], _text):
+                    # Without its rest the call never runs: the model is asked for it again.
+                    _slot["arguments"] = json.dumps(_whole, ensure_ascii=False) if _whole else ""
+                    note_intervention("tool_call_repair")
+                    print(f"[tool] {_slot['name']}: the call broke off and {len(_text)} characters of it came "
+                          f"as text: {'put back together' if _whole else 'not run'}", flush=True)
+                    continue
+                content_buf.append(_text)
+                answer_buf.append(_text)
+                emit({"type": "delta", "content": _text})
 
             if use_tools and not native_tools:
                 _pending_visible = _flush_tool_stream(stream_tool_suppress)
@@ -1796,7 +1850,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 if not slot.get("name"):
                     continue
                 args = _normalize_tool_argument_shapes(
-                    slot["name"], repair_tool_args(slot.get("arguments", "")))
+                    slot["name"], native_call_args(slot["name"], slot.get("arguments", "")))
                 parsed_calls.append({"id": slot["id"], "name": slot["name"], "arguments": args})
 
             # llama.cpp sometimes keeps one argument (often `path`) while dropping a bulky
@@ -2667,6 +2721,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         "name": name,
                         "content": compress_tool_result(name, result, _trunc),
                     }
+                    # A folder with its own AGENTS.md: the model gets it with the
+                    # first result from there (project_rules).
+                    if not (isinstance(result, dict) and result.get("error")):
+                        _tool_msg["content"] += rules_for_touched_folder(name, args, conversation)
                     if _tool_picture:
                         _tool_msg = tool_message_with_images(
                             _tool_msg, [_tool_picture["file"]], [_tool_picture["url"]])
@@ -2738,6 +2796,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         try:
             changes = _undo_commit_turn()
             if changes:
+                changes["chat_turn"] = locals().get("_turn_id", "")
                 changes["verification"] = _task_verification_summary(changes["files"], locals().get("_turn_checks", []))
                 snapshot = get_chats()
                 if chat_id in snapshot.get("chats", {}):

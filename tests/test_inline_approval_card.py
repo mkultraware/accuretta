@@ -56,7 +56,7 @@ class CardTests(unittest.TestCase):
         html = self.card({"id": "1", "title": "T", "command": "reg add", "details": {
             "kind": "security_change", "critical": True, "critical_note": "This turns off X. Press and HOLD.", "soft_reasons": ["turns off X"]}})
         self.assertEqual(html.count("turns off X"), 1)
-        self.assertIn("Hold to approve", html)
+        self.assertIn("Hold to allow", html)
         self.assertNotIn('data-act="approve"', html)
 
     def test_it_goes_under_everything_but_the_foot_line(self):
@@ -89,7 +89,7 @@ class CardPageTests(unittest.TestCase):
         self.assertRegex(live, r"state\.liveTurn = \{ chatId: id, row: agentRow, userMsg: null \};\s*renderApprovals\(\);")
 
     def test_the_buttons_are_never_cut_off(self):
-        rule = re.search(r"\n  #app #chat-inner \.inline-approval-card \{(.*?)\}", CSS, re.S).group(1)
+        rule = re.search(r"\n#app #chat-inner \.inline-approval-card \{(.*?)\}", CSS, re.S).group(1)
         self.assertNotIn("max-height: 480px", rule)      # hid Deny and Approve under a long command
         self.assertRegex(CSS, r"\.iac-what \{[^}]*max-height: 104px;[^}]*overflow: auto;")
 

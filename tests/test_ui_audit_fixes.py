@@ -16,16 +16,22 @@ from _source import app_source, frontend_files, frontend_source
 ROOT = Path(__file__).resolve().parent.parent
 APP_JS = frontend_source()
 APP_CSS = (ROOT / "web" / "css" / "app.css").read_text(encoding="utf-8")
+DESIGN_CSS = (ROOT / "web" / "css" / "design.css").read_text(encoding="utf-8")
+PHONE_CSS = (ROOT / "web" / "css" / "phone.css").read_text(encoding="utf-8")
 INDEX = (ROOT / "index.html").read_text(encoding="utf-8")
 
 # Stylesheets the main window loads, plus the page itself.
 _MAIN_STYLE_SOURCES = ["web/css/app.css", "web/css/workbench.css", "web/css/ui-pass.css",
                        "web/css/ui-refresh.css", "web/css/colors_and_type.css",
-                       "web/css/showcase.css", "web/css/opal.css", "web/css/research-ui.css",
+                       "web/css/showcase.css", "web/css/research-ui.css",
+                       "web/css/design.css", "web/css/looks.css", "web/css/phone.css",
+                       "web/css/security.css", "web/css/setup.css", "web/css/step-card.css",
                        "web/css/workspace-shell.css", "index.html", "web/js/app.js",
                        *(f"web/ui/{p.name}" for p in sorted((ROOT / "web" / "ui").glob("ui-*.js")))]
 # Set at runtime by a script with a helper the scan can't see.
 _RUNTIME_TOKENS = {"--xl", "--xr", "--yt", "--yb"}
+# appearance.js builds these from the reader's own colours; design.css uses them only then.
+_OWN_COLOUR_TOKENS = "--surface-"
 
 
 class UndefinedCssTokenTests(unittest.TestCase):
@@ -41,21 +47,19 @@ class UndefinedCssTokenTests(unittest.TestCase):
             if name in _MAIN_STYLE_SOURCES:
                 for m in re.finditer(r"var\(\s*(--[\w-]+)\s*\)", text):
                     used.setdefault(m.group(1), f"{name}:{text.count(chr(10), 0, m.start()) + 1}")
-        missing = {k: v for k, v in used.items() if k not in defined and k not in _RUNTIME_TOKENS}
+        missing = {k: v for k, v in used.items() if k not in defined and k not in _RUNTIME_TOKENS
+                   and not k.startswith(_OWN_COLOUR_TOKENS)}
         self.assertEqual(missing, {})
 
 
 class PhoneLayoutTests(unittest.TestCase):
     def test_settings_hints_break_between_words(self):
-        rule = re.search(r"\.drawer-body \.hint \{([^}]*)\}", APP_CSS)
-        self.assertIsNotNone(rule)
-        self.assertNotIn("break-all", rule.group(1))
-        self.assertIn("overflow-wrap: anywhere", rule.group(1))
+        self.assertNotIn("break-all", re.search(r"#settings-drawer [^{]*\.hint[^{]*\{([^}]*)\}", DESIGN_CSS).group(1))
+        self.assertIn("#settings-drawer #sysctx-path { overflow-wrap: anywhere; }", DESIGN_CSS)   # a path has no spaces
 
-    def test_touch_padding_skips_checkbox_switches(self):
-        self.assertIn('.form-row input:not([type="checkbox"]):not([type="radio"]),', APP_CSS)
-        self.assertNotRegex(APP_CSS, r"\n  \.form-row input,\n  \.form-row select,")
-
+    def test_stretched_fields_skip_checkboxes(self):
+        for rule in re.findall(r"#settings-drawer [^{]*input[^{]*\{[^}]*width: 100%[^}]*\}", PHONE_CSS):
+            self.assertRegex(rule, r'input(:not\(\[type="checkbox"\]\)|\[type="text"\]|\))|\.form-row > :is\(input, select, textarea\):not\(\[type="checkbox"\]\)')
 
 class MenuAndErrorHandlingTests(unittest.TestCase):
     def test_overflow_menus_close_on_escape_before_the_composer_sees_it(self):
@@ -210,22 +214,16 @@ class SteerKeepsPartialTests(unittest.TestCase):
 
 class PhoneComposerTests(unittest.TestCase):
     """Phones (2026-11-20, owner's pick "A"): no strip above the box, context
-    from the status line. The folder chip moved from the box's bottom row to
-    the header on 2026-12-20 (phone.css, tests/test_phone_layout.py)."""
+    from the status line. The folder chip sits in the box's bottom row."""
 
     def test_strip_is_hidden_on_phones_and_the_chip_styled_in_the_row(self):
-        block = APP_CSS[APP_CSS.index("/* Phones: no strip above the box."):]
-        block = block[:block.index("\n}\n") + 3]
-        self.assertIn("@media (max-width: 600px)", block)
-        self.assertIn("#app .composer-wrap > .composer-projects {\n    display: none !important;", block)
-        self.assertIn(":root[data-theme] #app .composer-tools > .project-chip {", block)
+        self.assertIn("#app .composer-wrap > .composer-projects:not(.inbox-on) { display: none; }", PHONE_CSS)
+        self.assertIn("#app .composer .composer-tools > #project-chip { display: grid;", PHONE_CSS)
 
-    def test_chip_moves_to_the_header_on_phones_and_back_on_wider_screens(self):
-        # Since the phone version (2026-12-20) the chip sits in the header's
-        # status line under the chat title, not in the box's bottom row.
+    def test_chip_moves_into_the_box_on_phones_and_back_on_wider_screens(self):
         start = APP_JS.index("function applyMobileToolbarLayout(")
         body = APP_JS[start:APP_JS.index("\n  }\n", start)]
-        self.assertIn("if (mobile && projectChip.parentNode !== phoneStatus) phoneStatus.prepend(projectChip);", body)
+        self.assertIn("if (mobile && projectChip.previousElementSibling !== access) access.after(projectChip);", body)
         self.assertIn("projectStrip.prepend(projectChip)", body)
 
     def test_status_line_context_opens_the_context_card(self):

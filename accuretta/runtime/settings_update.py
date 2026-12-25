@@ -28,7 +28,8 @@ from accuretta.runtime.model_config import _save_model_config
 from accuretta.runtime.model_files import _spec_fingerprint
 from accuretta.runtime.model_files import find_spec_draft_for
 from accuretta.runtime.model_files import spec_draft_match
-from accuretta.runtime.model_presets import _model_preset
+from accuretta.runtime.model_recommended import recommended_sampling
+from accuretta.runtime.model_recommended import same_number
 from pathlib import Path
 
 
@@ -73,6 +74,12 @@ def _update_settings_locked(updates: dict) -> dict:
             if any(not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value) for value in colors.values()):
                 raise ValueError("Palette colors must be six-digit hex colors")
     cur = get_settings()
+    # The settings window posts every field. A sampling value that is already set is not
+    # an edit: counted as one, it became the user's own for whichever model the same save
+    # picked, and that model never got its recommended value (2026-12-24).
+    for k in _SAMPLING_KEYS:
+        if k in allowed and same_number(allowed[k], cur.get(k)):
+            del allowed[k]
     cur.update(allowed)
     if "keyboard_shortcuts" in allowed:
         cur["keyboard_shortcuts"] = _normalized_keyboard_shortcuts(
@@ -214,24 +221,45 @@ def _update_settings_locked(updates: dict) -> dict:
 
 
 # ---- per-model sampling profiles ----------------------------------------------
-# Sampling is global (the Settings sliders), which is right for the models it
-# was tuned on. A few models ship vendor sampling that is part of how they were
-# trained to run (Sage-A1.5: temp 1.0 + presence 1.5). Loading one of those
-# stashes the global sliders in settings["sampling_baseline"] and applies the
-# profile; loading any model without a profile puts the baseline back. Edits
+# Every model runs on what its maker recommends, where that is known: from its
+# card or from the model file itself (model_recommended.py). Loading such a model
+# stashes the general sliders in settings["sampling_baseline"] and applies its
+# profile; loading a model nothing is known about puts the baseline back. Edits
 # made while a profiled model is loaded are remembered for that model only
 # (models_config.json → "sampling"), so the baseline is never overwritten.
 _SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p",
                   "repeat_penalty", "presence_penalty", "frequency_penalty")
 
 
-def _model_sampling_profile(model_path: str) -> dict:
-    """Remembered per-model sampling, else the built-in preset, else {}."""
-    preset, _features = _model_preset(model_path)
+def _model_sampling_own_edits(model_path: str) -> dict:
+    """The sampling values the user changed for this model. A saved value equal to the
+    recommended one is not a change: older versions compared "1" with "1.0" and saved
+    recommended values as the user's own, which then blocked the maker's separate
+    settings for rounds that don't think."""
     saved = (_models_config().get(model_path) or {}).get("sampling")
-    if isinstance(saved, dict) and saved:
-        return {**preset, **{k: saved[k] for k in _SAMPLING_KEYS if k in saved}}
-    return preset
+    if not isinstance(saved, dict):
+        return {}
+    best = recommended_sampling(model_path).sampling
+    return {k: saved[k] for k in _SAMPLING_KEYS
+            if saved.get(k) is not None and not same_number(saved[k], best.get(k))}
+
+
+def _model_sampling_profile(model_path: str) -> dict:
+    """What the maker recommends for this model with the user's own edits on top; {}
+    when there is neither."""
+    return {**recommended_sampling(model_path).sampling, **_model_sampling_own_edits(model_path)}
+
+
+def sampling_info(settings: dict) -> dict:
+    """For the Settings window: where the current model's sampling comes from.
+    `recommended` is {} when the maker's values aren't known; `edited` lists the
+    settings the user changed for this model."""
+    model_path = str((settings or {}).get("model_path") or "").strip()
+    best = recommended_sampling(model_path)
+    edited = [k for k in _SAMPLING_KEYS
+              if best.sampling and not same_number(settings.get(k), best.sampling[k])]
+    return {"model": Path(model_path).name, "recommended": best.sampling,
+            "source": best.source, "edited": edited}
 
 
 def _model_sampling_remember_edit(cur: dict, allowed: dict) -> None:
@@ -244,7 +272,7 @@ def _model_sampling_remember_edit(cur: dict, allowed: dict) -> None:
         return
     profile = _model_sampling_profile(model_path)
     edited = {k: cur.get(k) for k in _SAMPLING_KEYS
-              if k in allowed and str(cur.get(k)) != str(profile.get(k))}
+              if k in allowed and not same_number(cur.get(k), profile.get(k))}
     if not edited:
         return
     try:

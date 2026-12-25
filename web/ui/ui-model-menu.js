@@ -8,7 +8,7 @@ window.Acc.sections["model-menu"] = ({
 }) => {
   // A rail of model families beside the list. Files of one model fold into a
   // row whose "N versions" chip lists them by bit level and size. Effort
-  // lives in its own pill and slider, not here. Names, groups, families,
+  // lives in its own pill and slider; a phone opens it from a row below the list. Names, groups, families,
   // logos and bit levels come from /api/models (model_display_info in
   // bridge.py); a family without a logo shows its first letter.
   const mp = { family: "", query: "", open: new Set() };
@@ -102,10 +102,14 @@ window.Acc.sections["model-menu"] = ({
     }).join("");
     const list = shell.querySelector(".wb-mp-list");
     // Phones list every model in one sheet (phone.css hides the maker rail).
-    const phone = window.matchMedia("(max-width: 600px)").matches;
+    const phone = window.matchMedia("(max-width: 599px)").matches;
     const shown = q
       ? groups.filter(g => g.name.toLowerCase().includes(q) || g.files.some(m => String(m.name).toLowerCase().includes(q)))
       : phone ? groups : groups.filter(g => g.family === mp.family);
+    // A phone's message box has no room for the effort, so it waits here.
+    const effort = shell.querySelector(".wb-mp-effort");
+    effort.hidden = !phone || !!$("#reasoning-effort-control")?.classList.contains("hidden");
+    effort.querySelector(".wb-mp-effort-now").textContent = $("#reasoning-effort-value")?.textContent || "";
     list.innerHTML = shown.map(g => wbModelGroupHtml(g, g === loaded)).join("")
       || `<div class="wb-mp-empty">${q ? "No models match that search" : "No models in this family"}</div>`;
   }
@@ -113,7 +117,7 @@ window.Acc.sections["model-menu"] = ({
     const menu = $("#model-pill-menu");
     if (!menu) return;
     if (!(state.modelsList || []).length) {
-      menu.innerHTML = `<div class="model-pill-menu-empty">${esc(state.modelsError || "pick a models folder in Settings")}</div>`;
+      menu.innerHTML = `<div class="model-pill-menu-empty">${esc(state.modelsError || "Choose a models folder in Settings")}</div>`;
       return;
     }
     if (!menu.querySelector(".wb-mp")) {
@@ -121,7 +125,14 @@ window.Acc.sections["model-menu"] = ({
         + `<div class="wb-mp-head"><span class="wb-mp-title">Models</span><label class="wb-mp-search">`
         + `<input type="search" placeholder="Quick search" aria-label="Search models" autocomplete="off" spellcheck="false">`
         + `<i class="ph ph-magnifying-glass" aria-hidden="true"></i></label></div>`
-        + `<div class="wb-mp-list" role="listbox" aria-label="Models"></div></div></div>`;
+        + `<div class="wb-mp-list" role="listbox" aria-label="Models"></div>`
+        + `<button type="button" class="wb-mp-effort" hidden><i class="ph ph-lightbulb" aria-hidden="true"></i><span>Effort</span>`
+        + `<span class="wb-mp-effort-now"></span><i class="ph ph-caret-right" aria-hidden="true"></i></button></div></div>`;
+      menu.querySelector(".wb-mp-effort").addEventListener("click", () => {
+        menu.classList.remove("open");
+        $("#model-pill")?.classList.remove("open");
+        $("#reasoning-effort-pill")?.click();
+      });
       menu.querySelector(".wb-mp-search input").addEventListener("input", (e) => {
         mp.query = e.target.value;
         wbRenderModelList();

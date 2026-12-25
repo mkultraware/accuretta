@@ -18,8 +18,8 @@ from _sandbox import sandbox_user_files
 
 NANBEIGE = r"D:\MODELS\Nanbeige4.3-33B-AD-IQ4_XS.gguf"
 SAGE = r"D:\MODELS\Sage-A1.5-Q4_K_M.gguf"
-QWEN = r"D:\MODELS\Qwen3.6-27B-UD-Q3_K_XL.gguf"
-QWEN_SAMPLING = {"temperature": 0.5, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
+UNKNOWN = r"D:\MODELS\Homemade-27B-Q3_K_XL.gguf"      # nothing recommended is known
+YOUR_SAMPLING = {"temperature": 0.5, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
                  "repeat_penalty": 1.1, "presence_penalty": 0, "frequency_penalty": 0}
 NANBEIGE_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 0, "min_p": 0.0,
                      "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0}
@@ -32,7 +32,7 @@ class _Store(unittest.TestCase):
         store_patch = bridge_patch("MODELS_CONFIG_FILE", tmp / "models_config.json")
         store_patch.start()
         self.addCleanup(store_patch.stop)
-        bridge.SETTINGS_FILE.write_text(json.dumps({**QWEN_SAMPLING, "model_path": QWEN}), encoding="utf-8")
+        bridge.SETTINGS_FILE.write_text(json.dumps({**YOUR_SAMPLING, "model_path": UNKNOWN}), encoding="utf-8")
 
     def sampling(self):
         s = bridge.get_settings()
@@ -63,23 +63,23 @@ class NanbeigeSamplingSwapTests(_Store):
     def test_load_nanbeige_then_qwen_restores_your_settings(self):
         self.assertEqual(bridge._apply_model_sampling(NANBEIGE), "profile")
         self.assertEqual(self.sampling(), NANBEIGE_SAMPLING)
-        self.assertEqual(bridge._apply_model_sampling(QWEN), "baseline")
-        self.assertEqual(self.sampling(), QWEN_SAMPLING)
+        self.assertEqual(bridge._apply_model_sampling(UNKNOWN), "baseline")
+        self.assertEqual(self.sampling(), YOUR_SAMPLING)
 
     def test_sage_then_nanbeige_then_qwen_keeps_the_original_baseline(self):
         bridge._apply_model_sampling(SAGE)
         bridge._apply_model_sampling(NANBEIGE)
         self.assertEqual(self.sampling(), NANBEIGE_SAMPLING)
-        self.assertEqual(bridge.get_settings()["sampling_baseline"], QWEN_SAMPLING)
-        bridge._apply_model_sampling(QWEN)
-        self.assertEqual(self.sampling(), QWEN_SAMPLING)
+        self.assertEqual(bridge.get_settings()["sampling_baseline"], YOUR_SAMPLING)
+        bridge._apply_model_sampling(UNKNOWN)
+        self.assertEqual(self.sampling(), YOUR_SAMPLING)
 
     def test_edit_while_loaded_is_remembered_for_nanbeige_only(self):
         self.select(NANBEIGE)
         bridge.update_settings({**self.sampling(), "temperature": 0.8})
         self.assertEqual(bridge._models_config()[NANBEIGE]["sampling"], {"temperature": 0.8})
-        self.select(QWEN)
-        self.assertEqual(self.sampling(), QWEN_SAMPLING)
+        self.select(UNKNOWN)
+        self.assertEqual(self.sampling(), YOUR_SAMPLING)
         self.select(NANBEIGE)
         self.assertEqual(self.sampling()["temperature"], 0.8)
 
@@ -95,7 +95,7 @@ class NanbeigeSamplingSwapTests(_Store):
         self.assertEqual(bridge._model_no_tools_sampling(), {"temperature": 0.6})
         bridge.update_settings({**self.sampling(), "temperature": 0.9})
         self.assertEqual(bridge._model_no_tools_sampling(), {})
-        self.select(QWEN)
+        self.select(UNKNOWN)
         self.assertEqual(bridge._model_no_tools_sampling(), {})
 
 
@@ -122,11 +122,11 @@ class NanbeigePriorThinkingTests(unittest.TestCase):
         return [m["content"] for m in msgs if m["role"] == "assistant"]
 
     def test_modes(self):
-        with bridge_patch("get_settings", lambda: self.settings(QWEN)):
+        with bridge_patch("get_settings", lambda: self.settings(UNKNOWN)):
             self.assertEqual(bridge._prior_thinking_mode(self.settings(NANBEIGE)), "native")
             self.assertEqual(bridge._prior_thinking_mode(self.settings(NANBEIGE, True)), "native")
-            self.assertEqual(bridge._prior_thinking_mode(self.settings(QWEN)), "strip")
-            self.assertEqual(bridge._prior_thinking_mode(self.settings(QWEN, True)), "scratchpad")
+            self.assertEqual(bridge._prior_thinking_mode(self.settings(UNKNOWN)), "strip")
+            self.assertEqual(bridge._prior_thinking_mode(self.settings(UNKNOWN, True)), "scratchpad")
 
     def test_nanbeige_gets_earlier_reasoning_verbatim(self):
         first, latest = self.sent(NANBEIGE)
@@ -137,13 +137,13 @@ class NanbeigePriorThinkingTests(unittest.TestCase):
     def test_other_models_still_strip_by_default(self):
         # Both replies belong to tasks the user has since moved on from
         # ("thanks" is the latest real message), so both lose their reasoning.
-        first, latest = self.sent(QWEN)
+        first, latest = self.sent(UNKNOWN)
         self.assertNotIn("I should call ls first", first)
         self.assertNotIn("There were three", latest)
         self.assertEqual(latest, "Three files.")
 
     def test_global_setting_still_rewrites_for_other_models(self):
-        first, _ = self.sent(QWEN, preserve=True)
+        first, _ = self.sent(UNKNOWN, preserve=True)
         self.assertIn("[scratchpad-from-earlier-turn]", first)
         self.assertNotIn("<think>", first)
 
@@ -159,9 +159,9 @@ class _Response:
 
 
 class NanbeigeTurnPayloadTests(unittest.TestCase):
-    def payload_for(self, model_path, use_tools):
+    def payload_for(self, model_path, use_tools, **sampling):
         requests = []
-        settings = {**bridge.DEFAULT_SETTINGS, **NANBEIGE_SAMPLING, "model": "test-model",
+        settings = {**bridge.DEFAULT_SETTINGS, **NANBEIGE_SAMPLING, **sampling, "model": "test-model",
                     "model_path": model_path, "num_ctx": 32768,
                     "summarize_enabled": False, "red_team_enabled": False}
         mocks = {"get_settings": lambda: settings,
@@ -192,8 +192,8 @@ class NanbeigeTurnPayloadTests(unittest.TestCase):
         self.assertEqual(payload["top_p"], 0.95)
 
     def test_other_models_are_unchanged(self):
-        self.assertEqual(self.payload_for(QWEN, True)["temperature"], 0.4)    # generic agentic clamp
-        self.assertEqual(self.payload_for(QWEN, False)["temperature"], 1.0)   # sliders as set
+        self.assertEqual(self.payload_for(UNKNOWN, True)["temperature"], 0.4)    # generic agentic clamp
+        self.assertEqual(self.payload_for(UNKNOWN, False)["temperature"], 1.0)   # sliders as set
 
 
 if __name__ == "__main__":

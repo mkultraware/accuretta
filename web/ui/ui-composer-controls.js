@@ -66,7 +66,7 @@ window.Acc.sections["composer-controls"] = ({
     if (act) attrs.push(`data-wb-add="${esc(act)}"`);
     if (sub) attrs.push(`data-wb-sub="${esc(sub)}"`, `aria-haspopup="menu"`);
     if (back) attrs.push(`data-wb-back="${esc(back)}"`);
-    if (title) attrs.push(`title="${esc(title)}"`);
+    if (title || note) attrs.push(`title="${esc(title || note)}"`);
     const glyph = tile
       ? `<span class="wb-tile" data-tile="${esc(tile)}"><i class="ph ${icon}" aria-hidden="true"></i></span>`
       : `<i class="ph ${icon}" aria-hidden="true"></i>`;
@@ -293,7 +293,7 @@ window.Acc.sections["composer-controls"] = ({
     if (effort) group.appendChild(effort);
     // On a phone the model sits in the bottom row right after + (the layout
     // switch in ui-render-helpers.js moves it back and forth on resize).
-    if (window.matchMedia("(max-width: 600px)").matches) $("#wb-add")?.after(group);
+    if (window.matchMedia("(max-width: 599px)").matches) $("#wb-add")?.after(group);
   }
   // One action button: dim send when there is nothing to send, send, stop
   // while a turn runs, and a split Steer | stop when you type mid-turn.

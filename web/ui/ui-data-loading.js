@@ -88,7 +88,7 @@ window.Acc.sections["data-loading"] = ({
         Object.assign(state.settings, saved || {});
       })
       .catch(error => {
-        toast("could not save preference: " + (error.message || error), "error", 5000);
+        toast("Could not save preference: " + (error.message || error), "error", 5000);
       });
     return preferenceSaveChain;
   }
@@ -132,8 +132,8 @@ window.Acc.sections["data-loading"] = ({
       state.models = state.modelsList.map(m => m.name).filter(Boolean);
       refreshDraftPairs();
       if (r.error) state.modelsError = r.error;
-      else if (!state.modelsDir) state.modelsError = "no models folder set — pick one above.";
-      else if (!state.models.length) state.modelsError = "no .gguf files found in " + state.modelsDir;
+      else if (!state.modelsDir) state.modelsError = "No models folder yet. Choose one in Settings, Model.";
+      else if (!state.models.length) state.modelsError = "No models in " + state.modelsDir;
       else state.modelsError = "";
       renderReasoningEffort();
     } catch (e) {
@@ -151,7 +151,7 @@ window.Acc.sections["data-loading"] = ({
     const select = $("#execution-target-select");
     if (select) {
       const wanted = state.executionTarget || "host";
-      select.innerHTML = '<option value="host">Inference PC</option>';
+      select.innerHTML = '<option value="host">This PC</option>';
       machines.filter(m => m.status === "ready" && m.enabled !== false).forEach(machine => {
         const option = document.createElement("option");
         option.value = machine.id;

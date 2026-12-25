@@ -4,12 +4,16 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["utilities"] = ({
-  $, api, app, isMobile, refreshContextStats, renderStatus, shortenModelName, state, wbLiveModel,
+  $, api, isMobile, refreshContextStats, renderStatus, shortenModelName, state, wbLiveModel,
 }) => {
   // Composer notification tabs. Keyed notices replace an older copy.
   const _toasts = new Map();
 
-  function showDeckToast(msg, kind, ms = 3000, key = null, html = false) {
+  // A notice is one line above the message box: a mark, one of four words, and the message.
+  const NOTICE_WORDS = { run: "Working", ok: "Done", ask: "Needs you", info: "Notice", warn: "Notice", err: "Notice" };
+  const NOTICE_MS = 5000;
+
+  function showDeckToast(msg, kind, ms = NOTICE_MS, key = null, html = false, acts = null, onClose = null) {
     const deck = $("#revealer-deck");
     if (!deck) return null;
 
@@ -24,21 +28,16 @@ window.Acc.sections["utilities"] = ({
     row.classList.add(...stripClasses);
     row.dataset.cardType = "notifications";
 
-    const dotKind = kind === "error" || kind === "err" ? "err"
-      : kind === "warn" ? "warn"
-      : kind === "ok" ? "ok" : "live";
-    const labelMap = { info: "Agent", ok: "Done", warn: "Attention", err: "Notice" };
-    const badgeText = labelMap[kind] || "Agent";
     const cleanMsg = html ? String(msg) : esc(String(msg));
-
     row.innerHTML = `
       <div class="status-tab-primary">
         <div class="status-tab-left">
-          <span class="status-dot ${dotKind}"></span>
-          <span class="status-env-badge env-agent">${badgeText}</span>
+          <span class="status-dot ${kind}"></span>
+          <span class="status-env-badge">${NOTICE_WORDS[kind] || "Notice"}</span>
           <span class="status-task-title" title="${cleanMsg.replace(/<[^>]*>/g, '')}">${cleanMsg}</span>
         </div>
         <div class="status-tab-right">
+          ${(acts || []).map((act, n) => `<button type="button" class="notice-act" data-n="${n}">${esc(act.label)}</button>`).join("")}
           <button type="button" class="strip-dismiss" data-act="dismiss" title="Dismiss" aria-label="Dismiss"><i class="ph ph-x" aria-hidden="true"></i></button>
         </div>
       </div>
@@ -61,8 +60,16 @@ window.Acc.sections["utilities"] = ({
       dismissBtn.onclick = (e) => {
         e.stopPropagation();
         closeRow();
+        onClose?.();
       };
     }
+    row.querySelectorAll(".notice-act").forEach(button => {
+      button.onclick = (e) => {
+        e.stopPropagation();
+        closeRow();
+        acts[Number(button.dataset.n)].run?.();
+      };
+    });
 
     // Insert into deck
     const firstDeckCard = [...deck.children].find((child) => !child.classList.contains("notifications"));
@@ -70,7 +77,8 @@ window.Acc.sections["utilities"] = ({
     else deck.appendChild(row);
     _syncDeckStack();
 
-    row._dismissTimer = setTimeout(closeRow, ms);
+    // Work in progress stays until it ends; a line with a button stays until it is answered.
+    if (ms) row._dismissTimer = setTimeout(closeRow, ms);
 
     if (key) _toasts.set(key, row);
     return row;
@@ -104,14 +112,15 @@ window.Acc.sections["utilities"] = ({
       line.className = "settings-notice";
       line.setAttribute("role", "status");
       line.setAttribute("aria-live", "polite");
-      line.innerHTML = '<span class="status-dot"></span><span class="settings-notice-text"></span>';
+      line.innerHTML = '<span class="status-dot"></span><b class="settings-notice-word"></b><span class="settings-notice-text"></span>';
       bar.prepend(line);
     }
-    const tone = ["ok", "warn", "err"].includes(kind) ? kind : "info";
+    const tone = NOTICE_WORDS[kind] ? kind : "info";
     const text = line.querySelector(".settings-notice-text");
     if (html) text.innerHTML = msg; else text.textContent = msg;
     text.title = text.textContent;
-    line.querySelector(".status-dot").className = `status-dot ${tone === "info" ? "" : tone}`.trim();
+    line.querySelector(".status-dot").className = `status-dot ${tone}`;
+    line.querySelector(".settings-notice-word").textContent = NOTICE_WORDS[tone];
     line.dataset.kind = tone;
     line.dataset.key = key || "";
     line.classList.add("is-shown");
@@ -126,8 +135,18 @@ window.Acc.sections["utilities"] = ({
     line.classList.remove("is-shown");
   }
 
-  function toast(msg, kind = "info", ms = 3000, key = null, html = false) {
+  // A notice with buttons: { text, kind, key, acts: [{ label, run }], onClose }.
+  function notice({ text, kind = "info", key = null, acts = null, onClose = null }) {
+    showSettingsNotice(text, kind, NOTICE_MS, key, false);
+    return showDeckToast(text, kind, acts ? 0 : NOTICE_MS, key, false, acts, onClose);
+  }
+  window.Acc.notice = notice;
+
+  function toast(msg, kind = "info", ms = NOTICE_MS, key = null, html = false) {
     msg = String(msg ?? "");
+    ms = Math.max(ms, NOTICE_MS);
+    // "Loading…" and the like is work going on, not a message that is done.
+    if (kind === "info" && (ms > 60000 || /(…|\.\.\.)\s*$/.test(msg.replace(/<[^>]*>/g, "")))) kind = "run";
     // Only `.toast.err` has an error style; `"error"` was passed at ~12 call
     // sites and silently rendered with the neutral accent dot. Normalize it.
     if (kind === "error") kind = "err";
@@ -164,10 +183,10 @@ window.Acc.sections["utilities"] = ({
     el.className = `toast ${kind}`;
     
     const iconMap = {
-      info: '<i class="ph ph-info toast-ico" style="color:var(--accent)"></i>',
-      ok: '<i class="ph ph-check-circle toast-ico" style="color:var(--success)"></i>',
-      warn: '<i class="ph ph-warning toast-ico" style="color:var(--warning)"></i>',
-      err: '<i class="ph ph-x-circle" style="color:var(--danger)"></i>'
+      info: '<i class="ph ph-info toast-ico"></i>',
+      ok: '<i class="ph ph-check-circle toast-ico" style="color:var(--good)"></i>',
+      warn: '<i class="ph ph-warning toast-ico" style="color:var(--warn)"></i>',
+      err: '<i class="ph ph-x-circle toast-ico" style="color:var(--bad)"></i>'
     };
     const iconHtml = iconMap[kind] != null ? iconMap[kind] : iconMap.info;
     const cleanMsg = html ? msg : esc(msg);
@@ -231,38 +250,7 @@ window.Acc.sections["utilities"] = ({
   }
 
   const UPDATE_DISMISS_KEY = "accuretta:dismissed-update";
-  let activeUpdateVersion = "";
   let updateCheckTimer = null;
-
-  function positionAppUpdateCard() {
-    const card = $("#app-update-card");
-    if (!card || card.hidden) return;
-    let bottom = 76;
-    if (isMobile()) {
-      bottom = 14;
-      if (app.classList.contains("m-tab-chat")) {
-        const composer = document.querySelector(".composer-wrap");
-        if (composer) {
-          bottom = Math.max(14, Math.ceil(window.innerHeight - composer.getBoundingClientRect().top + 12));
-        }
-      }
-    }
-    card.style.setProperty("--app-update-bottom", `${bottom}px`);
-  }
-
-  function hideAppUpdateCard(persist = false) {
-    const card = $("#app-update-card");
-    if (!card || card.hidden) return;
-    if (persist && activeUpdateVersion) {
-      try { localStorage.setItem(UPDATE_DISMISS_KEY, activeUpdateVersion); } catch {}
-    }
-    card.classList.add("is-leaving");
-    card.classList.remove("is-visible");
-    setTimeout(() => {
-      card.hidden = true;
-      card.classList.remove("is-leaving");
-    }, 220);
-  }
 
   function showAppUpdateCard(status) {
     const release = status?.release;
@@ -271,19 +259,14 @@ window.Acc.sections["utilities"] = ({
     try {
       if (localStorage.getItem(UPDATE_DISMISS_KEY) === version) return;
     } catch {}
-
-    activeUpdateVersion = version;
-    const card = $("#app-update-card");
-    if (!card) return;
-    $("#app-update-title").textContent = `Accuretta v${version} available`;
-    $("#app-update-summary").textContent = release.summary || "A new Accuretta release is ready.";
     // An installer build updates by running the new installer; a git checkout
     // follows the release page's steps.
-    $("#app-update-link").href = (status.install_type === "installer" && release.installer_url) || release.url;
-    card.hidden = false;
-    card.classList.remove("is-leaving");
-    positionAppUpdateCard();
-    requestAnimationFrame(() => card.classList.add("is-visible"));
+    const url = (status.install_type === "installer" && release.installer_url) || release.url;
+    const seen = () => { try { localStorage.setItem(UPDATE_DISMISS_KEY, version); } catch {} };
+    notice({
+      text: `Accuretta ${version} is out.`, key: "app-update",
+      acts: [{ label: "Get it", run: () => window.open(url, "_blank", "noopener,noreferrer") }], onClose: seen,
+    });
   }
 
   async function checkForAppUpdate() {
@@ -295,8 +278,6 @@ window.Acc.sections["utilities"] = ({
   }
 
   function initAppUpdateCheck() {
-    $("#app-update-dismiss")?.addEventListener("click", () => hideAppUpdateCard(true));
-    window.addEventListener("resize", positionAppUpdateCard, { passive: true });
     setTimeout(checkForAppUpdate, 1400);
     if (updateCheckTimer) clearInterval(updateCheckTimer);
     updateCheckTimer = setInterval(checkForAppUpdate, 12 * 60 * 60 * 1000);
@@ -313,13 +294,20 @@ window.Acc.sections["utilities"] = ({
     if (!row) return;
     clearTimeout(row._safetyTimer);
     clearTimeout(row._removeTimer);
+    if (state.compactionRows.get(chatId) === row) state.compactionRows.delete(chatId);
+    closeChatLine(row);
+  }
+
+  // A line between the messages (memory made room, a skill is saved) opens and closes
+  // softly. The reply that is running stays where it is: scrollToBottom sees to that.
+  function openChatLine(row) {
+    window.Acc.steady?.open(row);
+    scrollToBottom();
+  }
+  function closeChatLine(row) {
     row.classList.add("is-leaving");
-    row._removeTimer = setTimeout(() => {
-      if (state.compactionRows.get(chatId) === row) {
-        state.compactionRows.delete(chatId);
-      }
-      try { row.remove(); } catch {}
-    }, 260);
+    if (window.Acc.steady) window.Acc.steady.close(row, () => row.remove());
+    else row.remove();
   }
 
   function compactStatsLabel(stats) {
@@ -457,7 +445,7 @@ window.Acc.sections["utilities"] = ({
     divider.classList.add("is-done");
     if (bubbles[at]) inner.insertBefore(divider, bubbles[at]);
     else inner.appendChild(divider);
-    if (isNearBottom()) requestAnimationFrame(() => scrollToBottom(true));
+    openChatLine(divider);
     return divider;
   }
 
@@ -467,7 +455,6 @@ window.Acc.sections["utilities"] = ({
     if (!inner) return null;
     let row = compactionRowFor(chatId);
     if (!row) {
-      const follow = isNearBottom();
       row = document.createElement("div");
       row.className = "compaction-inline-row is-working";
       row.dataset.chatId = chatId;
@@ -488,7 +475,7 @@ window.Acc.sections["utilities"] = ({
       else inner.appendChild(row);
       row._liveAnchor = liveRow || null;
       state.compactionRows.set(chatId, row);
-      if (follow) requestAnimationFrame(() => scrollToBottom(true));
+      openChatLine(row);
     }
     clearTimeout(row._safetyTimer);
     row._safetyTimer = setTimeout(() => {
@@ -526,13 +513,28 @@ window.Acc.sections["utilities"] = ({
       // settled divider marks the fold, which is just before the reply being
       // written. Move the row there as it turns into the divider.
       state.compactionRows.delete(chatId);
-      const follow = isNearBottom();
       const liveRow = row._liveAnchor;
-      if (liveRow?.isConnected && liveRow.parentNode === row.parentNode) liveRow.before(row);
       row._liveAnchor = null;
+      const old = Array.from(row.parentNode.querySelectorAll(":scope > .compaction-inline-row.is-divider:not(.is-model-switch, .is-leaving)"))
+        .find(line => line !== row && line.dataset.chatId === String(chatId));
+      followLiveAt = performance.now();   // also just after the reply: the room under it stays
+      if (old && liveRow && old.nextElementSibling === liveRow) {
+        // the line of the last time stands in that place already: it gets the new words
+        window.Acc.steady?.stop(row);
+        row.remove();
+        buildFoldDivider(stats, { el: old, chatId }).classList.add("is-done");
+        scrollToBottom();
+        return;
+      }
+      if (old) closeChatLine(old);
+      const moves = liveRow?.isConnected && liveRow.parentNode === row.parentNode;
+      if (moves) {
+        window.Acc.steady?.stop(row);
+        liveRow.before(row);
+      }
       const div = buildFoldDivider(stats, { el: row, chatId });
       div.classList.add("is-done");
-      if (follow) requestAnimationFrame(() => scrollToBottom(true));
+      if (moves) openChatLine(div);
       return;
     }
     clearTimeout(row._removeTimer);
@@ -575,12 +577,9 @@ window.Acc.sections["utilities"] = ({
     clearTimeout(row._safetyTimer);
     clearTimeout(row._finishTimer);
     clearTimeout(row._removeTimer);
-    row.classList.add("is-leaving");
-    row._removeTimer = setTimeout(() => {
-      const key = row._skillSaveKey || skillSaveRowKey(chatId, row.dataset.callId || "");
-      if (state.skillSaveRows.get(key) === row) state.skillSaveRows.delete(key);
-      try { row.remove(); } catch {}
-    }, 260);
+    const key = row._skillSaveKey || skillSaveRowKey(chatId, row.dataset.callId || "");
+    if (state.skillSaveRows.get(key) === row) state.skillSaveRows.delete(key);
+    closeChatLine(row);
   }
 
   function ensureSkillSaveRow(chatId, skill, callId = "") {
@@ -590,7 +589,6 @@ window.Acc.sections["utilities"] = ({
     const labelText = `Saving skill${skill ? ` · ${skill}` : ""}..`;
     let row = skillSaveRowFor(chatId, callId);
     if (!row) {
-      const follow = isNearBottom();
       row = document.createElement("div");
       row.dataset.chatId = chatId;
       row.dataset.callId = callId;
@@ -610,12 +608,13 @@ window.Acc.sections["utilities"] = ({
       if (liveRow) inner.insertBefore(row, liveRow);
       else inner.appendChild(row);
       state.skillSaveRows.set(row._skillSaveKey, row);
-      if (follow) requestAnimationFrame(() => scrollToBottom(true));
     }
+    const isNew = !row.className;
 
     if (skill) row.dataset.skill = skill;
     clearTimeout(row._removeTimer);
     row.className = "compaction-inline-row skill-save-inline-row is-working";
+    if (isNew) openChatLine(row);
     const label = row.querySelector(".compaction-inline-label");
     if (label && !row._finishPending) {
       label.textContent = labelText;
@@ -679,11 +678,99 @@ window.Acc.sections["utilities"] = ({
   let chatFollowBottom = true;
   // Code in a ui-*.js file gets a copy of a let, so it sets this one through here.
   function setChatFollowBottom(on) { chatFollowBottom = on; }
-  function scrollToBottom(force = false) {
-    const s = $("#chat-scroll");
+  // Following a reply down. A box that opens or folds (ui-steady.js) is kept up with in the
+  // same frame, so nothing under it moves; new text is caught up with in one glide, that
+  // starts and stops softly and only goes on when the next line comes.
+  const GLIDE_MS = 65;
+  const followCalm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let followLag = 0, followSpeed = 0;      // how far above the end the glide still is, in px and px/ms
+  let followFrame = 0, followAt = 0, followHeight = 0, followInner = 0, followLiveAt = 0;
+  let followView = 0, followWindow = 0, followTop = 0;
+  const windowHeight = () => window.visualViewport?.height || window.innerHeight;
+  // A notice over the message box, or a second line in it, takes a little of the chat's
+  // height and gives it back. The words stay where they are if there is room under them,
+  // and glide up if not. Another window size or the phone's keyboard is a new page.
+  function followRoom(s, inner) {
+    const taller = s.clientHeight - followView;
+    if (!taller || !followView || followWindow !== windowHeight() || Math.abs(taller) > 120) return;
+    if (taller > 0) {
+      const free = Math.min(taller, followLag), drop = Math.min(taller - free, followTop);
+      followLag -= free;
+      if (drop > 0) { inner.style.minHeight = `${followInner + drop}px`; followHeight += drop; }
+      return;
+    }
+    inner.style.minHeight = "";
+    const words = inner.offsetHeight, room = Math.min(-taller, Math.max(0, followInner - words));
+    if (followInner - room > words) inner.style.minHeight = `${followInner - room}px`;
+    followHeight -= room;
+    if (!followCalm?.matches) followLag += -taller - room;
+  }
+  // How far the page must come back so the message and its reply can be seen, or half a
+  // window of them. `rest`: what is still folding, so the page comes back along with it.
+  function outOfSight(s, inner, rest) {
+    const last = inner.lastElementChild;
+    if (!last) return 0;
+    const asked = [...inner.querySelectorAll(":scope > .bubble-row.user")].pop() || last;
+    const bottom = last.getBoundingClientRect().bottom + rest;
+    const end = bottom - s.getBoundingClientRect().top + s.scrollTop;
+    const seen = Math.min(bottom - asked.getBoundingClientRect().top + 24, s.clientHeight / 2);
+    return Math.max(0, followHeight - s.clientHeight - (end - seen));
+  }
+  function glideOn(now) {
+    followFrame = 0;
+    if (!chatFollowBottom) { followLag = followSpeed = 0; return; }
+    const dt = Math.min(50, Math.max(1, now - followAt)), pull = (followSpeed + followLag / GLIDE_MS) * dt;
+    const fade = Math.exp(-dt / GLIDE_MS);
+    followSpeed = (followSpeed - pull / GLIDE_MS) * fade;
+    // the last pixels don't crawl: never slower than 50 px a second
+    followLag = Math.max(0, Math.min((followLag + pull) * fade, followLag - dt * .05));
+    if (followLag < .5 && followSpeed > -.02) followLag = followSpeed = 0;
+    followAt = now;
+    scrollToBottom();
+  }
+  // glide: from where the chat stands now (a message was sent), not at once (it was opened).
+  function scrollToBottom(force = false, glide = false) {
+    const s = $("#chat-scroll"), inner = $("#chat-inner");
     if (force) chatFollowBottom = true;
-    if (chatFollowBottom) {
-      s.scrollTop = s.scrollHeight;
+    // A new chat starts at its logo, unless a question waits under it.
+    if (inner.lastElementChild?.classList.contains("welcome-screen")) { inner.style.minHeight = ""; return; }
+    const { boxes, above, busy, rest = 0, part = 1 } = window.Acc.steady?.grown() || { boxes: 0, above: 0 };
+    if (force && !glide) { inner.style.minHeight = ""; window.Acc.steady?.hush(); }
+    if (!chatFollowBottom) { followLag = followSpeed = followHeight = 0; return; }
+    const now = performance.now();
+    if (state.liveTurn) followLiveAt = now;
+    const live = now - followLiveAt < 1500;
+    if (!force && followHeight) followRoom(s, inner);
+    if (live && above && followHeight) {   // the reply under it stands still
+      followHeight += above;
+      followInner += above;
+      if (inner.style.minHeight) inner.style.minHeight = `${followInner}px`;
+    }
+    let height = s.scrollHeight;
+    // What folds away while a reply runs leaves its room to the words that follow: the page
+    // doesn't get shorter, or everything above would drop down. Only as far as the reply
+    // stays in sight: a plan taller than the window folds to one line.
+    const kept = live && !force && followHeight && (height < followHeight || inner.style.minHeight || rest);
+    const hidden = kept ? outOfSight(s, inner, rest) * part : 0;
+    if (kept && (hidden || height < followHeight)) {
+      inner.style.minHeight = `${followInner - hidden}px`;
+      height = s.scrollHeight;
+    }
+    const end = height - s.clientHeight;
+    if (force) { followSpeed = 0; followLag = glide && !followCalm?.matches ? Math.max(0, end - s.scrollTop) : 0; }
+    else if (live && followHeight && !followCalm?.matches) {
+      const grew = height - followHeight;
+      if (grew > 0) followLag += Math.max(0, grew - Math.max(0, boxes - above));
+      else followLag = Math.max(0, followLag + grew);
+    } else if (height !== followHeight) followLag = followSpeed = 0;
+    followHeight = height;
+    followInner = inner.offsetHeight;
+    followView = s.clientHeight;
+    followWindow = windowHeight();
+    s.scrollTop = followTop = Math.max(0, end - followLag);
+    if ((followLag || busy) && !followFrame) {
+      followAt = now;
+      followFrame = requestAnimationFrame(glideOn);
     }
   }
 
@@ -707,6 +794,7 @@ window.Acc.sections["utilities"] = ({
 
     let lastHeight = scroller.scrollHeight;
     let lastViewport = scroller.clientHeight;
+    let lastTop = scroller.scrollTop;
     scroller.addEventListener("wheel", event => {
       if (event.deltaY < 0) chatFollowBottom = false;
     }, { passive: true });
@@ -723,8 +811,11 @@ window.Acc.sections["utilities"] = ({
     });
     scroller.addEventListener("scroll", () => {
       const resized = lastHeight !== scroller.scrollHeight || lastViewport !== scroller.clientHeight;
-      if (isNearBottom()) chatFollowBottom = true;
-      else if (!resized) chatFollowBottom = false;
+      // Going up is the reader's doing, also a little: the reply doesn't pull them back. A
+      // glide on its way down passes places far from the end, and must not stop the following.
+      if (!resized && scroller.scrollTop < lastTop - 1) chatFollowBottom = false;
+      else if (isNearBottom() && scroller.scrollTop >= lastTop) chatFollowBottom = true;
+      lastTop = scroller.scrollTop;
       lastHeight = scroller.scrollHeight;
       lastViewport = scroller.clientHeight;
       update();
@@ -818,7 +909,7 @@ window.Acc.sections["utilities"] = ({
   }
   return {
     _toasts, _syncDeckStack, toast,
-    requestModelLoad, positionAppUpdateCard, initAppUpdateCheck, buildFoldDivider,
+    requestModelLoad, initAppUpdateCheck, buildFoldDivider,
     buildModelSwitchDivider, modelSwitchPoints, syncLiveModelSwitchDivider, isRenderedMessage,
     foldBoundaryVisibleIdx, ensureCompactionRow, finishCompactionRow, ensureSkillSaveRow,
     finishSkillSaveRow, hideToast, esc, setChatFollowBottom, scrollToBottom, initChatJumpButton,

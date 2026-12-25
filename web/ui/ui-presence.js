@@ -9,7 +9,8 @@ window.Acc.sections["presence"] = () => {
   // alerts) are released once this says the user is away, or at the escalation
   // deadline. A tab that had focus in the last few minutes still counts, so
   // switching to an IDE does not read as "away". Sent only on focus changes or
-  // every 30s while the tab is visible.
+  // every 30s while the tab is visible, and when the bridge asks ("presence:ask"): a phone
+  // that was locked often never sends its goodbye (accuretta/server/phone_push.py).
   const PRESENCE_ID = (() => {
     try {
       let id = sessionStorage.getItem("accuretta:presence-id");
@@ -22,8 +23,10 @@ window.Acc.sections["presence"] = () => {
       return "web-" + Math.random().toString(36).slice(2);
     }
   })();
+  // A phone shows one app at a time: visible is in front.
+  const oneApp = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
   function sendPresence(keepalive) {
-    const focused = document.visibilityState === "visible" && document.hasFocus();
+    const focused = document.visibilityState === "visible" && (oneApp || document.hasFocus());
     try {
       fetch("/api/ui/presence", {
         method: "POST",
@@ -43,4 +46,5 @@ window.Acc.sections["presence"] = () => {
       if (document.visibilityState === "visible") sendPresence();
     }, 30000);
   }
+  return { sendPresence };
 };

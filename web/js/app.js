@@ -66,7 +66,7 @@
 
   // ---------- state ----------
   const {
-    state, SHORTCUT_ACTIONS, defaultShortcuts, effectiveShortcuts, app, isMobile, isCompactViewport,
+    state, SHORTCUT_ACTIONS, defaultShortcuts, effectiveShortcuts, app, isMobile, isCompactViewport, isNarrowShell,
     syncCompactShell, syncSidebarToggle,
   } = Acc.sections["state"](
     {
@@ -77,14 +77,14 @@
   // ---------- utilities ----------
   const {
     _toasts, _syncDeckStack, toast,
-    requestModelLoad, positionAppUpdateCard, initAppUpdateCheck, buildFoldDivider,
+    requestModelLoad, initAppUpdateCheck, buildFoldDivider,
     buildModelSwitchDivider, modelSwitchPoints, syncLiveModelSwitchDivider, isRenderedMessage,
     foldBoundaryVisibleIdx, ensureCompactionRow, finishCompactionRow, ensureSkillSaveRow,
     finishSkillSaveRow, hideToast, esc, setChatFollowBottom, scrollToBottom, initChatJumpButton,
     relTime, humanBytes, detectClientOs, currentClientHint, copyText,
   } = Acc.sections["utilities"](
     {
-      $, api, app, isMobile, refreshContextStats: (...args) => refreshContextStats(...args),
+      $, api, isMobile, refreshContextStats: (...args) => refreshContextStats(...args),
       renderStatus: (...args) => renderStatus(...args),
       shortenModelName: (...args) => shortenModelName(...args), state,
       wbLiveModel: (...args) => wbLiveModel(...args),
@@ -101,7 +101,7 @@
   );
 
   // ---------- presence heartbeat (notification routing) ----------
-  Acc.sections["presence"]();
+  const { sendPresence } = Acc.sections["presence"]();
 
   // ---------- tool icons (inlined so no extra HTTP / static-whitelist changes) ----------
   const {
@@ -160,7 +160,7 @@
 
   // ---------- streaming pipeline helpers ----------
   const {
-    scanOpenFenceState, fenceBodyLooksLikeCode, findStableCut, shouldPromoteAnswer,
+    scanOpenFenceState, calmTail, withoutHalfMark, fenceBodyLooksLikeCode, findStableCut, shouldPromoteAnswer,
     stripJsonToolCallShapes, extractLineAnchoredFences, _MD_LIST_ITEM, _mdListHtml,
   } = Acc.sections["stream-helpers"](
     {
@@ -246,7 +246,7 @@
       autoResize: (...args) => autoResize(...args),
       closeSecurityOverview: (...args) => closeSecurityOverview(...args),
       confirmModal: (...args) => confirmModal(...args), esc, foldBoundaryVisibleIdx,
-      isCompactViewport, isMobile, isRenderedMessage,
+      isMobile, isNarrowShell, isRenderedMessage,
       leaveWelcome: (...args) => leaveWelcome(...args), loadChats,
       loadVersions: (...args) => loadVersions(...args),
       placeApprovals: (...args) => placeApprovals(...args),
@@ -311,7 +311,7 @@
       sbSetView: (...args) => sbSetView(...args),
       scheduleMessageQueueDrain: (...args) => scheduleMessageQueueDrain(...args),
       screenshotPreview: (...args) => screenshotPreview(...args), scrollToBottom, selectChat,
-      send: (...args) => send(...args), setChatFollowBottom,
+      setChatFollowBottom,
       setStreamingUI: (...args) => setStreamingUI(...args),
       shownImagesHtml: (...args) => shownImagesHtml(...args),
       mcpCardsHtml: (...args) => mcpCardsHtml(...args), mcpHydrate: (...args) => mcpHydrate(...args),
@@ -329,7 +329,7 @@
       wbMcpOpen: (...args) => wbMcpOpen(...args), wbModelShort: (...args) => wbModelShort(...args),
       wbNorm: (...args) => wbNorm(...args),
       wbPaletteCommands: (...args) => wbPaletteCommands(...args),
-      wbPaletteFiles: (...args) => wbPaletteFiles(...args),
+      wbPaletteFiles: (...args) => wbPaletteFiles(...args), wbReplyLine: (...args) => wbReplyLine(...args),
       wbRenderTabs: (...args) => wbRenderTabs(...args),
       wbSaveCollapsedGroups: (...args) => wbSaveCollapsedGroups(...args),
       wbShortTime: (...args) => wbShortTime(...args),
@@ -455,16 +455,19 @@
 
   // ---- finish batch ----
   const {
-    scheduleFinishBatch, splitThinkingMemo, baseSplitMemo,
+    scheduleFinishBatch, splitThinkingMemo,
   } = Acc.sections["finish-batch"](
     {
-      scrollToBottom, splitCascade, splitThinking,
+      scrollToBottom, splitThinking,
     }
   );
 
-  // ---------- one-line note under the tool box ----------
+  // ---------- parts of a reply open and fold without a jump ----------
+  Acc.sections["steady"]({ $, state });
+
+  // ---------- the model's words under the step they are about ----------
   const {
-    stepIsNote, paintWorkNote, endWorkNote, resetWorkNote,
+    stepIsNote, fitsNote, addNote, paintWorkNote, endWorkNote, resetWorkNote,
   } = Acc.sections["work-note"]({ esc });
 
   // ---------- streaming fade ----------
@@ -478,7 +481,7 @@
       appendExecutionText: (...args) => appendExecutionText(...args),
       appendSandboxText: (...args) => appendSandboxText(...args),
       appendTerminalText: (...args) => appendTerminalText(...args), attackRailBreach,
-      attackRailMission, attackRailToolResult, attackRailToolStart, baseSplitMemo,
+      attackRailMission, attackRailToolResult, attackRailToolStart,
       cancelStreamPaint, checkModelAdvisor: (...args) => checkModelAdvisor(...args),
       enhanceCodeBlocks, ensureSkillSaveRow, esc,
       executionActivity: (...args) => executionActivity(...args),
@@ -500,7 +503,7 @@
       renderTokTotal: (...args) => renderTokTotal(...args), renderTopbarContext,
       renderTurnChanges: (...args) => renderTurnChanges(...args),
       renderVersions: (...args) => renderVersions(...args),
-      renderWorkspace: (...args) => renderWorkspace(...args), rtPhaseMarker, scanOpenFenceState,
+      renderWorkspace: (...args) => renderWorkspace(...args), rtPhaseMarker, scanOpenFenceState, calmTail, withoutHalfMark,
       scheduleFinishBatch, scheduleStreamPaint, scrollToBottom, secretRailMission,
       secretRailToolResult, secretRailToolStart,
       setActiveVersion: (...args) => setActiveVersion(...args), setGoalModeUI, setToolActivityLabel,
@@ -508,8 +511,8 @@
       showToolDraft, dropToolDrafts, splitThinking, splitThinkingMemo, startToolActivity, state, streamPaceArrival,
       streamPaceFlush, streamPaceReset, surfaceShell: (...args) => surfaceShell(...args),
       thinkingLabel, toast, toolLabel, toolProgressLabel, toolResultFailed, toolResultLabel,
-      updateThinkLine, updateToolGroupHead, wbFinishLiveRow: (...args) => wbFinishLiveRow(...args),
-      stepIsNote, paintWorkNote, endWorkNote, resetWorkNote,
+      updateThinkLine, updateToolGroupHead, wbDecorateFileRefs: (...args) => wbDecorateFileRefs(...args),
+      wbFinishLiveRow: (...args) => wbFinishLiveRow(...args), wbReplyLine: (...args) => wbReplyLine(...args), stepIsNote, fitsNote, addNote, paintWorkNote, endWorkNote, resetWorkNote,
     }
   );
 
@@ -542,7 +545,7 @@
   );
 
   // ---------- task-progress panel ----------
-  const { setPlanBtn, renderPlanPanel } = Acc.sections["task-progress"]({ esc, isMobile, state });
+  const { setPlanBtn, renderPlanPanel } = Acc.sections["task-progress"]({ esc, state });
 
   // ---------- GitHub Activity ----------
   const {
@@ -552,7 +555,7 @@
     {
       $, API_RATE_NOTE, CLOUD_PRICING, _LOGO_PURPLE_D, _LOGO_SLAB_D, api,
       autoResize: (...args) => autoResize(...args), copyText, esc, loadChats,
-      openSettings: (...args) => openSettings(...args),
+      
       openSettingsAt: (...args) => openSettingsAt(...args),
       renderCostWidget: (...args) => renderCostWidget(...args),
       renderUsageProfile: (...args) => renderUsageProfile(...args), selectChat, send, state, toast,
@@ -562,14 +565,14 @@
   // ---------- Security Overview ----------
   const { createDotBoard } = Acc.sections["dot-board"]({ scenes: Acc.sections["dot-scenes"]() });
   const {
-    onAttentionClick, loadSecurityOverview, refreshSecurityOverview, openSecurityOverview,
+    loadSecurityOverview, refreshSecurityOverview, openSecurityOverview,
     closeSecurityOverview, escapeSecurityOverview, filterFaq, syncFaqNav, openFaq, openFaqAt,
     closeFaq, refreshGitHubStatus, collapseWorkBlock,
   } = Acc.sections["security-overview"](
     {
       $, $$, api, autoResize: (...args) => autoResize(...args),
       closeSettings: (...args) => closeSettings(...args), closeUsageStats, createDotBoard, esc,
-      loadChats, selectChat, toast,
+      hideToast, loadChats, selectChat, toast,
     }
   );
 
@@ -648,7 +651,7 @@
       api, appendSandboxText: (...args) => appendSandboxText(...args),
       appendTerminalText: (...args) => appendTerminalText(...args), approvalIconSvg,
       downloadWorkspaceFile, esc, notifyApproval, previewWorkspaceHtml, previewWorkspaceMarkdown,
-      previewWorkspaceSource, renderChatList, runPythonCheck, shortPath, state, tcardSync, toast,
+      previewWorkspaceSource, renderChatList, renderStatus: (...args) => renderStatus(...args), runPythonCheck, sendPresence, shortPath, state, tcardSync, toast,
       toolLabel, wbFileKind: (...args) => wbFileKind(...args),
       wbGitCodeFor: (...args) => wbGitCodeFor(...args),
       wbGitLabel: (...args) => wbGitLabel(...args), wbLoadGit: (...args) => wbLoadGit(...args),
@@ -677,8 +680,8 @@
       renderReasoningEffort: (...args) => renderReasoningEffort(...args),
       renderSkillPill: (...args) => renderSkillPill(...args),
       renderStatus: (...args) => renderStatus(...args), renderTaskHandoff, renderWorkspace,
-      scheduleMessageQueueDrain, scrollToBottom, secretRailFinalize, setGoalModeUI, setStreamingUI,
-      state, streamPaceFinish, toast, updateThinkLine,
+      scheduleMessageQueueDrain, scrollToBottom, secretRailFinalize, sendPresence, setGoalModeUI, setStreamingUI,
+      state, streamPaceFinish, toast, _toasts, updateThinkLine,
       wbDecorateLiveRow: (...args) => wbDecorateLiveRow(...args),
     }
   );
@@ -905,7 +908,9 @@
     applyMobileTab,
   } = Acc.sections["mobile-tabs"](
     {
-      $$, app, openSettings, positionAppUpdateCard, state,
+      $, $$, app, closeSettings: (...args) => closeSettings(...args),
+      openSecurityOverview: (...args) => openSecurityOverview(...args), openSettings,
+      sbSetView: (...args) => sbSetView(...args), state,
     }
   );
 
@@ -938,13 +943,13 @@
       addMemoryFromInput, addWorkspaceFolder, api, app, appearanceDraft, applyAutoTune,
       applyMobileTab, applyTheme, applyViewport, autoResize, clearCmdHistory, clearConsole,
       closeCmdHistory, closeFaq, closePalette, closeSecurityOverview, escapeSecurityOverview,
-      onAttentionClick, closeSettings, closeUsageStats, collectAndSaveSettings, confirmModal,
-      copyText, ctxPopoverOpen, drawUsageMark, fillAppearanceColors,
-      filterFaq, getCodeText, ghActivityClose, ghActivityOpen, handleShortcutKeydown,
+      closeSettings, closeUsageStats, collectAndSaveSettings, confirmModal,
+      copyText, ctxPopoverOpen, deleteChat: (...args) => deleteChat(...args), drawUsageMark, fillAppearanceColors,
+      stripMentionRefs: (...args) => stripMentionRefs(...args), filterFaq, getCodeText, ghActivityClose, ghActivityOpen, handleShortcutKeydown,
       hideMentionMenu, initChatJumpButton, initEmailSettings,
       initProjectPicker, initProjectScope, isMobile, loadClientContext, loadCmdHistory,
       loadMemories, loadModelByPath, loadModelHealth, loadSettings, loadUsageStats,
-      loadWorkspaceFiles, markLoadControlTouched, mentionMenuKeydown, newChat, nextTheme,
+      loadWorkspaceFiles, markLoadControlTouched, mentionMenuKeydown, newChat, 
       openCmdHistory, openFaq, openFaqAt, openPalette, openSecurityOverview,
       openSettings, openUsageStats, paletteCommit, paletteMove,
       persistUiPreference, pickedPath, playCue, previewAppearanceColors, previewWorkspaceHtml,
@@ -978,7 +983,7 @@
 
   // ---- small formatters ----
   const {
-    wbModelShort, wbModelColor, wbShortTime, wbDuration, wbClock, wbFormatBytes, WB_IMAGE_EXT,
+    wbModelShort, wbShortTime, wbDuration, wbClock, wbFormatBytes, WB_IMAGE_EXT,
     wbFileKind, wbFileIcon,
   } = Acc.sections["small-formatters"](
     {
@@ -1011,7 +1016,7 @@
     wbOnChatSelected, wbRenderTabs, wbCycleTab, wbCloseTab,
   } = Acc.sections["session-tabs"](
     {
-      $, WB_TABS_KEY, esc, newChat, selectChat, state, wb, wbModelColor,
+      $, WB_TABS_KEY, esc, newChat, selectChat, state, wb,
       wbRefreshGitForChat: (...args) => wbRefreshGitForChat(...args),
       wbRenderContextRow: (...args) => wbRenderContextRow(...args),
       wbRevealChatGroup: (...args) => wbRevealChatGroup(...args), wbStore,
@@ -1031,7 +1036,7 @@
 
   // ---- replies ----
   const {
-    wbLiveModel, wbDecorateLiveRow, wbFinishLiveRow,
+    wbLiveModel, wbDecorateLiveRow, wbFinishLiveRow, wbReplyLine,
   } = Acc.sections["replies"](
     {
       state, wbClock, wbDecorateFileRefs: (...args) => wbDecorateFileRefs(...args), wbDuration,
@@ -1097,7 +1102,7 @@
   } = Acc.sections["status-bar"](
     {
       $, api, computeCtxUsage, esc, renderSidebarUsage: (...args) => renderSidebarUsage(...args),
-      state, statusSpeedText, wb, wbModelColor, wbModelShort,
+      state, statusSpeedText, wb, wbModelShort,
     }
   );
 
@@ -1256,13 +1261,10 @@
       bar.setAttribute("aria-label", "Status");
       bar.innerHTML = `
         <span class="wb-sb-item"><span class="wb-mdot" data-sb="dot"></span><span data-sb="model"></span></span>
-        <span class="wb-sb-item" title="Context window in use">ctx <span class="wb-sb-bar"><i data-sb="ctxbar"></i></span><span data-sb="ctx"></span></span>
-        <span class="wb-sb-item"><i class="ph ph-lightning" aria-hidden="true"></i><span data-sb="speed"></span></span>
-        <span class="wb-sb-item" data-sb="vram" hidden><i class="ph ph-graphics-card" aria-hidden="true"></i><span></span></span>
-        <span class="wb-sb-item" data-sb="gputemp" hidden><i class="ph ph-thermometer-simple" aria-hidden="true"></i><span></span></span>
-        <span class="wb-sb-item wb-sb-state" data-sb="state"><i class="ph ph-pulse" aria-hidden="true"></i><span>idle</span></span>
+        <span class="wb-sb-item"><span data-sb="speed"></span></span>
+        <span class="wb-sb-item" data-sb="vram" hidden><span></span></span>
+        <span class="wb-sb-item" data-sb="gputemp" hidden><span></span></span>
         <span class="grow"></span>
-        <span class="wb-sb-item" data-sb="backend"><span class="wb-sb-led"></span><span>llama-server</span></span>
         <button class="wb-sb-item wb-sb-btn" id="wb-sb-terminal" type="button"><i class="ph ph-terminal-window" aria-hidden="true"></i><span>Terminal</span><kbd></kbd></button>`;
       document.body.appendChild(bar);
       $("#wb-sb-terminal").addEventListener("click", () => wbToggleTerminal());
@@ -1331,7 +1333,8 @@
 
     // restore panel state
     if (wbStore.get("accuretta:wb:explorer-hidden", false)) wbToggleExplorer(false);
-    if (wbStore.get("accuretta:wb:terminal-hidden", false)) app.classList.add("wb-term-hidden");
+    if (wbStore.get("accuretta:wb:terminal-open", false)) app.classList.remove("wb-term-hidden");
+    $("#btn-term-close")?.addEventListener("click", () => wbToggleTerminal(false));
 
     wbRefreshShortcutHints();
     wbOnChatSelected(state.chatId);

@@ -42,9 +42,11 @@ window.Acc.sections["notifications"] = ({ isMobile, state }) => {
     }
   }
 
-  function notifyApproval() {
+  const chatName = (id) => state.chats?.chats?.[id || state.liveTurn?.chatId || state.chatId]?.title || "Accuretta";
+
+  function notifyApproval(approval) {
     playApprovalSound();   // always audible (when enabled) — approvals are the point
-    popUp("Accuretta needs approval", "The agent is waiting for your permission.");
+    popUp(`Needs your OK: ${chatName(approval?.chat_id)}`, approval?.title || "The model asks before it goes on.");
   }
 
   const COMPLETION_SOUND_MIN_MS = 40000;
@@ -54,13 +56,13 @@ window.Acc.sections["notifications"] = ({ isMobile, state }) => {
   function notifyCompletion(durMs) {
     if ((durMs || 0) < COMPLETION_SOUND_MIN_MS) return;
     playCompletionSound();
-    popUp("Accuretta", "The agent finished.");
+    popUp(`Finished: ${chatName()}`, "The answer is in the chat.");
   }
 
   function notifyFailure(message, durMs) {
     if ((durMs || 0) < COMPLETION_SOUND_MIN_MS) return;
     playFailureSound();
-    popUp("Accuretta task failed", message || "The agent stopped with an error.");
+    popUp(`Stopped with an error: ${chatName()}`, message || "What is done so far is kept.");
   }
   return { resetSoundSlot, playCue, notifyApproval, notifyCompletion, notifyFailure };
 };

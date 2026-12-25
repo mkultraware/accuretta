@@ -137,46 +137,37 @@ def _read_saved_theme() -> str:
         return ""
 
 
+def _theme_values(theme: str):
+    """A lookup for the values `theme` has in colors_and_type.css, so the splash matches the
+    app rather than keeping a second copy. `value("--bg")` follows var() to the end; '' when
+    the theme or the file does not have it."""
+    css = (bridge.ROOT / "web" / "css" / "colors_and_type.css").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)  # strip comments so [^{}] is safe
+    css = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)  # the sizes for small screens
+    found = {}
+    # light is what no theme looks like; the theme's own block comes last and wins
+    for scope in (":root", '[data-theme="light"]') + ((f'[data-theme="{theme}"]',) if theme else ()):
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if scope in selector:
+                found.update((name, val.strip()) for name, val in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body))
+
+    def value(name: str, depth: int = 0) -> str:
+        out = found.get(name, "")
+        m = re.fullmatch(r"var\(\s*(--[\w-]+)\s*\)", out)
+        return (value(m.group(1), depth + 1) if depth < 8 else "") if m else out
+    return value
+
+
 def _splash_palette(theme: str) -> dict:
-    """Pull bg/fg/muted/accent for `theme` straight from colors_and_type.css so
-    the splash matches the app rather than hardcoding a second copy of the palette.
-    Falls back to the light default if the file or a token can't be read."""
-    pal = {"bg": "#FAFAFB", "fg": "#09090B", "muted": "#52525B", "accent": "#0066FF"}
+    """The colours of the splash: ground, text, second text tone, hairline and the accent as
+    a mark. Falls back to the light theme if the file or a value can't be read."""
+    pal = {"bg": "#ffffff", "fg": "#0b0b0d", "muted": "#55555d", "line": "#dedee3", "accent": "#1556f0"}
     try:
-        css = (bridge.ROOT / "web" / "css" / "colors_and_type.css").read_text(encoding="utf-8")
-        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)  # strip comments so [^{}] is safe
-        blocks = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
-
-        # Merge every custom property whose selector matches the scope, in document
-        # order (later rules win) — so the theme's palette block overrides the
-        # earlier `body` gradient rule, and :root supplies shared shades.
-        def vars_for(target: str) -> dict:
-            out = {}
-            for sel, body in blocks:
-                if target in sel:
-                    for name, val in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body):
-                        out[name.strip()] = val.strip()
-            return out
-
-        vmap = vars_for(":root")
-        if theme:
-            vmap.update(vars_for(f'[data-theme="{theme}"]'))
-
-        # Follow var(--x) references (some accents alias a shared shade) to a literal.
-        def resolve(val: str, depth: int = 0) -> str:
-            val = (val or "").strip()
-            m = re.fullmatch(r"var\(\s*(--[\w-]+)\s*(?:,\s*(.+))?\)", val)
-            if m and depth < 8:
-                if m.group(1) in vmap:
-                    return resolve(vmap[m.group(1)], depth + 1)
-                if m.group(2):  # var(--x, fallback)
-                    return resolve(m.group(2), depth + 1)
-            return val
-
-        for key, var in (("bg", "--bg"), ("fg", "--fg"),
-                         ("muted", "--fg-muted"), ("accent", "--accent")):
-            if var in vmap:
-                pal[key] = resolve(vmap[var])
+        value = _theme_values(theme)
+        for key, name in (("bg", "--bg"), ("fg", "--fg"), ("muted", "--fg-muted"),
+                          ("line", "--line"), ("accent", "--accent-ink")):
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", value(name)):
+                pal[key] = value(name)
     except Exception:
         pass
     try:
@@ -187,10 +178,40 @@ def _splash_palette(theme: str) -> dict:
             rgb = [int(pal["bg"][i:i + 2], 16) / 255 for i in (1, 3, 5)]
             linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb]
             pal["fg"] = "#202024" if sum(v * w for v, w in zip(linear, (0.2126, 0.7152, 0.0722))) > 0.179 else "#faf9f6"
-            pal["muted"] = "#" + "".join(format(int(int(pal["bg"][i:i + 2], 16) * 0.28 + int(pal["fg"][i:i + 2], 16) * 0.72 + 0.5), "02x") for i in (1, 3, 5))
+            mix = lambda part: "#" + "".join(format(int(int(pal["bg"][i:i + 2], 16) * (1 - part) + int(pal["fg"][i:i + 2], 16) * part + 0.5), "02x") for i in (1, 3, 5))
+            pal["muted"], pal["line"] = mix(.72), mix(.16)
     except (AttributeError, TypeError, ValueError):
         pass
     return pal
+
+
+# The typefaces the splash carries with it: it has no address to load a file from. Inter Tight
+# is cut down to plain letters and digits (assets/vendor/fonts/splash); Georgia is on every PC.
+_SPLASH_FONTS = (
+    ("Inter Tight", "400", "splash/inter-tight-400.woff"),
+    ("Inter Tight", "600", "splash/inter-tight-600.woff"),
+    ("Schibsted Grotesk", "400 700", "atelier/schibsted-grotesk-variable.woff2"),
+    ("Newsreader", "400 700", "atelier/newsreader-variable.woff2"),
+)
+
+
+def _splash_type(theme: str) -> dict:
+    """The theme's typefaces: `sans` for text, `head` and `weight` for the name, and `faces`,
+    the @font-face rules for those of them that Windows does not have."""
+    out = {"sans": "'Segoe UI', system-ui, sans-serif", "head": "'Segoe UI', system-ui, sans-serif", "weight": "600", "faces": ""}
+    try:
+        value = _theme_values(theme)
+        out.update(sans=value("--font-sans") or out["sans"], head=value("--font-head") or out["head"],
+                   weight=value("--w-head") or out["weight"])
+        for family, weight, name in _SPLASH_FONTS:
+            path = bridge.ROOT / "assets" / "vendor" / "fonts" / name
+            if f"'{family}'" in out["sans"] + out["head"] and path.is_file():
+                data = base64.b64encode(path.read_bytes()).decode("ascii")
+                out["faces"] += (f"@font-face {{ font-family: '{family}'; font-weight: {weight}; "
+                                 f"src: url(data:font/{path.suffix[1:]};base64,{data}); }}\n    ")
+    except Exception:
+        pass
+    return out
 
 
 def _logo_data_uri(theme: str) -> str:
@@ -215,285 +236,113 @@ def _read_app_version() -> str:
             return m.group(1)
     except Exception:
         pass
-    return "2.0.7"
+    return "2.0.8"
 
 
-def _glyph_field_js() -> str:
-    """The splash-only glyph field (the A in monospace characters), inlined
-    into the intro. The splash is a self-contained HTML string with no http
-    origin, so it can't <script src> the bridge. '' if the file is missing
-    (the splash falls back to the dot-matrix A)."""
-    try:
-        return (bridge.ROOT / "web" / "js" / "glyph-field.js").read_text(encoding="utf-8")
-    except Exception:
-        return ""
+def _build_splash_html(failed: bool = False) -> str:
+    """The first thing on screen, in the theme the app was last closed in: its ground, its text
+    tones, its typefaces.
 
-
-def _dot_matrix_js() -> str:
-    """dot-matrix.js, inlined so the splash draws the same matrix A the app
-    does (one source for its geometry). '' if missing: the splash falls back
-    to the PNG mark."""
-    try:
-        return (bridge.ROOT / "web" / "js" / "dot-matrix.js").read_text(encoding="utf-8")
-    except Exception:
-        return ""
-
-
-def _is_dark(hex_color: str) -> bool:
-    m = re.fullmatch(r"#([0-9a-fA-F]{6})", (hex_color or "").strip())
-    if not m:
-        return False
-    r, g, b = (int(m.group(1)[i:i + 2], 16) / 255 for i in (0, 2, 4))
-    return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 0.5
-
-
-def _build_splash_html() -> str:
-    """Theme-aware boot splash, in the notch's design language.
-
-    The saved theme supplies the palette (bg / fg / muted / accent), so the
-    splash opens in the theme the app was last closed in. The mark is the
-    split A drawn in monospace glyphs (glyph-field.js, shape from the inlined
-    dot-matrix.js): it resolves along the notch's diagonal, then idles over
-    the New Session dot field, which ripples and fades at ready. Progress is
-    the hairline stage segments under the wordmark beside the live status
-    line. Without glyph-field.js the dot-matrix A is the mark; without
-    either, the PNG logo.
-    window.__splashStage(label, pct) stays the live progress contract.
+    The logo draws itself once in its two strokes, then stands still. Under it the name with the
+    version, a hairline that fills as the start goes on, and one line that says what is happening,
+    with the arrow and the lit words the chat uses while a model thinks (sayThinking in
+    ui-send-stream.js). Nothing changes place after it has appeared.
+    window.__splashStage(label, pct) moves it on. `failed` is the same page, still, saying that
+    the start did not work.
     """
     theme = _read_saved_theme()
-    pal = _splash_palette(theme)
-    logo_theme = "light" if pal["fg"].lower() == "#202024" else "dark" if pal["fg"].lower() == "#faf9f6" else theme
-    accent = pal["accent"]
-    version = _read_app_version()
-    dark = _is_dark(pal["bg"]) if pal["bg"].startswith("#") else theme not in _LIGHT_THEMES
-    dm_l = "70%" if dark else "58%"
-    glyph_js = _glyph_field_js()
-    matrix_js = _dot_matrix_js()
-    if matrix_js and glyph_js:
-        mark_html = '<div class="mark glyph" id="glyph-mark" aria-hidden="true"></div>'
-    elif matrix_js:
-        glyph_js = ""
-        mark_html = '<div class="mark"><svg class="mx" id="mx" aria-hidden="true"></svg></div>'
-    else:
-        glyph_js = ""
-        logo = _logo_data_uri(logo_theme)
-        mark_html = '<div class="mark">' + (f'<img src="{logo}" class="logo-img" alt="">' if logo
-                                            else '<span class="logo-fallback">a</span>') + '</div>'
-    # dot-matrix.js first: the glyph field reads the A's shape from it.
-    scripts = "".join(f"  <script>\n{js}\n  </script>\n" for js in (matrix_js, glyph_js) if js)
-
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    pal, type_ = _splash_palette(theme), _splash_type(theme)
+    logo = _logo_data_uri(theme)
+    strokes = f'<i><b style="background-image:url({logo})"></b></i>' * 2 if logo else ""
+    says = "The engine did not start" if failed else "Starting"
+    more = (f"<p>Nothing answered on port {PORT}. The reason is in the logs. "
+            "Close this window and start Accuretta again.</p>") if failed else ""
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Accuretta</title>
   <style>
-    :root {{
-      --bg: {pal['bg']}; --fg: {pal['fg']}; --muted: {pal['muted']}; --accent: {accent};
-      --dm-l: {dm_l};
-      --ease: cubic-bezier(.2, .8, .2, 1);
-    }}
-    * {{ box-sizing: border-box; }}
-    html, body {{ width: 100%; height: 100%; }}
-    body {{
-      margin: 0; overflow: hidden; display: grid; place-items: center;
-      color: var(--fg);
-      background: linear-gradient(180deg, var(--bg) 0%, var(--bg) 52%,
-                  color-mix(in srgb, var(--accent) 7%, var(--bg)) 100%) var(--bg);
-      font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
-      user-select: none; -webkit-font-smoothing: antialiased;
-    }}
-    #glyph-field {{ position: absolute; inset: 0; z-index: 0; pointer-events: none; }}
+    {type_["faces"]}:root {{ --ground: {pal["bg"]}; --ink: {pal["fg"]}; --quiet: {pal["muted"]}; --line: {pal["line"]}; --mark: {pal["accent"]}; }}
+    * {{ box-sizing: border-box; margin: 0; }}
+    html, body {{ height: 100%; overflow: hidden; background: var(--ground); }}
+    body {{ display: grid; place-content: center; color: var(--ink); font: 400 14px/20px {type_["sans"]};
+      -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }}
+    main {{ width: 288px; margin-top: -32px; }}
 
-    .lockup {{
-      position: relative; z-index: 1;
-      display: flex; flex-direction: column; align-items: center;
-      transform: translateY(-3vh);
-    }}
-    .mark {{
-      width: 120px; height: 90px; display: grid; place-items: center;
-      opacity: 0; animation: rise .7s var(--ease) .05s forwards;
-    }}
-    /* The glyph A is painted by the canvas into this box. */
-    .mark.glyph {{ width: 320px; height: 237px; opacity: 1; animation: none; }}
-    .mark.glyph + h1 {{ margin-top: 30px; }}
-    .mx {{ width: 120px; height: 90px; overflow: visible; }}
-    .mx circle {{
-      transform-box: fill-box; transform-origin: center;
-      opacity: .12; transform: scale(.78);
-      transition: opacity .34s ease var(--lag, 0s), transform .4s var(--ease) var(--lag, 0s);
-    }}
-    .mx circle.lit {{
-      opacity: 1; transform: none;
-      animation: twinkle var(--p) ease-in-out calc(var(--d) + var(--lag, 0s)) infinite;
-    }}
-    body.ready .mx circle {{
-      opacity: 1; transform: none;
-      animation: ready .8s var(--ease) calc(var(--k) * .35s) both;
-    }}
-    .logo-img {{ width: 64px; height: 64px; object-fit: contain; display: block; }}
-    .logo-fallback {{ font-size: 44px; font-weight: 700; color: var(--accent); line-height: 1; }}
+    /* the logo, one stroke after the other: each part is a window on the same picture */
+    .mark {{ position: relative; width: 128px; height: 93px; }}
+    .mark i {{ position: absolute; inset: 0; clip-path: polygon(0 0, 100% 0, 100% 49.4%, 51.6% 49.4%, 51.6% 54%, 60% 81%, 60% 100%, 0 100%); }}
+    .mark i + i {{ clip-path: polygon(51.6% 49.4%, 100% 49.4%, 100% 100%, 60% 100%, 60% 81%, 51.6% 54%); }}
+    .mark b {{ position: absolute; inset: 0; background: 0 0 / 100% 100% no-repeat; animation: up 520ms cubic-bezier(.4, 0, .2, 1) 80ms both; }}
+    .mark i + i b {{ animation: down 340ms cubic-bezier(.4, 0, .2, 1) 520ms both; }}
+    @keyframes up {{ from {{ clip-path: inset(100% 0 0); }} to {{ clip-path: inset(0); }} }}
+    @keyframes down {{ from {{ clip-path: inset(49% 0 51%); }} to {{ clip-path: inset(49% 0 0); }} }}
 
-    h1 {{
-      margin: 26px 0 0;
-      font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -.025em;
-      opacity: 0; animation: rise .7s var(--ease) .14s forwards;
-    }}
-    /* The status line is live: a soft highlight sweeps across it while the
-       engine boots, the way the notch's work pill does, and each new stage
-       lifts in rather than swapping hard. */
-    .status-wrap {{
-      min-height: 18px; margin-top: 10px; display: flex; justify-content: center;
-      opacity: 0; animation: rise .7s var(--ease) .22s forwards;
-    }}
-    #status {{
-      max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      font-size: 12.5px; color: var(--muted);
-      transition: opacity .16s ease, transform .16s ease;
-    }}
-    #status.shimmer {{
-      background-image: linear-gradient(100deg, var(--muted) 0%, var(--muted) 38%, var(--fg) 50%, var(--muted) 62%, var(--muted) 100%);
-      background-size: 260% 100%; background-repeat: no-repeat;
-      -webkit-background-clip: text; background-clip: text;
-      color: transparent; -webkit-text-fill-color: transparent;
-      animation: sheen 1.9s linear infinite;
-    }}
-    #status.swap {{ opacity: 0; transform: translateY(3px); }}
-    body.ready #status {{ animation: none; background-image: none; -webkit-text-fill-color: var(--fg); color: var(--fg); }}
+    h1 {{ margin-top: 24px; font: {type_["weight"]} 28px/36px {type_["head"]}; letter-spacing: -.02em; white-space: nowrap; }}
+    h1 span {{ margin-left: 8px; color: var(--quiet); font-weight: 400; font-variant-numeric: tabular-nums lining-nums; }}
+    .bar {{ height: 1px; margin: 16px 0 12px; background: var(--line); }}
+    .bar i {{ display: block; height: 1px; background: var(--mark); transform: scaleX(0); transform-origin: 0 0; transition: transform 700ms cubic-bezier(.2, .8, .2, 1); }}
+    .now {{ display: flex; align-items: center; gap: 8px; height: 20px; margin-left: -4px; color: var(--quiet); letter-spacing: -.02em; }}
+    h1, .bar, .now, p {{ animation: in 320ms ease-out 420ms both; }}
+    @keyframes in {{ from {{ opacity: 0; }} }}
 
-    /* Boot stages as hairline segments, the same language as the notch's
-       plan bar: done segments filled, the running one with a light sweep. */
-    .steps {{
-      display: flex; gap: 4px; width: 168px; height: 3px; margin-top: 16px;
-      opacity: 0; animation: rise .7s var(--ease) .3s forwards;
-    }}
-    .steps i {{
-      flex: 1; border-radius: 2px; position: relative; overflow: hidden;
-      background: color-mix(in srgb, var(--fg) 12%, transparent);
-      transition: background .5s ease;
-    }}
-    .steps i.done {{ background: color-mix(in srgb, var(--fg) 70%, transparent); }}
-    .steps i.cur {{ background: color-mix(in srgb, var(--accent) 35%, transparent); }}
-    .steps i.cur::after {{
-      content: ""; position: absolute; inset: 0; width: 45%;
-      background: linear-gradient(90deg, transparent, var(--accent), transparent);
-      animation: stepsweep 1.6s cubic-bezier(.45, 0, .2, 1) infinite;
-    }}
-
-    .foot {{
-      position: absolute; left: 0; right: 0; bottom: 22px; z-index: 1;
-      display: flex; justify-content: center;
-      font: 500 11px/1 "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
-      letter-spacing: .04em; color: var(--muted); opacity: 0;
-      animation: fade .8s ease .55s forwards;
-    }}
-
-    @keyframes rise {{
-      from {{ opacity: 0; transform: translateY(6px); }}
-      to   {{ opacity: 1; transform: none; }}
-    }}
-    @keyframes fade {{ to {{ opacity: .75; }} }}
-    @keyframes sheen {{ from {{ background-position: 100% 0; }} to {{ background-position: 0% 0; }} }}
-    @keyframes stepsweep {{ from {{ transform: translateX(-100%); }} to {{ transform: translateX(240%); }} }}
-    @keyframes twinkle {{
-      0%, 100% {{ opacity: var(--lo); transform: scale(.9); }}
-      12% {{ opacity: 1; transform: scale(1.08); }}
-      40% {{ opacity: .8; transform: none; }}
-    }}
-    @keyframes ready {{
-      0%   {{ opacity: .6; transform: scale(.92); }}
-      35%  {{ opacity: 1;  transform: scale(1.16); }}
-      100% {{ opacity: 1;  transform: none; }}
-    }}
-    @media (max-height: 560px) {{ .lockup {{ transform: scale(.9); }} }}
-    @media (prefers-reduced-motion: reduce) {{
-      *, *::before, *::after {{ animation: none !important; transition-duration: .01ms !important; }}
-      .mark, h1, .status-wrap, .steps, .foot {{ opacity: 1; transform: none; }}
-      #status.shimmer {{ background-image: none; -webkit-text-fill-color: var(--muted); color: var(--muted); }}
-    }}
+    .now svg {{ position: relative; top: 1px; flex: none; width: 16px; height: 16px; overflow: visible; fill: none; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; }}
+    .now svg path {{ stroke: var(--quiet); opacity: .4; }}
+    .now svg path + path {{ stroke: var(--ink); stroke-width: 22; opacity: 1; stroke-dasharray: 100 300; stroke-dashoffset: 110; animation: draw 2600ms infinite; }}
+    @keyframes draw {{ 0% {{ stroke-dashoffset: 110; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }} 26% {{ stroke-dashoffset: 0; }}
+      62% {{ stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.4, 0, .2, 1); }} 88%, 100% {{ stroke-dashoffset: -110; }} }}
+    #says {{ position: relative; white-space: pre; transition: opacity 140ms; }}
+    #says.out {{ opacity: 0; }}
+    #says span {{ animation: lit 2600ms infinite; animation-delay: var(--at); }}
+    @keyframes lit {{ 0%, 10% {{ color: var(--quiet); }} 13%, 54% {{ color: var(--ink); }} 76%, 100% {{ color: var(--quiet); }} }}
+    .still .now {{ color: var(--ink); margin-left: 0; }}
+    .still :is(.now svg, .bar i) {{ display: none; }}
+    p {{ margin-top: 4px; color: var(--quiet); }}
+    @media (prefers-reduced-motion: reduce) {{ *, * + * {{ animation: none !important; transition: none !important; }} .now svg path + path {{ stroke-dashoffset: 0; }} }}
   </style>
 </head>
-<body>
-  <canvas id="glyph-field" aria-hidden="true"></canvas>
-
-  <main class="lockup">
-    {mark_html}
-    <h1>Accuretta</h1>
-    <div class="status-wrap" aria-live="polite"><span id="status" class="shimmer">Preparing local runtime</span></div>
-    <div class="steps" aria-hidden="true"><i class="cur"></i><i></i><i></i></div>
+<body{' class="still"' if failed else ""}>
+  <main>
+    <div class="mark" role="img" aria-label="Accuretta logo">{strokes}</div>
+    <h1>Accuretta<span id="version">{_read_app_version()}</span></h1>
+    <div class="bar" aria-hidden="true"><i></i></div>
+    <div class="now" role="status"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M96 48l80 80-80 80"/><path pathLength="100" d="M96 48l80 80-80 80"/></svg><span id="says">{says}</span></div>
+    {more}
   </main>
-
-  <footer class="foot">v{version}</footer>
-
-{scripts}  <script>
+  <script>
     (function () {{
-      // The A is the mark, not a progress bar (the stage segments are). It
-      // powers on once along the notch's diagonal (bottom left to top
-      // right) as the splash appears, then simply twinkles.
-      var svg = document.getElementById('mx');
-      var dots = [];
-      if (svg && window.AccDots) {{
-        window.AccDots.buildA(svg, 16, {{ lo: [.6, .85] }});
-        var vb = svg.viewBox.baseVal;
-        dots = Array.prototype.slice.call(svg.querySelectorAll('circle')).map(function (c) {{
-          var t = +c.getAttribute('cx') / vb.width, u = +c.getAttribute('cy') / vb.height;
-          var k = (1 - u) * .5 + t * .5;
-          c.style.setProperty('--k', k.toFixed(3));
-          return {{ el: c, k: k }};
-        }}).sort(function (a, b) {{ return a.k - b.k; }});
+      var says = document.getElementById('says'), fill = document.querySelector('.bar i');
+      var began = performance.now(), stood = 0, next = null, waiting = 0;
+      // The words light up one letter after the other, on the same beat as the arrow.
+      function write(text) {{
+        says.setAttribute('aria-label', text);
+        says.textContent = '';
+        var beat = (performance.now() - began) % 2600;
+        text.split('').forEach(function (letter, n) {{
+          var one = document.createElement('span');
+          one.textContent = letter;
+          one.style.setProperty('--at', (n * 42 - beat) + 'ms');
+          says.appendChild(one);
+        }});
+        stood = performance.now();
       }}
-      function powerOn() {{
-        for (var i = 0; i < dots.length; i++) {{
-          dots[i].el.style.setProperty('--lag', (.25 + dots[i].k * .9).toFixed(3) + 's');
-          dots[i].el.classList.add('lit');
-        }}
+      // A quick start goes through its stages faster than anyone reads: each one stands long
+      // enough, and only the newest is shown after it.
+      function change() {{
+        waiting = 0;
+        says.classList.add('out');
+        setTimeout(function () {{ write(next); says.classList.remove('out'); }}, 140);
       }}
-      // Boot stages: the bridge (done once the engine is being waited on),
-      // the engine (done at 100%), and the workspace (the hand-off).
-      var STAGE_DONE = [55, 100, 101];
-      function steps(pct) {{
-        var segs = document.querySelectorAll('.steps i'), cur = -1;
-        for (var i = 0; i < segs.length; i++) {{
-          var done = pct >= STAGE_DONE[i];
-          if (!done && cur < 0) cur = i;
-          segs[i].className = done ? 'done' : (i === cur ? 'cur' : '');
-        }}
-      }}
-      function ready() {{
-        document.body.classList.add('ready');
-        var segs = document.querySelectorAll('.steps i');
-        for (var i = 0; i < segs.length; i++) segs[i].className = 'done';
-        if (window.AccuGlyphField) window.AccuGlyphField.ready();
-      }}
-      window.__splashReadyAt = performance.now();
       window.__splashStage = function (label, pct) {{
-        var status = document.getElementById('status');
-        if (status && label && status.textContent !== label) {{
-          status.classList.add('swap');
-          setTimeout(function () {{
-            status.textContent = label;
-            status.classList.remove('swap');
-          }}, 160);
+        if (label && label !== (next || says.textContent)) {{
+          next = label;
+          if (!waiting) waiting = setTimeout(change, Math.max(0, 600 - (performance.now() - stood)));
         }}
-        if (typeof pct === 'number') {{
-          var value = Math.max(0, Math.min(100, pct));
-          steps(value);
-          if (window.AccuGlyphField) window.AccuGlyphField.setStage(value);
-          if (value >= 100) setTimeout(ready, 120);
-        }}
+        if (typeof pct === 'number') fill.style.transform = 'scaleX(' + Math.max(0, Math.min(100, pct)) / 100 + ')';
       }};
-      powerOn();
-      steps(3);
-      if (window.AccuGlyphField) window.AccuGlyphField.setStage(3);
+      window.__splashReadyAt = began;
+      if (!document.body.classList.contains('still')) write(says.textContent);
     }})();
   </script>
 </body></html>"""
-
-
-_ALREADY_RUNNING_HTML = """<body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#12151c;color:#e6e6e6;font-family:system-ui,sans-serif">
-  <div style="font-size:22px;font-weight:600">accuretta</div>
-  <div style="margin-top:8px;font-size:13px;color:#8b93a3">already running — check your taskbar.</div>
-</body>"""
-
-_FAILED_HTML = ("<body style='font-family:system-ui,sans-serif;background:#12151c;color:#e6e6e6;padding:2rem'>"
-                "<h2>Accuretta could not start its engine</h2>"
-                f"<p>The local bridge did not come up on port {PORT}. Check the logs, then relaunch.</p></body>")
 
 
 class DesktopWindowApi:
@@ -633,6 +482,8 @@ def main() -> int:
     desktop_api = DesktopWindowApi()
     win = webview.create_window("Accuretta", html=_build_splash_html(), js_api=desktop_api,
                                 width=1440, height=920, min_size=(960, 640),
+                                # no white window before the splash, nor between it and the app
+                                background_color=_splash_palette(_read_saved_theme())["bg"],
                                 text_select=True)
     desktop_api._window = win
     win.events.closing += lambda: _ask_before_closing(win, desktop_api)
@@ -646,13 +497,13 @@ def main() -> int:
                 pass
 
         if not _port_in_use(PORT):
-            _stage("Starting local bridge", 18)
+            _stage("Starting", 20)
             threading.Thread(target=_run_bridge, daemon=True).start()
         else:
-            _stage("Bridge already online", 40)
-        _stage("Waiting for local engine", 55)
+            _stage("Already running, connecting", 40)
+        _stage("Getting your workspace ready", 60)
         if _wait_ready():
-            _stage("Opening workspace", 100)
+            _stage("Opening", 100)
             # Measure from the splash document's final script, not from Python's
             # pre-window setup. That keeps the guaranteed warm-launch interval
             # tied to content the user could actually see.
@@ -671,7 +522,7 @@ def main() -> int:
             desktop_api._app_loaded = True
             threading.Thread(target=_watch_bridge, args=(win, desktop_api), daemon=True).start()
         else:
-            win.load_html(_FAILED_HTML)
+            win.load_html(_build_splash_html(failed=True))
 
     # gui='edgechromium' forces WebView2 on Windows for identical Chromium rendering.
     # private_mode=False + a stable storage_path: pywebview defaults to private

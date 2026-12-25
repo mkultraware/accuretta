@@ -4,32 +4,32 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["status-bar"] = ({
-  $, api, computeCtxUsage, esc, renderSidebarUsage, state, statusSpeedText, wb, wbModelColor,
-  wbModelShort,
+  $, api, computeCtxUsage, esc, renderSidebarUsage, state, statusSpeedText, wb, wbModelShort,
 }) => {
   function wbRenderStatusbar(speed, stateStr) {
     const bar = $("#wb-statusbar");
     if (!bar) return;
     const set = (sel, text) => { const el = bar.querySelector(sel); if (el && el.textContent !== text) el.textContent = text; };
     const isStreaming = !!state.streaming || stateStr === "streaming";
-    const model = (state.missingModel && !state.loadedModel) ? "model file missing" : (state.settings?.model || "no model loaded");
-    set("[data-sb=model]", wbModelShort(model) || model);
+    // The model by the name its button shows, and one word for what it does.
+    const pill = $("#model-pill");
+    const loading = !!state._reloading || pill?.getAttribute("aria-busy") === "true";
+    const missing = !!state.missingModel && !state.loadedModel;
+    const named = !missing && !!(state.loadedModel || state.settings?.model);
+    const name = named ? (pill?.querySelector(".model-pill-name")?.textContent || wbModelShort(state.settings?.model)) : "";
+    const down = named && !loading && !isStreaming && wb.status && !wb.status.llama_up;
+    const word = loading ? "loading" : isStreaming ? "writing" : down ? "not running"
+      : stateStr && !/^(streaming|idle)$/.test(stateStr) ? stateStr : "ready";
+    set("[data-sb=model]", missing ? "The model file is missing" : named ? `${name}, ${word}` : "No model loaded");
     const dot = bar.querySelector("[data-sb=dot]");
-    if (dot) { dot.style.setProperty("--wb-dot", wbModelColor(model)); dot.classList.toggle("live", isStreaming); }
-    const ctx = computeCtxUsage();
-    const pct = Math.round(ctx.pct * 100);
-    const cap = ctx.capacity >= 1024 ? `${Math.round(ctx.capacity / 1024)}k` : String(ctx.capacity);
-    set("[data-sb=ctx]", `${pct}% of ${cap}`);
-    const fill = bar.querySelector("[data-sb=ctxbar]");
-    if (fill) {
-      fill.style.width = `${Math.min(100, pct)}%`;
-      fill.dataset.level = ctx.pct >= 0.9 ? "crit" : ctx.pct >= 0.7 ? "warn" : "";
-    }
-    set("[data-sb=speed]", statusSpeedText(speed, isStreaming));
-    const stateText = state._reloading ? "reloading…" : isStreaming ? "streaming" : (stateStr && stateStr !== "streaming" ? stateStr : "idle");
-    set("[data-sb=state] span", stateText);
-    bar.querySelector("[data-sb=state]")?.classList.toggle("on", isStreaming);
-    wbRenderMeters(ctx);
+    if (dot) dot.dataset.mark = !named || down ? "off" : loading || isStreaming ? "run" : "good";
+    const tps = parseFloat(statusSpeedText(speed, isStreaming));
+    const pace = tps > 0 ? `${tps < 20 ? tps.toFixed(1) : Math.round(tps)} tokens a second` : "";
+    set("[data-sb=speed]", pace);
+    const paceItem = bar.querySelector("[data-sb=speed]")?.parentElement;
+    if (paceItem && paceItem.hidden !== !pace) paceItem.hidden = !pace;
+    window.Acc.syncWelcomeLine?.();
+    wbRenderMeters(computeCtxUsage());
   }
   function wbApplyStatus(s) {
     if (!s) return;
@@ -38,23 +38,19 @@ window.Acc.sections["status-bar"] = ({
     if (bar) {
       const v = s.vram || {};
       const vram = bar.querySelector("[data-sb=vram]");
-      if (vram) { vram.hidden = !(v.total_gb > 0); vram.querySelector("span").textContent = `VRAM ${v.used_gb} / ${v.total_gb} GB`; vram.title = v.name || "GPU memory"; }
+      if (vram) { vram.hidden = !(v.total_gb > 0); vram.querySelector("span").textContent = `${v.used_gb} of ${v.total_gb} GB graphics memory`; vram.title = v.name || "Graphics memory"; }
       const temp = bar.querySelector("[data-sb=gputemp]");
       if (temp) {
         // Only cards that report a sensor (nvidia-smi); hidden everywhere else.
         const t = v.temp_c == null ? NaN : Number(v.temp_c);
         temp.hidden = !(v.total_gb > 0 && Number.isFinite(t));
         if (!temp.hidden) {
-          temp.querySelector("span").textContent = `${Math.round(t)}°C`;
+          temp.querySelector("span").textContent = `${Math.round(t)} °C`;
           temp.dataset.level = t >= 90 ? "crit" : t >= 83 ? "warn" : "";
-          temp.title = `${v.name || "GPU"} temperature`;
+          temp.title = `${v.name || "Graphics card"} temperature`;
         }
       }
-      const backend = bar.querySelector("[data-sb=backend]");
-      if (backend) {
-        backend.dataset.up = s.llama_up ? "1" : "0";
-        backend.querySelector("span:last-child").textContent = s.llama_up ? "llama-server ready" : "llama-server offline";
-      }
+      wbRenderStatusbar();
     }
     const mcp = $("#wb-chip-mcp");
     if (mcp) {

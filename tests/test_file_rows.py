@@ -190,10 +190,10 @@ class FileRowTests(unittest.TestCase):
         page.click(".tflow-line")
         self.assertEqual(page.evaluate("[...document.querySelectorAll('.tflow-dt')].map(e => e.textContent)"), ["was", "is"])
 
-    def test_phones_keep_the_status_line(self):
+    def test_phones_show_the_same_writing_row(self):
         page = self.page(width=390)
-        self.assertFalse(page.evaluate("t.draft('a.html', 3)"))
-        self.assertEqual(page.evaluate("document.querySelectorAll('.tcard').length"), 0)
+        self.assertTrue(page.evaluate("t.draft('a.html', 3)"))
+        self.assertEqual(page.evaluate("document.querySelectorAll('.tcard').length"), 1)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,12 @@ def _register_cancel(chat_id: str) -> threading.Event | None:
     return ev
 
 
+def _stop_pressed(chat_id: str | None) -> bool:
+    with _chat_cancels_lock:
+        entry = _chat_cancels.get(chat_id) if chat_id else None
+        return bool(entry and entry["cancel"].is_set())
+
+
 def _set_cancel_resp(chat_id: str, resp) -> None:
     with _chat_cancels_lock:
         if chat_id in _chat_cancels:

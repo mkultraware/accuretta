@@ -14,6 +14,7 @@ import shlex
 import threading
 import time
 import uuid
+from accuretta.core.cancels import _stop_pressed
 from accuretta.core.chat_events import _chat_emitters
 from accuretta.core.chats import _current_chat_id
 from accuretta.core.chats import _get_current_chat
@@ -377,7 +378,8 @@ def _request_approval_core(title: str, command: str, details: dict, timeout_s: i
     deadline = time.monotonic() + timeout_s
     got = False
     while time.monotonic() < deadline:
-        if _steering.pending(_current_chat_id.get()):
+        # A new message or Stop answers the question: don't allow.
+        if _steering.pending(_current_chat_id.get()) or _stop_pressed(_current_chat_id.get()):
             decide_approval(aid, "deny")
         if ev.wait(timeout=min(.2, max(0, deadline - time.monotonic()))):
             got = True

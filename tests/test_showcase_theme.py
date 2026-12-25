@@ -11,6 +11,7 @@ from _source import frontend_source
 ROOT = bridge.ROOT
 APP = frontend_source()
 CSS = (ROOT / "web" / "css" / "showcase.css").read_text(encoding="utf-8")
+LOOKS = (ROOT / "web" / "css" / "looks.css").read_text(encoding="utf-8")
 FIELD = (ROOT / "web" / "js" / "showcase-field.js").read_text(encoding="utf-8")
 
 
@@ -58,9 +59,9 @@ class ShowcaseRegistrationTests(unittest.TestCase):
 class ShowcaseDesignTests(unittest.TestCase):
     def test_ground_is_mid_tone_with_readable_ink(self):
         block = _palette()
-        bg = re.search(r"--bg:\s*(#[0-9A-Fa-f]{6})", block).group(1)
-        fg = re.search(r"--fg:\s*(#[0-9A-Fa-f]{6})", block).group(1)
-        muted = re.search(r"--fg-muted:\s*(#[0-9A-Fa-f]{6})", block).group(1)
+        bg = re.search(r"--ground:\s*(#[0-9A-Fa-f]{6})", block).group(1)
+        fg = re.search(r"--ink:\s*(#[0-9A-Fa-f]{6})", block).group(1)
+        muted = re.search(r"--quiet:\s*(#[0-9A-Fa-f]{6})", block).group(1)
         ground = _luminance(bg)
         # between a dark theme (< 0.05) and a light one (> 0.8)
         self.assertGreater(ground, 0.25)
@@ -70,32 +71,26 @@ class ShowcaseDesignTests(unittest.TestCase):
         self.assertGreaterEqual(contrast(ground, _luminance(muted)), 4.5)
 
     def test_ground_is_a_colour_not_a_gray(self):
-        bg = re.search(r"--bg:\s*(#[0-9A-Fa-f]{6})", _palette()).group(1)
+        bg = re.search(r"--ground:\s*(#[0-9A-Fa-f]{6})", _palette()).group(1)
         channels = [int(bg[i:i + 2], 16) for i in (1, 3, 5)]
         self.assertGreaterEqual(max(channels) - min(channels), 60)
 
     def test_prompt_box_is_pale_glass_in_its_usual_shape(self):
-        block = _palette()
-        bg = re.search(r"--bg:\s*(#[0-9A-Fa-f]{6})", block).group(1)
-        sheet = re.search(r"--sc-sheet:\s*(#[0-9A-Fa-f]{6})", block).group(1)
-        # lighter than the ground, never a darker slab on it
-        self.assertGreater(_luminance(sheet), _luminance(bg) + 0.15)
-        body = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
-        box = body[body.index(':root[data-theme="showcase"] #app .composer-wrap > .composer {'):]
+        self.assertRegex(LOOKS, r'\[data-theme="showcase"\] \{ --line: [^}]*--glass: rgb\(252 220 227 / \.36\)')
+        box = LOOKS[LOOKS.index('[data-theme="showcase"] body.wb-composer #app .composer-wrap > .composer {'):]
         box = box[:box.index("}")]
-        self.assertIn("border-radius: 26px !important", box)
-        self.assertIn("background: var(--sc-glass-hi) !important", box)
-        self.assertIn("border: 0 !important", box)      # its size is untouched
-        self.assertNotIn("--sc-slate", CSS)
+        self.assertIn("background: var(--glass)", box)      # lighter than the ground, never a darker slab
+        for size in ("border-radius", "padding", "height"):
+            self.assertNotIn(size, box)                     # its size and shape are every theme's
 
     def test_your_messages_stay_on_the_right_at_normal_size(self):
-        body = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+        body = re.sub(r"/\*.*?\*/", "", CSS + LOOKS, flags=re.S)
         self.assertNotIn(".bubble-row.user", body)       # no re-ordering of the row
-        user = body[body.index('[data-theme="showcase"] #app .bubble.user {'):]
-        self.assertNotIn("font-size", user[:user.index("}")])
+        for rule in re.findall(r"[^{}]*\.bubble\.user[^{}]*\{([^}]*)\}", body):
+            self.assertNotIn("font-size", rule)
 
     def test_scene_only_shows_on_an_empty_session_and_can_stand_still(self):
-        self.assertIn('document.querySelector(".center .chat.is-welcome .wv-head")', FIELD)
+        self.assertIn('document.querySelector(".center .chat.is-welcome .composer-wrap > .composer")', FIELD)
         self.assertIn('matchMedia("(prefers-reduced-motion: reduce)")', FIELD)
         self.assertIn("document.hidden", FIELD)
         self.assertIn('pointerEvents: "none"', FIELD)

@@ -3,7 +3,7 @@
    the section used to be, passing in the names it uses and taking back the ones it shares. */
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
-window.Acc.sections["finish-batch"] = ({ scrollToBottom, splitCascade, splitThinking }) => {
+window.Acc.sections["finish-batch"] = ({ scrollToBottom, splitThinking }) => {
   // The final SSE event, the turn_changes card and the think-line flip land
   // within milliseconds. Writing each synchronously costs a layout + scroll chase
   // per write, so collect a row's finish writes, flush them in one frame and
@@ -23,8 +23,7 @@ window.Acc.sections["finish-batch"] = ({ scrollToBottom, splitCascade, splitThin
     });
   }
 
-  // splitThinking memo — the base-split below re-parses the SAME prefix
-  // every paint (buf only grows at the tail), so cache by input identity.
+  // A paint with nothing new in it (a pace tick, a flush) parses nothing again.
   function splitThinkingMemo(row, buf) {
     const m = row._stMemo;
     if (m && m.buf === buf) return m.res;
@@ -32,15 +31,5 @@ window.Acc.sections["finish-batch"] = ({ scrollToBottom, splitCascade, splitThin
     row._stMemo = { buf, res };
     return res;
   }
-
-  function baseSplitMemo(row, newBuf, base) {
-    if (!base) return "";
-    const src = newBuf.slice(0, base);
-    const m = row._baseMemo;
-    if (m && m.base === base && m.src === src) return m.out;
-    const out = splitCascade(splitThinking(src).content).content;
-    row._baseMemo = { base, src, out };
-    return out;
-  }
-  return { scheduleFinishBatch, splitThinkingMemo, baseSplitMemo };
+  return { scheduleFinishBatch, splitThinkingMemo };
 };

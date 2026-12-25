@@ -34,7 +34,7 @@
     intakeOpen = true;
     return new Promise(resolve => {
       const modal = dialog('research-intake', 'What would you like to understand?');
-      modal.prepend(el('div', 'research-eyebrow', 'DEEP RESEARCH / THE BRIEF'));
+      modal.prepend(el('div', 'research-eyebrow', 'Deep research'));
       const form = el('form', 'research-brief');
       form.append(el('p', 'research-muted', 'Start with a question. A little context helps the research focus on what matters to you.'));
       const fields = [

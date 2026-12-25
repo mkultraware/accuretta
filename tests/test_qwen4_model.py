@@ -18,7 +18,7 @@ from _patching import bridge_patch
 from _sandbox import sandbox_user_files
 
 QWEN4 = r"D:\MODELS\Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
-QWEN36 = r"D:\MODELS\Qwen3.6-27B-UD-Q3_K_XL.gguf"
+UNKNOWN = r"D:\MODELS\Homemade-27B-Q3_K_XL.gguf"      # nothing recommended is known
 THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
             "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0}
 NON_THINKING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0,
@@ -54,7 +54,7 @@ class Qwen4SamplingSwapTests(unittest.TestCase):
         self.addCleanup(store_patch.stop)
         self.mine = {"temperature": 0.5, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
                      "repeat_penalty": 1.1, "presence_penalty": 0, "frequency_penalty": 0}
-        bridge.SETTINGS_FILE.write_text(json.dumps({**self.mine, "model_path": QWEN36}), encoding="utf-8")
+        bridge.SETTINGS_FILE.write_text(json.dumps({**self.mine, "model_path": UNKNOWN}), encoding="utf-8")
 
     def sampling(self):
         s = bridge.get_settings()
@@ -63,7 +63,7 @@ class Qwen4SamplingSwapTests(unittest.TestCase):
     def test_loading_qwen4_applies_the_card_and_switching_away_gives_yours_back(self):
         self.assertEqual(bridge._apply_model_sampling(QWEN4), "profile")
         self.assertEqual(self.sampling(), THINKING)
-        self.assertEqual(bridge._apply_model_sampling(QWEN36), "baseline")
+        self.assertEqual(bridge._apply_model_sampling(UNKNOWN), "baseline")
         self.assertEqual(self.sampling(), self.mine)
 
     def test_your_own_edit_wins_in_non_thinking_rounds_too(self):
@@ -128,7 +128,7 @@ class Qwen4TurnPayloadTests(unittest.TestCase):
                          (0.7, 0.8, 20, 1.5))
 
     def test_other_models_are_unchanged(self):
-        p = self.payload_for(QWEN36, True, thinking=False)
+        p = self.payload_for(UNKNOWN, True, thinking=False)
         self.assertEqual(p["temperature"], 0.4)                 # generic agentic clamp
         self.assertEqual(p["presence_penalty"], 0.0)
 

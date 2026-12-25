@@ -54,6 +54,14 @@ class ProbeTests(unittest.TestCase):
         self.probe(hidden)
         self.assertEqual(len(calls), 1)
 
+    def test_a_server_still_loading_is_asked_again(self):
+        def loading(path, body, timeout):
+            raise urllib.error.HTTPError("u", 503, "Loading model", {}, None)
+        self.assertFalse(self.probe(loading))
+        shown = lambda path, body, timeout: {
+            "prompt": "".join(m.get("reasoning_content", "") + m["content"] for m in body["messages"])}
+        self.assertTrue(self.probe(shown))
+
     def test_a_refusal_counts_as_hidden_and_a_dead_server_is_asked_again(self):
         def refuse(path, body, timeout):
             raise urllib.error.HTTPError("u", 500, "no", {}, None)

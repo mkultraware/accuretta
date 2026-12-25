@@ -7,30 +7,32 @@ import unittest
 
 import bridge
 
+FIELD = r':is\(select, input:not\(\[type="checkbox"\]\), \.field-group, \.autotune-kv-row\)'
+
 
 class PhoneRowsStack(unittest.TestCase):
     def setUp(self):
-        self.css = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")
-
-    def _phone_block(self):
-        start = self.css.index("/* Phones: a row whose control is a list")
-        block = self.css[start:start + 1500]
-        self.assertIn("@media (max-width: 600px)", block)
-        return block
+        self.css = (bridge.ROOT / "web" / "css" / "phone.css").read_text(encoding="utf-8")
+        self.phone = self.css[self.css.index("@media (max-width: 599px)"):]
 
     def test_wide_controls_get_one_column_on_phones(self):
-        block = self._phone_block()
-        self.assertRegex(block, r"\.form-row:has\(> :is\(select, input:is\(\[type=\"text\"\], \[type=\"password\"\]\), div:not\(\.sw\)\)\)\s*\{\s*grid-template-columns: minmax\(0, 1fr\);")
-        self.assertIn("grid-column: 1; grid-row: auto;", block)
-        self.assertIn("min-width: 0 !important", block)  # beats the proxy box's inline min-width
+        self.assertRegex(self.phone, r"\.form-row:has\(> label ~ " + FIELD + r"\) \{ grid-template-columns: minmax\(0, 1fr\); \}")
+        self.assertRegex(self.phone, r"\.form-row:has\(> label ~ " + FIELD + r"\) > \* \{ grid-column: 1; grid-row: auto; \}")
+        self.assertRegex(self.phone, r"\.form-row:has\(> label\) > " + FIELD + r" \{ justify-self: stretch; width: 100%; \}")
 
     def test_switches_keep_their_place(self):
-        # The stacking rule leaves .sw switches alone: they stay on the right.
-        self.assertIn("div:not(.sw)", self._phone_block())
+        self.assertIn(".form-row:has(> label ~ :is(.sw, .btn)) { grid-template-columns: minmax(0, 1fr) auto; }", self.phone)
+        self.assertNotIn(".sw", FIELD)
 
-    def test_it_comes_after_the_side_by_side_rules(self):
-        side = self.css.index("grid-template-columns: minmax(0, 1fr) auto")
-        self.assertGreater(self.css.index("/* Phones: a row whose control is a list"), side)
+
+class SwitchesAreReal(unittest.TestCase):
+    def test_every_switch_has_a_name_and_answers_to_the_keyboard(self):
+        src = (bridge.ROOT / "web" / "ui" / "ui-settings.js").read_text(encoding="utf-8")
+        body = src[src.index("function nameSwitches("):]
+        body = body[:body.index("\n  }\n")]
+        for needle in ('sw.setAttribute("role", "switch")', 'sw.setAttribute("aria-label", name)', '"aria-checked"', "sw.tabIndex = 0", 'e.key !== " " && e.key !== "Enter"'):
+            self.assertIn(needle, body)
+        self.assertIn("nameSwitches(body);", src)
 
 
 if __name__ == "__main__":

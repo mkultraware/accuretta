@@ -8,7 +8,7 @@ window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast }) => {
   const byId = (id) => document.getElementById(id);
-  const isMobile = () => window.matchMedia("(max-width: 600px)").matches;
+  const isMobile = () => window.matchMedia("(max-width: 599px)").matches;
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const gb = (bytes) => `${((Number(bytes) || 0) / 1e9).toFixed(1)} GB`;
@@ -34,8 +34,9 @@ window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast 
     }
     if (job.status === "checking") return `Checking ${job.name || ""} · ${job.file || ""} · ${pct(job)}%`;
     if (st.offline) return "Offline mode is on.";
+    if (st.error) return st.error;
     const free = st.free_bytes == null ? "" : ` · ${gb(st.free_bytes)} free`;
-    return `Each model goes into its own folder in ${st.models_dir}${free}.`;
+    return st.models_dir ? `Each model goes into its own folder in ${st.models_dir}${free}.` : "Choose a models folder first.";
   }
 
   function actionButton(entry, st) {

@@ -69,7 +69,7 @@ class DeadWelcomeFieldTests(unittest.TestCase):
         dead = re.compile(r"\.(?:welcome-blobs|wb-blob|wb-pillar|wb-soften|wb-noise)\b|--wb-(?:a|b|c|strength)\b")
         sections = tuple(f"web/ui/{p.name}" for p in sorted((bridge.ROOT / "web" / "ui").glob("ui-*.js")))
         for name in ("web/css/app.css", "web/css/ui-pass.css", "web/css/workspace-shell.css",
-                     "web/css/colors_and_type.css", "web/css/opal.css", "web/css/workbench.css",
+                     "web/css/colors_and_type.css", "web/css/design.css", "web/css/workbench.css",
                      "web/js/appearance.js", "web/js/app.js", "index.html") + sections:
             with self.subTest(file=name):
                 self.assertIsNone(dead.search((bridge.ROOT / name).read_text(encoding="utf-8")))

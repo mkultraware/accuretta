@@ -72,7 +72,7 @@ window.Acc.sections["memories-panel"] = ({
             body: JSON.stringify({ id: m.id }),
           });
           await loadMemories();
-        } catch (e) { toast("forget failed: " + e.message, "error"); }
+        } catch (e) { toast("Forget failed: " + e.message, "error"); }
       });
       host.appendChild(row);
     }
@@ -107,7 +107,7 @@ window.Acc.sections["memories-panel"] = ({
       input.value = "";
       await loadMemories();
     } catch (e) {
-      toast("add failed: " + e.message, "error");
+      toast("Add failed: " + e.message, "error");
     } finally {
       if (btn) btn.disabled = false;
     }

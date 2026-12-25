@@ -22,9 +22,9 @@ class AppearanceTests(unittest.TestCase):
                 bridge.update_settings({"theme": "paper", "custom_palettes": {"paper": colors}})
                 self.assertEqual(bridge.get_settings()["custom_palettes"]["paper"], colors)
                 tree = ast.parse((bridge.ROOT / "accuretta_app.py").read_text(encoding="utf-8"))
-                function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_splash_palette")
+                functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ("_theme_values", "_splash_palette")]
                 namespace = {"bridge": bridge, "re": re}
-                exec(compile(ast.Module(body=[function], type_ignores=[]), "splash", "exec"), namespace)
+                exec(compile(ast.Module(body=functions, type_ignores=[]), "splash", "exec"), namespace)
                 palette = namespace["_splash_palette"]("paper")
                 self.assertEqual(palette["bg"], colors["background"])
                 self.assertEqual(palette["accent"], colors["accent"])
@@ -37,7 +37,12 @@ class AppearanceTests(unittest.TestCase):
                 # "paper" is a retired theme: with no [data-theme="paper"] block
                 # in colors_and_type.css the splash falls back to the light
                 # default rather than the old warm-paper tone.
-                self.assertEqual(namespace["_splash_palette"]("paper")["bg"], "#FAFAFB")
+                self.assertEqual(namespace["_splash_palette"]("paper")["bg"], "#ffffff")
+                # no theme picked yet looks like light, and every colour is a real one
+                self.assertEqual(namespace["_splash_palette"](""), namespace["_splash_palette"]("light"))
+                for theme in ("", "light", "dark", "showcase", "opal", "folio"):
+                    for value in namespace["_splash_palette"](theme).values():
+                        self.assertRegex(value, r"^#[0-9a-f]{6}$", theme)
 
 
 if __name__ == "__main__":

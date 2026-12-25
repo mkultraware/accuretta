@@ -34,6 +34,47 @@ window.Acc.sections["stream-helpers"] = ({
     return { inFence, infoStr, bodyLen, openIdx, bodyStart };
   }
 
+  // The last line of a reply being written is often half a mark: an open ** or `, a link
+  // without its end, a table without its second row, a lone "-". Drawn as typed, it turns
+  // into something else a moment later and pushes the words around. This gives the text as
+  // it will stand: a bold word is bold from its first letter; code, a link and a table row
+  // come once they are whole. Not for text inside an open code block.
+  const LONE_MARK_RE = /^\s*(?:#{1,6}|[-*+]|--|\*\*|\d{1,3}[.)]?|`{1,2}|>)\s*$/;
+  function calmTail(text) {
+    const full = String(text || "");
+    const at = full.lastIndexOf("\n") + 1;
+    let head = full.slice(0, at), last = full.slice(at);
+    if (/^\s*\|/.test(last)) last = "";
+    if (!last.trim()) {
+      const rows = /(?:^|\n)((?:[ \t]*\|[^\n]*\n)+)$/.exec(head);
+      if (rows && rows[1].split("\n").length === 2) head = head.slice(0, head.length - rows[1].length);   // only its first row
+    }
+    if (LONE_MARK_RE.test(last)) return head;
+    if ((last.match(/`/g) || []).length % 2) {
+      const tick = last.lastIndexOf("`");
+      last = last.length - tick > 120 ? `${last}\`` : last.slice(0, tick);
+    }
+    const plain = last.replace(/`[^`]*`/g, code => "x".repeat(code.length));   // marks in code are just code
+    const link = /!?\[[^\]\n]{0,160}$|!?\[[^\]\n]*\](?:\([^)\s]*)?$/.exec(plain);
+    let shown = plain;
+    if (link) { shown = plain.slice(0, link.index); last = last.slice(0, link.index); }
+    if ((shown.match(/\*\*/g) || []).length % 2 && !/\*\*\s[^*]*$/.test(shown)) {
+      if (/\*\*\s*$/.test(shown)) last = last.replace(/\*\*\s*$/, "");
+      else last = `${last.replace(/\*$/, "")}**`;
+    } else if (/(?:^|[^*])\*$/.test(shown)) last = last.slice(0, -1);
+    else if (/(?:^|[\s(])\*(?=[^\s*])[^*]*$/.test(shown)) last += "*";
+    return LONE_MARK_RE.test(last) ? head : head + last;
+  }
+
+  // "<", "<th", "</thin": the start of a mark that is never shown, so neither is its half.
+  const HIDDEN_MARKS = ["think>", "thinking>", "reasoning>", "tool_call>", "|thinking|>", "|/thinking|>", "|tool_call>"];
+  function withoutHalfMark(text) {
+    const at = text.lastIndexOf("<");
+    if (at < 0 || text.length - at > 14) return text;
+    const begun = text.slice(at + 1).replace(/^\//, "").toLowerCase();
+    return HIDDEN_MARKS.some(mark => mark !== begun && mark.startsWith(begun)) ? text.slice(0, at) : text;
+  }
+
   // Does an unlabeled (or labeled) fence body actually read like code? Long
   // bodies must earn code treatment via punctuation/keyword density; long
   // rambling prose after a stray fence renders as prose instead. Short
@@ -190,7 +231,7 @@ window.Acc.sections["stream-helpers"] = ({
     return out;
   }
   return {
-    scanOpenFenceState, fenceBodyLooksLikeCode, findStableCut, shouldPromoteAnswer,
+    scanOpenFenceState, calmTail, withoutHalfMark, fenceBodyLooksLikeCode, findStableCut, shouldPromoteAnswer,
     stripJsonToolCallShapes, extractLineAnchoredFences, _MD_LIST_ITEM, _mdListHtml,
   };
 };

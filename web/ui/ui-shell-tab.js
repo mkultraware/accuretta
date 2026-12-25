@@ -289,22 +289,21 @@ window.Acc.sections["shell-tab"] = ({
     if (parts.stateWrap) parts.stateWrap.classList.toggle("is-streaming", isStreaming);
     renderPhoneStatus(isStreaming);
   }
-  // Phones show one line under the chat title in place of the status bar:
-  // the project and what the agent is doing. "waiting for you" comes from CSS
-  // while an approval holds the prompt box (body.m-asking).
+  // Phones show one line under the chat's name in place of the status bar: the
+  // project, then what the chat is doing or how full the context is. A tap opens
+  // the context card.
   function renderPhoneStatus(isStreaming) {
     const el = document.getElementById("m-chat-status-text");
     if (!el) return;
-    // "working" only for the chat on screen: another chat's run shows on the Now screen
+    // "Working" only for the chat on screen: another chat's run shows in the list
     const here = isStreaming && (!state.liveTurn?.chatId || state.liveTurn.chatId === state.chatId);
-    const doing = state._reloading ? "loading the model"
+    const asked = [...state.approvals.values()].some(a => a.chat_id === state.chatId && (!a.status || a.status === "pending"));
+    const doing = asked ? "waiting for you" : state._reloading ? "loading the model"
       : (state.missingModel && !state.loadedModel) ? "no model loaded"
-        : here ? "working" : "ready";
-    // On a phone the folder chip itself sits in this line (ui-render-helpers.js)
-    // and the text follows it; otherwise the project is named here.
-    const chipHere = !!el.parentNode?.querySelector(":scope > #project-chip");
+        : here ? "working" : `${Math.round(computeCtxUsage().pct * 100)}% of context`;
     const project = (document.getElementById("project-chip-label")?.textContent || "").trim();
-    const text = chipHere || !project || project === "No project" ? doing : `${project} · ${doing}`;
+    const line = [project === "No project" ? "" : project, doing].filter(Boolean).join(", ");
+    const text = line === doing ? line.charAt(0).toUpperCase() + line.slice(1) : line;
     if (el.textContent !== text) el.textContent = text;
   }
   function renderStatusFast(speed, stateStr) {
@@ -383,8 +382,9 @@ window.Acc.sections["shell-tab"] = ({
       arc.setAttribute("stroke-dasharray", circ.toFixed(2));
       arc.setAttribute("stroke-dashoffset", offset);
     }
-    if (label.textContent !== pctText) label.textContent = pctText;
-    const statusContext = document.querySelector(".status-ctx");
+    const labelText = `${pctText} of ${capacity >= 1024 ? `${Math.round(capacity / 1024)}K` : capacity}`;
+    if (label.textContent !== labelText) label.textContent = labelText;
+    const statusContext = document.querySelector(".status-line .status-ctx");
     if (statusContext) {
       const title = `${used.toLocaleString()} / ${capacity.toLocaleString()} tokens (${source})`;
       if (statusContext.title !== title) statusContext.title = title;

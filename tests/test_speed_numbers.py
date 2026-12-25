@@ -136,7 +136,7 @@ class ShownSpeedTests(unittest.TestCase):
         text = frontend_source()
         self.assertNotIn("totalGenDuration", text)
         self.assertNotIn("approxTokens", text)
-        self.assertIn("showLiveSpeed(ctx.row, evt.tps", text)
+        self.assertIn("showLiveSpeed(evt.tps)", text)
 
 
 if __name__ == "__main__":

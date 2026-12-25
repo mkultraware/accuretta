@@ -656,8 +656,16 @@ from accuretta.runtime.settings_update import (  # noqa: F401  re-export: moved 
     update_settings,
     _update_settings_locked,
     _SAMPLING_KEYS,
+    _model_sampling_own_edits,
     _model_sampling_profile,
     _model_sampling_remember_edit,
+    sampling_info,
+)
+
+
+from accuretta.runtime.model_recommended import (  # noqa: F401
+    recommended_sampling,
+    same_number,
 )
 
 
@@ -3371,6 +3379,7 @@ from accuretta.runtime.model_sampling import (  # noqa: F401  re-export: moved 2
     _SWITCH_RESTORE_KEYS,
     _model_no_tools_sampling,
     _model_no_think_sampling,
+    _model_keeps_its_sampling,
     _apply_model_sampling,
     _preserve_manual_model_spec,
     _auto_tune_for_load,

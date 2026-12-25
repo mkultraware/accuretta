@@ -39,6 +39,7 @@ window.Acc.sections["file-actions"] = ({
       openPhonePreview({ name: displayName || rel, url: wsFileUrl(root, rel) });
       return;
     }
+    window.Acc.leaveChanges?.();
     // make sure preview pane is open
     const app = document.getElementById("app");
     if (app && app.classList.contains("preview-collapsed")) {
@@ -64,7 +65,7 @@ window.Acc.sections["file-actions"] = ({
     const pill = document.getElementById("preview-url");
     if (pill) pill.textContent = wp.name || wp.rel;
     const meta = document.getElementById("preview-meta");
-    if (meta) meta.textContent = `workspace · ${wp.name || wp.rel}`;
+    if (meta) meta.textContent = `${wp.name || wp.rel}`;
 
     if (state.view === "code") {
       // hide iframe stage, show code-view, fetch source as text
@@ -72,18 +73,18 @@ window.Acc.sections["file-actions"] = ({
       const c = document.getElementById("code-view");
       if (!c) return;
       c.classList.remove("hidden");
-      c.textContent = "loading…";
+      c.textContent = "Loading…";
       try {
         const r = await fetch(wsFileUrl(wp.root, wp.rel));
         if (!r.ok) {
           const j = await r.json().catch(() => ({}));
-          c.textContent = `error: ${j.error || r.statusText}`;
+          c.textContent = `Error: ${j.error || r.statusText}`;
           return;
         }
         const txt = await r.text();
         c.innerHTML = highlightHTML(txt);
       } catch (e) {
-        c.textContent = `error: ${e.message || e}`;
+        c.textContent = `Error: ${e.message || e}`;
       }
       return;
     }
@@ -106,6 +107,7 @@ window.Acc.sections["file-actions"] = ({
   // the bottom pane.
   async function runPythonCheck(root, rel, displayName) {
     if (!root || !rel) return;
+    window.Acc.leaveChanges?.();
     const app = document.getElementById("app");
     if (app && app.classList.contains("preview-collapsed")) {
       app.classList.remove("preview-collapsed");
@@ -119,7 +121,7 @@ window.Acc.sections["file-actions"] = ({
     if (!banner || !codeEl) return;
 
     banner.className = "pycheck-banner pending";
-    banner.textContent = `checking ${displayName || rel}…`;
+    banner.textContent = `Checking ${displayName || rel}…`;
     codeEl.textContent = "";
     document.getElementById("pycheck-pane")?.classList.remove("hidden");
 
@@ -133,7 +135,7 @@ window.Acc.sections["file-actions"] = ({
       res = await r.json();
     } catch (e) {
       banner.className = "pycheck-banner err";
-      banner.textContent = `request failed: ${e.message || e}`;
+      banner.textContent = `Request failed: ${e.message || e}`;
       return;
     }
     if (res.error) {
@@ -203,8 +205,7 @@ window.Acc.sections["file-actions"] = ({
         <div class="doc-preview-body" id="doc-preview-body"></div>`;
       const pBody = document.getElementById("preview-body");
       if (pBody) {
-        const resizer = document.getElementById("preview-v-resizer");
-        pBody.insertBefore(pane, resizer);
+        pBody.appendChild(pane);
       }
     }
     pane.classList.remove("hidden");
@@ -216,6 +217,7 @@ window.Acc.sections["file-actions"] = ({
   // straight into the pane and scoped via .doc-preview-body.
   async function previewWorkspaceMarkdown(root, rel, displayName) {
     if (!root || !rel) return;
+    window.Acc.leaveChanges?.();
     const pane = _ensureDocPreviewPane();
     const banner = pane.querySelector("#doc-preview-banner");
     const body = pane.querySelector("#doc-preview-body");
@@ -228,7 +230,7 @@ window.Acc.sections["file-actions"] = ({
       if (!r.ok) {
         const j = await r.json().catch(() => ({}));
         banner.className = "doc-preview-banner err";
-        banner.textContent = `error: ${j.error || r.statusText}`;
+        banner.textContent = `Error: ${j.error || r.statusText}`;
         return;
       }
       const txt = await r.text();
@@ -238,13 +240,13 @@ window.Acc.sections["file-actions"] = ({
         ["markdown", `${txt.split("\n").length} lines`, wbFormatBytes(new Blob([txt]).size)]);
     } catch (e) {
       banner.className = "doc-preview-banner err";
-      banner.textContent = `error: ${e.message || e}`;
+      banner.textContent = `Error: ${e.message || e}`;
     }
     state.workspacePreview = null;
     const pill = document.getElementById("preview-url");
-    if (pill) pill.textContent = `md · ${displayName || rel}`;
+    if (pill) pill.textContent = `${displayName || rel}`;
     const meta = document.getElementById("preview-meta");
-    if (meta) meta.textContent = `markdown · ${displayName || rel}`;
+    if (meta) meta.textContent = `${displayName || rel}`;
   }
 
   // Render a workspace text/code file as highlighted source in the preview pane,
@@ -252,6 +254,7 @@ window.Acc.sections["file-actions"] = ({
   // Plain-text files (.txt, .toml, .ini) render as escaped monospace.
   async function previewWorkspaceSource(root, rel, displayName) {
     if (!root || !rel) return;
+    window.Acc.leaveChanges?.();
     const pane = _ensureDocPreviewPane();
     const banner = pane.querySelector("#doc-preview-banner");
     const body = pane.querySelector("#doc-preview-body");
@@ -264,7 +267,7 @@ window.Acc.sections["file-actions"] = ({
       if (!r.ok) {
         const j = await r.json().catch(() => ({}));
         banner.className = "doc-preview-banner err";
-        banner.textContent = `error: ${j.error || r.statusText}`;
+        banner.textContent = `Error: ${j.error || r.statusText}`;
         return;
       }
       const txt = await r.text();
@@ -281,13 +284,13 @@ window.Acc.sections["file-actions"] = ({
         [lang, `${htmlLines.length} lines`, wbFormatBytes(new Blob([txt]).size)]);
     } catch (e) {
       banner.className = "doc-preview-banner err";
-      banner.textContent = `error: ${e.message || e}`;
+      banner.textContent = `Error: ${e.message || e}`;
     }
     state.workspacePreview = null;
     const pill = document.getElementById("preview-url");
-    if (pill) pill.textContent = `source · ${displayName || rel}`;
+    if (pill) pill.textContent = `${displayName || rel}`;
     const meta = document.getElementById("preview-meta");
-    if (meta) meta.textContent = `source · ${displayName || rel}`;
+    if (meta) meta.textContent = `${displayName || rel}`;
   }
 
   function renderPreview() {

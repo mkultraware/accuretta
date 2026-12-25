@@ -25,7 +25,7 @@ window.Acc.sections["versions"] = ({
     const bar = $("#version-bar");
     bar.innerHTML = "";
     if (!state.versions.length) {
-      bar.innerHTML = `<span id="versions-empty" style="color:var(--fg-faint)">no versions yet</span><span class="spacer"></span>`;
+      bar.innerHTML = `<span id="versions-empty">No versions yet</span><span class="spacer"></span>`;
       return;
     }
     const maxVisible = state._versionsExpanded ? Infinity : 8;
@@ -34,7 +34,7 @@ window.Acc.sections["versions"] = ({
     if (hiddenCount > 0) {
       const expand = document.createElement("button");
       expand.className = "version-chip";
-      expand.innerHTML = `<span class="n">…</span><span style="opacity:.6">+${hiddenCount} more</span>`;
+      expand.innerHTML = `<span class="n">…</span><span>${hiddenCount} more</span>`;
       expand.title = `Show all ${state.versions.length} versions`;
       expand.addEventListener("click", () => {
         state._versionsExpanded = true;
@@ -47,7 +47,7 @@ window.Acc.sections["versions"] = ({
       wrap.className = "version-wrap" + (v.id === state.activeVersion ? " active" : "");
       const chip = document.createElement("button");
       chip.className = "version-chip" + (v.id === state.activeVersion ? " active" : "");
-      chip.innerHTML = `<span class="n">v${String(v.n).padStart(2, "0")}</span>${v.label ? `<span style="opacity:.6">· ${esc(v.label).slice(0, 32)}</span>` : ""}`;
+      chip.innerHTML = `<span class="n">v${String(v.n).padStart(2, "0")}</span>${v.label ? `<span>${esc(v.label).slice(0, 32)}</span>` : ""}`;
       chip.title = `${v.id} · ${humanBytes(v.bytes)} · ${relTime(v.t)}`;
       chip.addEventListener("click", () => setActiveVersion(v.id));
       wrap.appendChild(chip);
@@ -71,6 +71,7 @@ window.Acc.sections["versions"] = ({
 
   async function setActiveVersion(vid) {
     state.activeVersion = vid;
+    window.Acc.leaveChanges?.();
     // user is opening a model-generated version → leave workspace-preview mode
     state.workspacePreview = null;
     const resp = await fetch(`/api/versions/${state.chatId}/${vid}`);
@@ -101,13 +102,14 @@ window.Acc.sections["versions"] = ({
   }
 
   function clearPreview() {
+    window.Acc.leaveChanges?.();
     state.currentHtml = "";
     state.currentFiles = {};
     state.activeVersion = null;
     state.workspacePreview = null;
     $("#preview-url").textContent = "—";
-    $("#preview-meta").textContent = "—";
-    $("#preview-size").textContent = "—";
+    $("#preview-meta").textContent = "";
+    $("#preview-size").textContent = "";
     $("#preview-frame").classList.add("hidden");
     $("#preview-stage").classList.add("hidden");
     $("#code-view").classList.add("hidden");

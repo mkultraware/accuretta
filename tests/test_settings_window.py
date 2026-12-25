@@ -202,7 +202,7 @@ class ActivityHeatmapTests(unittest.TestCase):
         css = (bridge.ROOT / "web" / "css" / "ui-refresh.css").read_text(encoding="utf-8")
         weekdays = css[css.index(".usage-weekdays {"):]
         self.assertIn("contain: size;", weekdays[:weekdays.index("}")])
-        self.assertIn("grid-template-rows: repeat(7, auto); gap: 3px;", css)
+        self.assertIn("grid-template-rows: repeat(7, auto); gap: var(--s4);", css)
 
 
 class SettingsFadeTests(unittest.TestCase):
@@ -298,9 +298,8 @@ class ComposerInboxTests(unittest.TestCase):
         self.assertIn("if (!decidedApprovals.has(approval.id)) state.approvals.set(approval.id, approval);", load)
 
     def test_phones_show_the_strip_only_while_something_needs_it(self):
-        css = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")
-        self.assertIn("#app .composer-wrap > .composer-projects.inbox-on {\n    display: flex !important; position: absolute;",
-                      css.replace("\r\n", "\n"))
+        css = (bridge.ROOT / "web" / "css" / "phone.css").read_text(encoding="utf-8")
+        self.assertIn("#app .composer-wrap > .composer-projects:not(.inbox-on) { display: none; }", css)
 
     def test_the_edit_banner_joins_them(self):
         banner = APP[APP.index("function renderEditBanner()"):]

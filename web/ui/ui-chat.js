@@ -5,7 +5,7 @@ window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["chat"] = ({
   $, api, app, applyMobileTab, autoResize, closeSecurityOverview, confirmModal, esc,
-  foldBoundaryVisibleIdx, isCompactViewport, isMobile, isRenderedMessage, leaveWelcome, loadChats,
+  foldBoundaryVisibleIdx, isMobile, isNarrowShell, isRenderedMessage, leaveWelcome, loadChats,
   loadVersions, placeApprovals, refreshSessionDesktopState, renderBubble, renderChatList, renderCostWidget,
   renderEditBanner, renderMessageQueue, renderMessages, renderSkillPill, renderStatus,
   renderTokTotal, renderWorkspace, renderWorkspaceIdentity, scheduleMessageQueueDrain,
@@ -64,7 +64,7 @@ window.Acc.sections["chat"] = ({
     const project = String(worktree?.repo || worktree?.name || "").trim();
     const branchValue = String(worktree?.branch || "").trim();
 
-    $("#chat-title").textContent = chat ? chat.title : "new session";
+    $("#chat-title").textContent = chat && chat.title !== "new session" ? chat.title : "New session";
     if (!chatContext || !projectContext) return;
 
     const showProject = !!project;
@@ -264,7 +264,7 @@ window.Acc.sections["chat"] = ({
       renderChatList();
       return true;
     } catch (error) {
-      toast("could not set project: " + (error.message || error), "error");
+      toast("Could not set project: " + (error.message || error), "error");
       return false;
     }
   }
@@ -272,7 +272,7 @@ window.Acc.sections["chat"] = ({
   // The native pickers answer {path, error}. An empty path alone means the user
   // cancelled; an error means the picker never opened, so say why.
   function pickedPath(result, what) {
-    if (result?.error) toast(`couldn't open the ${what} picker: ${result.error}`, "error", 6000);
+    if (result?.error) toast(`Couldn't open the ${what} picker: ${result.error}`, "error", 6000);
     return String(result?.path || "").trim();
   }
 
@@ -285,7 +285,7 @@ window.Acc.sections["chat"] = ({
       });
       return pickedPath(result, "folder");
     } catch (error) {
-      toast("could not open the folder picker: " + (error.message || error), "error");
+      toast("Could not open the folder picker: " + (error.message || error), "error");
       return "";
     }
   }
@@ -309,7 +309,7 @@ window.Acc.sections["chat"] = ({
       renderWorkspace();
       return true;
     } catch (error) {
-      toast("could not add the folder to the workspace: " + (error.message || error), "error");
+      toast("Could not add the folder to the workspace: " + (error.message || error), "error");
       return false;
     }
   }
@@ -326,7 +326,7 @@ window.Acc.sections["chat"] = ({
     if (!picked) return;
     if (!(await addFolderToWorkspace(picked))) return;
     renderProjectScopeRow();
-    toast(`added ${projectBaseName(picked)} to the project list`);
+    toast(`Added ${projectBaseName(picked)} to the project list`);
   }
 
   const PROJECT_SCOPE_NONE = "__none__";
@@ -407,7 +407,7 @@ window.Acc.sections["chat"] = ({
       .filter(Boolean)
       .filter(projectScopeMatches);
     if (!targets.length) {
-      toast("no conversations to clear here", "error");
+      toast("No conversations to clear here", "error");
       return;
     }
     const info = projectScopeInfo();
@@ -472,7 +472,7 @@ window.Acc.sections["chat"] = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ folders: next }),
       }).catch(error => ({ error: error.message || String(error) }));
-      if (r?.error) toast("couldn't remove the folder from the workspace: " + r.error, "error");
+      if (r?.error) toast("Couldn't remove the folder from the workspace: " + r.error, "error");
       else state.workspace.folders = next;
     }
     await loadChats();
@@ -592,7 +592,7 @@ window.Acc.sections["chat"] = ({
       } catch (error) {
         // A stale copy still renders; only a missing one is an error.
         if (!stale) {
-          if (state.chatId === id) toast("could not load session: " + (error.message || error), "error");
+          if (state.chatId === id) toast("Could not load session: " + (error.message || error), "error");
           return;
         }
       }
@@ -719,16 +719,11 @@ window.Acc.sections["chat"] = ({
     renderMessageQueue();
     if (!state.streaming) scheduleMessageQueueDrain(id);
     if (isMobile()) {
-      state.mobileTab = "chat";
+      // At the start a phone stays on its list; the chat waits behind it.
+      if (!state.startingUp) state.mobileTab = "chat";
       applyMobileTab();
-    } else if (isCompactViewport()) {
-      // A notch-born session (bridged takeover) must show its rail: the owner came
-      // here to read it, and an auto-collapsed sidebar hides the conversation.
-      if (chat.origin === "island") {
-        app.classList.remove("sidebar-collapsed");
-      } else {
-        app.classList.add("sidebar-collapsed");
-      }
+    } else if (isNarrowShell()) {
+      app.classList.add("sidebar-collapsed");
     }
     // SSE carries live context updates. Fetch once on selection, then use a
     // slow visible/streaming-only fallback in case the event stream reconnects.

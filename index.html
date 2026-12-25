@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <title>Accuretta</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <!-- theme-color drives the iOS/Android browser chrome tint when this page is
      installed to the home screen. Two values, one per scheme, so the chrome
      blends with whichever Accuretta theme the user chose. -->
@@ -34,20 +34,23 @@
     }
   })();
 </script>
-<script src="/web/js/appearance.js?v=2"></script>
-<link rel="stylesheet" href="/web/css/app.css?v=119">
-  <link rel="stylesheet" href="/web/css/ui-refresh.css?v=7">
-  <link rel="stylesheet" href="/web/css/workspace-shell.css?v=12">
-<link rel="stylesheet" href="/web/css/research-ui.css?v=3">
-<link rel="stylesheet" href="/web/css/ui-pass.css?v=16">
-<link rel="stylesheet" href="/web/css/workbench.css?v=66">
-<link rel="stylesheet" href="/web/css/opal.css?v=3">
-<link rel="stylesheet" href="/web/css/showcase.css?v=4">
-<link rel="stylesheet" href="/web/css/setup.css?v=1">
-<link rel="stylesheet" href="/web/css/step-card.css?v=1">
-<link rel="stylesheet" href="/web/css/security.css?v=3">
-<link rel="stylesheet" href="/web/css/phone.css?v=8">
+<script src="/web/js/appearance.js?v=4"></script>
+<link rel="stylesheet" href="/web/css/app.css?v=126">
+  <link rel="stylesheet" href="/web/css/ui-refresh.css?v=10">
+  <link rel="stylesheet" href="/web/css/workspace-shell.css?v=14">
+<link rel="stylesheet" href="/web/css/research-ui.css?v=5">
+<link rel="stylesheet" href="/web/css/ui-pass.css?v=18">
+<link rel="stylesheet" href="/web/css/workbench.css?v=72">
+<link rel="stylesheet" href="/web/css/setup.css?v=3">
+<link rel="stylesheet" href="/web/css/step-card.css?v=3">
+<link rel="stylesheet" href="/web/css/security.css?v=5">
 <link rel="stylesheet" href="/assets/vendor/web/icons.css">
+<!-- The design itself, what changes when there is less room, and what each theme
+     changes besides colour. These load last. -->
+<link rel="stylesheet" href="/web/css/design.css?v=12">
+<link rel="stylesheet" href="/web/css/phone.css?v=13">
+<link rel="stylesheet" href="/web/css/showcase.css?v=6">
+<link rel="stylesheet" href="/web/css/looks.css?v=3">
 <script src="/assets/vendor/html2canvas/dist/html2canvas.min.js" defer></script>
 <script src="/assets/vendor/jszip/dist/jszip.min.js" defer></script>
 <script src="/assets/vendor/qrcode-generator/qrcode.js" defer></script>
@@ -63,7 +66,7 @@
 </head>
 <body>
 
-<div class="app preview-collapsed" id="app">
+<div class="app preview-collapsed wb-term-hidden" id="app">
   <!-- ====== LEFT SIDEBAR (desktop) / MOBILE SESSIONS SCREEN ====== -->
   <aside class="sidebar" id="sidebar">
     <div class="brand">
@@ -79,7 +82,7 @@
           </g>
         </svg>
         <span class="brand-title">Accuretta</span>
-        <span class="v" id="brand-v">v2.0.7</span>
+        <span class="v" id="brand-v">v2.0.8</span>
         <span class="grow"></span>
         <button class="iconbtn" id="btn-toggle-sidebar" title="Collapse sidebar"><i class="ph ph-sidebar-simple"></i></button>
       </div>
@@ -199,39 +202,13 @@
     </div>
   </aside>
 
-  <section class="app-update-card" id="app-update-card" aria-live="polite" aria-label="Accuretta update available" hidden>
-    <div class="app-update-head">
-      <span class="app-update-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3v11"></path><path d="m8 10 4 4 4-4"></path><path d="M5 16.5v2A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-2"></path>
-        </svg>
-      </span>
-      <div class="app-update-title-wrap">
-        <span class="app-update-kicker">Update available</span>
-        <strong id="app-update-title">Accuretta update</strong>
-      </div>
-      <button class="app-update-dismiss" id="app-update-dismiss" type="button" title="Dismiss this version" aria-label="Dismiss this update"><i class="ph ph-x"></i></button>
-    </div>
-    <p class="app-update-summary" id="app-update-summary">A new release is ready.</p>
-    <a class="app-update-link" id="app-update-link" href="https://github.com/mkultraware/accuretta/releases/latest" target="_blank" rel="noopener noreferrer">
-      <span>View update</span><i class="ph ph-arrow-up-right" aria-hidden="true"></i>
-    </a>
-  </section>
-
-  <!-- ====== SECURITY ATTENTION POPUP ====== -->
-  <div class="security-attention" id="security-attention" hidden role="alert" aria-live="polite">
-    <button class="sa-close" id="security-attention-close" type="button" aria-label="Close"><i class="ph ph-x" aria-hidden="true"></i></button>
-    <div id="security-attention-body"></div>
-  </div>
 
   <!-- ====== CENTER ====== -->
   <div class="center">
     <div class="topbar">
       <button class="iconbtn" id="btn-toggle-sidebar-m" title="Collapse sidebar" aria-label="Collapse sidebar"><i class="ph ph-list"></i></button>
-      <!-- Phones only (phone.css): back to the Now screen from a chat; the mark on it -->
+      <!-- Phones only: back to the list this chat was opened from -->
       <button class="iconbtn" id="m-back" type="button" title="All sessions" aria-label="Back to all sessions"><i class="ph ph-arrow-left" aria-hidden="true"></i></button>
-      <svg class="brand-mark m-home-mark" viewBox="0 0 348 282" aria-hidden="true"><g class="logo-slab"><path d="M164 6 L226 6 Q240 6 233.7 18.5 L111.3 261.5 Q105 274 91 274 L24 274 Q10 274 16.5 261.6 L143.5 18.4 Q150 6 164 6 Z"/></g><g class="logo-purple"><path d="M225 135 L260 135 Q272 135 277.2 145.8 L332.8 261.2 Q338 272 326 272 L269 272 Q257 272 253.3 260.6 L216.7 146.4 Q213 135 225 135 Z"/></g></svg>
-      <button class="iconbtn mobile-only" id="btn-settings-m" title="Settings"><i class="ph ph-gear-six"></i></button>
       <div class="path">
         <span class="topbar-project-context" id="topbar-project-context" hidden>
           <span class="topbar-branch" id="topbar-branch" hidden><i class="ph ph-git-branch" aria-hidden="true"></i><span id="topbar-branch-name"></span></span>
@@ -242,61 +219,38 @@
           <span class="em" id="chat-title">new session</span>
           <span class="sep">·</span>
           <span id="chat-meta">local</span>
-          <span class="m-chat-status" id="m-chat-status" aria-live="polite"><span id="m-chat-status-text"></span></span>
+          <button type="button" class="m-chat-status status-ctx" id="m-chat-status" title="What fills the context"><span id="m-chat-status-text"></span></button>
         </span>
       </div>
       <div class="actions">
-        <button class="iconbtn" id="m-search" type="button" title="Search sessions" aria-label="Search sessions"><i class="ph ph-magnifying-glass" aria-hidden="true"></i></button>
         <button class="iconbtn" id="btn-task-details" title="Task details" aria-label="Task details"><i class="ph ph-clipboard-text" aria-hidden="true"></i></button>
         <div class="client-context-control" title="Browser device and command target">
           <span class="client-context-badge" id="client-context-badge"><i class="ph ph-device-mobile"></i><span>this PC</span></span>
           <select id="execution-target-select" aria-label="Command and file target">
-            <option value="host">Inference PC</option>
+            <option value="host">This PC</option>
           </select>
         </div>
         <button class="iconbtn" id="btn-toggle-plan" title="Plan" aria-pressed="false"><i class="ph ph-list-checks"></i></button>
         <button class="iconbtn" id="btn-palette" title="Switch session (⌘K / Ctrl+K)"><i class="ph ph-magnifying-glass"></i></button>
         <button class="iconbtn" id="btn-theme" title="Theme"><i class="ph ph-moon"></i></button>
-        <button class="iconbtn" id="btn-toggle-preview" title="Toggle preview"><i class="ph ph-browser"></i></button>
+        <button class="iconbtn" id="btn-toggle-preview" title="Show or hide the second pane" aria-label="Show or hide the second pane"><i class="ph ph-columns"></i></button>
         <div class="topbar-more-wrap">
-          <button class="iconbtn topbar-more" id="btn-topbar-more" title="More tools" aria-haspopup="menu" aria-expanded="false" aria-controls="topbar-more-menu"><i class="ph ph-dots-three-vertical"></i></button>
-          <div class="topbar-more-menu" id="topbar-more-menu" role="menu" aria-label="More tools">
-            <span class="mm-label">Monitor</span>
-            <button class="mm-item" type="button" role="menuitem" data-more="task-details"><i class="ph ph-clipboard-text"></i><span>Task details</span></button>
-            <button class="mm-item" type="button" role="menuitem" id="btn-cmd-history"><i class="ph ph-terminal-window"></i><span>Host and WSL command history</span></button>
-            <button class="mm-item" type="button" role="menuitem" id="btn-session-desktop" hidden><i class="ph ph-desktop"></i><span>Desktop automation for this chat</span></button>
-            <div class="mm-sep"></div>
-            <span class="mm-label">Integrations</span>
+          <button class="iconbtn topbar-more" id="btn-topbar-more" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="topbar-more-menu"><i class="ph ph-dots-three"></i></button>
+          <div class="topbar-more-menu" id="topbar-more-menu" role="menu" aria-label="More">
+            <button class="mm-item" type="button" role="menuitem" data-more="task-details"><i class="ph ph-list-checks"></i><span>Task details</span></button>
+            <button class="mm-item" type="button" role="menuitem" data-more="pane" hidden><i class="ph ph-browser"></i><span>Preview and changes</span></button>
+            <button class="mm-item" type="button" role="menuitem" data-more="terminal"><i class="ph ph-terminal-window"></i><span>Terminal</span><kbd data-more-keys></kbd></button>
+            <button class="mm-item" type="button" role="menuitem" id="btn-cmd-history"><i class="ph ph-clock-counter-clockwise"></i><span>Command history</span></button>
             <button class="mm-item" type="button" role="menuitem" id="btn-github-activity"><i class="ph ph-git-branch"></i><span>GitHub activity</span></button>
+            <button class="mm-item" type="button" role="menuitem" id="btn-session-desktop" hidden><i class="ph ph-desktop"></i><span>Desktop automation for this chat</span></button>
+            <button class="mm-item" type="button" role="menuitem" data-more="target" hidden><i class="ph ph-desktop"></i><span></span></button>
+            <button class="mm-item" type="button" role="menuitem" data-more="export"><i class="ph ph-arrow-square-out"></i><span>Export the chat</span></button>
+            <div class="mm-sep"></div>
+            <button class="mm-item" type="button" role="menuitem" data-more="delete"><i class="ph ph-trash"></i><span>Delete session</span></button>
+            <button class="mm-item" type="button" role="menuitem" data-more="shutdown"><i class="ph ph-power"></i><span>Shut down</span></button>
           </div>
         </div>
-        <button class="iconbtn mobile-only" id="btn-mobile-menu" type="button" title="Menu" aria-label="Open menu" aria-haspopup="menu" aria-controls="mobile-menu" aria-expanded="false"><i class="ph ph-dots-three-vertical"></i></button>
       </div>
-    </div>
-
-    <div class="mobile-menu-scrim" id="mobile-menu-scrim"></div>
-    <div class="mobile-menu" id="mobile-menu" role="menu">
-      <button class="mm-item" type="button" role="menuitem" data-mm="theme"><i class="ph ph-moon"></i><span id="mm-theme-label">Dark mode</span></button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="target"><i class="ph ph-device-mobile"></i><span id="mm-target-label">Command target</span></button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="github"><i class="ph ph-git-branch"></i>GitHub activity</button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="security">
-        <svg class="security-signal-mark" viewBox="0 0 24 24" aria-hidden="true">
-          <path class="security-signal-frame" d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"></path>
-          <g class="security-signal-dots"><circle cx="9" cy="9" r="1"></circle><circle cx="12" cy="9" r="1"></circle><circle cx="15" cy="9" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="9" cy="15" r="1"></circle><circle cx="12" cy="15" r="1"></circle><circle cx="15" cy="15" r="1"></circle></g>
-          <circle class="security-signal-focus" cx="12" cy="12" r="2.15"></circle>
-        </svg>
-        Security Overview
-      </button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="usage"><i class="ph ph-chart-line-up"></i>Usage stats</button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="history"><i class="ph ph-terminal-window"></i>Command history</button>
-      <div class="mm-sep"></div>
-      <button class="mm-item" type="button" role="menuitem" data-mm="chat"><i class="ph ph-chats-circle"></i>Chat</button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="sessions"><i class="ph ph-list-bullets"></i>Sessions</button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="approvals"><i class="ph ph-shield-check"></i>Approvals</button>
-      <div class="mm-sep"></div>
-      <button class="mm-item" type="button" role="menuitem" data-mm="settings"><i class="ph ph-gear-six"></i>Settings</button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="faq"><i class="ph ph-question"></i>FAQ</button>
-      <button class="mm-item" type="button" role="menuitem" data-mm="shutdown"><i class="ph ph-power"></i>Shutdown</button>
     </div>
 
     <div class="status-line" id="status-line"></div>
@@ -304,13 +258,6 @@
     <div class="chat">
       <div class="chat-scroll" id="chat-scroll">
         <div class="chat-inner" id="chat-inner">
-          <div class="bubble-row">
-            <div class="avatar"><i class="ph-bold ph-sparkle" style="font-size:12px"></i></div>
-            <div class="bubble-col">
-              <div class="bubble agent">Welcome to Accuretta. What would you like to do today?</div>
-              <div class="bubble-meta">accuretta</div>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -401,7 +348,7 @@
           <div class="image-tray hidden" id="image-tray"></div>
           <div class="composer-input-wrap">
             <div class="composer-mirror" id="composer-mirror" aria-hidden="true"></div>
-            <textarea class="composer-input" id="composer-input" rows="2" placeholder="ask, build, or instruct…" spellcheck="false" autocomplete="off"></textarea>
+            <textarea class="composer-input" id="composer-input" aria-label="Message" rows="1" placeholder="Ask, build or instruct" spellcheck="false" autocomplete="off"></textarea>
           </div>
           <div class="mention-menu hidden" id="mention-menu" role="listbox" aria-label="Files and skills"></div>
           <div class="composer-foot">
@@ -443,6 +390,57 @@
         </div>
       </div>
     </div>
+
+    <!-- ====== TERMINAL: a strip under the chat, Ctrl J ====== -->
+    <div id="preview-v-resizer" title="Drag to make the terminal taller"></div>
+
+    <div id="terminal-bottom-pane">
+      <div class="term-tabs-header">
+        <button class="term-tab active" data-tab="terminal" title="Commands executed directly on this Windows PC"><i class="ph ph-desktop"></i>This PC</button>
+        <button class="term-tab" data-tab="sandbox" title="Commands executed in the accuretta-sbx WSL guest"><i class="ph ph-shield-check"></i>Linux</button>
+        <button class="term-tab" data-tab="backend"><i class="ph ph-cpu"></i>Model log</button>
+        <button class="term-tab" data-tab="shell"><i class="ph ph-terminal"></i>Shell</button>
+        <button class="term-tab" data-tab="agentlog"><i class="ph ph-activity"></i>Agent log</button>
+        <span class="grow"></span>
+        <button class="iconbtn sm" id="btn-term-clear" title="Clear Host output" aria-label="Clear Host output"><i class="ph ph-trash"></i></button>
+        <button class="iconbtn sm" id="btn-term-close" type="button" title="Close the terminal" aria-label="Close the terminal"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="term-tabs-body">
+        <div class="term-tab-pane active" id="term-pane-terminal">
+          <pre class="term-pre" id="term-console-pre"><code>$ <span class="term-cursor"></span></code></pre>
+        </div>
+        <div class="term-tab-pane hidden" id="term-pane-sandbox">
+          <pre class="term-pre" id="sandbox-log-pre"><code>[system] accuretta-sbx WSL guest. Windows executable interop is disabled. Drives mounted under /mnt are still real host files.</code></pre>
+        </div>
+        <div class="term-tab-pane hidden" id="term-pane-backend">
+          <div class="backend-pane" id="backend-pane">
+            <div class="backend-status is-idle" id="backend-status">
+              <span class="backend-dot"></span>
+              <span class="backend-status-text" id="backend-status-text">idle</span>
+              <span class="backend-model" id="backend-model"></span>
+            </div>
+            <pre class="term-pre backend-log-pre" id="backend-log-pre"><code>[system] no backend output yet — load or reload a model to watch llama.cpp progress here.</code></pre>
+          </div>
+        </div>
+        <div class="term-tab-pane hidden" id="term-pane-shell">
+          <div class="shell-pane">
+            <div class="shell-bar">
+              <select id="shell-session" class="shell-select" title="Active session"></select>
+              <span class="shell-status" id="shell-status"><span class="dot"></span>no session</span>
+              <button type="button" id="shell-kill" class="shell-kill" title="Terminate session">Kill</button>
+            </div>
+            <pre class="term-pre shell-out" id="shell-out"><code>[system] no interactive session yet — the agent opens one with session_start; you can watch and type into it here once it does.</code></pre>
+            <form id="shell-form" class="shell-form" autocomplete="off">
+              <span class="shell-prompt">&rsaquo;</span>
+              <input type="text" id="shell-input" class="shell-input" placeholder="type a command — shared live with the agent" autocomplete="off" spellcheck="false" />
+            </form>
+          </div>
+        </div>
+        <div class="term-tab-pane hidden" id="term-pane-agentlog">
+          <pre class="term-pre" id="term-agent-log-pre"><code>[system] session started<br></code></pre>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="preview-resizer" id="preview-resizer" title="Drag to resize"></div>
@@ -459,6 +457,7 @@
       <div class="preview-toggle">
         <button class="active" id="btn-view-preview">Preview</button>
         <button id="btn-view-code">Code</button>
+        <button id="btn-view-changes">Changes</button>
       </div>
       <div class="preview-overflow-wrap">
         <button class="iconbtn" id="btn-viewport" type="button" title="Viewport: Full width" aria-label="Viewport: Full width" aria-haspopup="menu"><i class="ph ph-frame-corners"></i></button>
@@ -490,8 +489,8 @@
       <div id="preview-top-pane">
         <div class="preview-empty" id="preview-empty">
           <svg class="preview-empty-a" id="preview-empty-a" aria-hidden="true"></svg>
-          <div class="h">nothing to render.</div>
-          <div class="s">ask the agent to build a page.<br>e.g. "build a pricing page with three tiers."</div>
+          <div class="h">Nothing to show yet</div>
+          <div class="s">Ask for a page and it opens here.</div>
         </div>
         <div class="preview-stage hidden" id="preview-stage">
           <iframe class="preview-frame hidden" id="preview-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
@@ -502,60 +501,11 @@
           <pre class="pycheck-code" id="pycheck-code"><code></code></pre>
         </div>
       </div>
-
-      <div id="preview-v-resizer" title="Drag to resize console pane"></div>
-
-      <div id="terminal-bottom-pane">
-        <div class="term-tabs-header">
-          <button class="term-tab active" data-tab="terminal" title="Commands executed directly on this Windows PC"><i class="ph ph-desktop"></i>Host</button>
-          <button class="term-tab" data-tab="sandbox" title="Commands executed in the accuretta-sbx WSL guest"><i class="ph ph-shield-check"></i>WSL Guest</button>
-          <button class="term-tab" data-tab="backend"><i class="ph ph-cpu"></i>Backend</button>
-          <button class="term-tab" data-tab="shell"><i class="ph ph-terminal"></i>Shell</button>
-          <button class="term-tab" data-tab="agentlog"><i class="ph ph-activity"></i>Agent log</button>
-          <span class="grow"></span>
-          <button class="iconbtn sm" id="btn-term-clear" title="Clear Host output" aria-label="Clear Host output"><i class="ph ph-trash"></i></button>
-        </div>
-        <div class="term-tabs-body">
-          <div class="term-tab-pane active" id="term-pane-terminal">
-            <pre class="term-pre" id="term-console-pre"><code>$ <span class="term-cursor"></span></code></pre>
-          </div>
-          <div class="term-tab-pane hidden" id="term-pane-sandbox">
-            <pre class="term-pre" id="sandbox-log-pre"><code>[system] accuretta-sbx WSL guest. Windows executable interop is disabled. Drives mounted under /mnt are still real host files.</code></pre>
-          </div>
-          <div class="term-tab-pane hidden" id="term-pane-backend">
-            <div class="backend-pane" id="backend-pane">
-              <div class="backend-status is-idle" id="backend-status">
-                <span class="backend-dot"></span>
-                <span class="backend-status-text" id="backend-status-text">idle</span>
-                <span class="backend-model" id="backend-model"></span>
-              </div>
-              <pre class="term-pre backend-log-pre" id="backend-log-pre"><code>[system] no backend output yet — load or reload a model to watch llama.cpp progress here.</code></pre>
-            </div>
-          </div>
-          <div class="term-tab-pane hidden" id="term-pane-shell">
-            <div class="shell-pane">
-              <div class="shell-bar">
-                <select id="shell-session" class="shell-select" title="Active session"></select>
-                <span class="shell-status" id="shell-status"><span class="dot"></span>no session</span>
-                <button type="button" id="shell-kill" class="shell-kill" title="Terminate session">Kill</button>
-              </div>
-              <pre class="term-pre shell-out" id="shell-out"><code>[system] no interactive session yet — the agent opens one with session_start; you can watch and type into it here once it does.</code></pre>
-              <form id="shell-form" class="shell-form" autocomplete="off">
-                <span class="shell-prompt">&rsaquo;</span>
-                <input type="text" id="shell-input" class="shell-input" placeholder="type a command — shared live with the agent" autocomplete="off" spellcheck="false" />
-              </form>
-            </div>
-          </div>
-          <div class="term-tab-pane hidden" id="term-pane-agentlog">
-            <pre class="term-pre" id="term-agent-log-pre"><code>[system] session started<br></code></pre>
-          </div>
-        </div>
-      </div>
     </div>
 
     <div class="preview-foot">
-      <span id="preview-meta">—</span>
-      <span id="preview-size">—</span>
+      <span id="preview-meta"></span>
+      <span id="preview-size"></span>
     </div>
   </aside>
 
@@ -564,14 +514,12 @@
     <span>preview</span>
   </button>
 
-  <!-- ====== MOBILE TAB BAR ======
-       Two tabs only: Chat (current chat) and Settings (full-screen drawer).
-       Sessions navigation lives in the topbar back-arrow / hamburger and via
-       the swipe gesture on the sidebar — no need for a Sessions tab here.
-       Approvals view still works but is reachable from inside chat. -->
-  <nav class="mobile-tabs" id="mobile-tabs">
-    <button class="mobile-tab active" data-mtab="chat"><i class="ph ph-chats-circle"></i><span>Chat</span></button>
-    <button class="mobile-tab" data-mtab="settings"><i class="ph ph-gear-six"></i><span>Settings</span></button>
+  <!-- ====== PHONE TAB BAR ====== the four places of the app; a chat covers it (ui-mobile-tabs.js) -->
+  <nav class="mobile-tabs" id="mobile-tabs" aria-label="Main">
+    <button class="mobile-tab" type="button" data-mtab="sessions"><i class="ph ph-chat" aria-hidden="true"></i><span>Sessions</span></button>
+    <button class="mobile-tab" type="button" data-mtab="files"><i class="ph ph-folder" aria-hidden="true"></i><span>Files</span></button>
+    <button class="mobile-tab" type="button" data-mtab="security"><i class="ph ph-shield" aria-hidden="true"></i><span>Security</span></button>
+    <button class="mobile-tab" type="button" data-mtab="settings"><i class="ph ph-gear-six" aria-hidden="true"></i><span>Settings</span></button>
   </nav>
 </div>
 
@@ -680,23 +628,16 @@
 <div class="modal-scrim" id="shutdown-scrim"></div>
 <aside class="modal" id="shutdown-modal" aria-hidden="true">
   <div class="modal-head">
-    <i class="ph ph-power"></i>
-    <h3>Shutdown Accuretta</h3>
+    <h3>Shut down Accuretta?</h3>
     <button class="iconbtn" id="btn-close-shutdown" aria-label="Close"><i class="ph ph-x"></i></button>
   </div>
-  <div class="modal-body" style="text-align: center; padding-top: 1rem;">
-    <p style="margin-bottom: 2rem;">Save session summary before closing?</p>
-    
-    <div id="shutdown-loader" class="hidden" style="margin-bottom: 2rem;">
-      <div class="apple-loader">
-        <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
-      </div>
-      <p style="margin-top: 1rem; color: var(--fg-muted); font-size: 0.9em;">Summarizing session...</p>
-    </div>
+  <div class="modal-body">
+    <p>The model stops and the graphics memory is freed. A short summary of this session can be saved first.</p>
 
-    <div id="shutdown-actions" style="display: flex; gap: 1rem; justify-content: center;">
-      <button class="btn accent" id="btn-shutdown-save" style="flex: 1;">Save & Close</button>
-      <button class="btn" id="btn-shutdown-no-save" style="flex: 1;">Close Without Saving</button>
+    <div id="shutdown-actions">
+      <p id="shutdown-state" role="status"></p>
+      <button class="btn" id="btn-shutdown-no-save">Close without saving</button>
+      <button class="btn accent" id="btn-shutdown-save">Save and shut down</button>
     </div>
   </div>
 </aside>
@@ -706,7 +647,7 @@
 <aside class="modal" id="recon-modal" aria-hidden="true">
   <div class="modal-head">
     <i class="ph ph-crosshair" id="recon-modal-icon"></i>
-    <h3>Target Recon</h3>
+    <h3>Target recon</h3>
     <button class="iconbtn" id="btn-close-recon" aria-label="Close"><i class="ph ph-x"></i></button>
   </div>
   <div class="modal-body">
@@ -763,13 +704,13 @@
       <textarea id="recon-owned-urls" class="recon-input" data-recon-access-only rows="2" maxlength="4096" placeholder="https://example.com/orders/1042 — one URL per line" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <p class="recon-field-hint" data-recon-access-only>Known starting points, such as one of account A's orders, invoices or profile pages. Leave blank to let the run find them.</p>
 
-      <label class="recon-label" data-recon-active-only>Scope <span class="recon-opt">optional</span></label>
-      <input type="text" id="recon-scope-in" class="recon-input" data-recon-active-only placeholder="in scope: hosts / IPs / CIDRs, comma-separated" autocomplete="off" spellcheck="false">
-      <input type="text" id="recon-scope-out" class="recon-input" data-recon-active-only placeholder="out of scope: hosts to leave alone" autocomplete="off" spellcheck="false">
+      <label for="recon-scope-in" class="recon-label" data-recon-active-only>Scope <span class="recon-opt">optional</span></label>
+      <input type="text" id="recon-scope-in" class="recon-input" data-recon-active-only placeholder="In scope: hosts, IPs or CIDRs, separated by commas" autocomplete="off" spellcheck="false">
+      <input type="text" id="recon-scope-out" aria-label="Out of scope" class="recon-input" data-recon-active-only placeholder="Out of scope: hosts to leave alone" autocomplete="off" spellcheck="false">
       <p class="recon-field-hint" data-recon-active-only>Leave In scope blank to use the target above. If you fill it in, list every permitted host. Anything not listed is blocked automatically; Out of scope is for explicit exceptions.</p>
 
       <label class="recon-label" for="recon-user-agent" data-recon-active-only data-recon-suite-only>User agent <span class="recon-opt">optional</span></label>
-      <input type="text" id="recon-user-agent" class="recon-input" data-recon-active-only data-recon-suite-only maxlength="512" placeholder="program-required User-Agent value" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input type="text" id="recon-user-agent" class="recon-input" data-recon-active-only data-recon-suite-only maxlength="512" placeholder="The User-Agent the program asks for" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p class="recon-field-hint" data-recon-active-only data-recon-suite-only>When set, Accuretta applies this value to HTTP requests for the engagement, including requests the model builds itself.</p>
 
       <label class="recon-label" for="recon-required-headers" data-recon-active-only data-recon-suite-only>Required headers <span class="recon-opt">optional</span></label>
@@ -777,8 +718,8 @@
       <p class="recon-field-hint" data-recon-active-only data-recon-suite-only>Program-required headers (max 10), forced onto every engagement request after the model's own headers.</p>
 
       <div class="recon-limits-row" data-recon-active-only data-recon-suite-only>
-        <input type="number" id="recon-rate-limit" class="recon-input" min="0" max="6000" step="1" placeholder="rate limit (req/min)" autocomplete="off">
-        <input type="number" id="recon-request-cap" class="recon-input" min="0" max="1000000" step="1" placeholder="total request cap" autocomplete="off">
+        <input type="number" id="recon-rate-limit" aria-label="Requests a minute at most" class="recon-input" min="0" max="6000" step="1" placeholder="Requests a minute" autocomplete="off">
+        <input type="number" id="recon-request-cap" aria-label="Requests in total at most" class="recon-input" min="0" max="1000000" step="1" placeholder="Requests in total" autocomplete="off">
       </div>
       <p class="recon-field-hint" data-recon-active-only data-recon-suite-only>Optional hard request budget (blank or 0 = unlimited). Fan-out tools refuse before exceeding it, and every request is recorded in the engagement ledger.</p>
 
@@ -793,16 +734,16 @@
         <span>Allow destructive methods (DELETE and destructive-looking endpoints).</span>
       </label>
 
-      <label class="recon-label" data-recon-suite-only data-recon-no-access data-recon-no-bounty>Objective <span class="recon-opt">optional</span></label>
+      <label for="recon-objective-text" class="recon-label" data-recon-suite-only data-recon-no-access data-recon-no-bounty>Objective <span class="recon-opt">optional</span></label>
       <div class="recon-chips" id="recon-objective-chips" data-recon-active-only data-recon-suite-only data-recon-no-access data-recon-no-bounty>
         <button type="button" class="recon-chip" data-val="Map the attack surface and report findings.">Recon only</button>
         <button type="button" class="recon-chip" data-val="Assess and verify exploitable risk.">Full assessment</button>
         <button type="button" class="recon-chip" data-val="Test a specific vulnerability class.">Specific vuln</button>
         <button type="button" class="recon-chip" data-val="Prove a data-access / exfil path.">Prove data access</button>
       </div>
-      <input type="text" id="recon-objective-text" class="recon-input" data-recon-suite-only data-recon-no-access data-recon-no-bounty placeholder="what does &quot;done&quot; look like?" autocomplete="off">
+      <input type="text" id="recon-objective-text" class="recon-input" data-recon-suite-only data-recon-no-access data-recon-no-bounty placeholder="What does done look like?" autocomplete="off">
 
-      <label class="recon-label" data-recon-active-only data-recon-suite-only>Constraints <span class="recon-opt">optional</span></label>
+      <label for="recon-constraint-text" class="recon-label" data-recon-active-only data-recon-suite-only>Constraints <span class="recon-opt">optional</span></label>
       <div class="recon-chips" id="recon-constraint-chips" data-recon-active-only data-recon-suite-only>
         <button type="button" class="recon-chip" data-group="noise" data-val="stay quiet / low-footprint">Quiet</button>
         <button type="button" class="recon-chip" data-group="noise" data-val="loud is OK">Loud OK</button>
@@ -811,16 +752,16 @@
         <button type="button" class="recon-chip" data-group="time" data-val="quick pass">Quick</button>
         <button type="button" class="recon-chip" data-group="time" data-val="thorough, take the time">Thorough</button>
       </div>
-      <input type="text" id="recon-constraint-text" class="recon-input" data-recon-active-only data-recon-suite-only placeholder="time budget or other limits" autocomplete="off">
+      <input type="text" id="recon-constraint-text" class="recon-input" data-recon-active-only data-recon-suite-only placeholder="Time or other limits" autocomplete="off">
 
       <label class="recon-check">
         <input type="checkbox" id="recon-keep-log" checked>
         <span class="custom-checkbox"></span>
-        <span>Keep log?</span>
+        <span>Keep a log of this run</span>
       </label>
       <p class="recon-field-hint">Logs (evidence receipts, captured responses, screenshots and the request ledger) are better for remembering what happened when you write the report later, and the model may use them to check its own findings and cite proof. Unticked, they still exist while the engagement runs, then are deleted when it ends. Generated reports are kept either way.</p>
 
-      <label class="recon-label" id="recon-notes-label">Additional notes to agent <span class="recon-opt">optional</span></label>
+      <label for="recon-notes-text" class="recon-label" id="recon-notes-label">Additional notes to agent <span class="recon-opt">optional</span></label>
       <textarea id="recon-notes-text" class="recon-input" rows="3" placeholder="Anything the fields above don't capture: endpoints to prioritize, test credentials you're providing, rules of engagement, out-of-band details…" autocomplete="off" spellcheck="false"></textarea>
       <p class="recon-field-hint" id="recon-notes-hint">Free text, sent to the model along with the engagement scope.</p>
 
@@ -882,7 +823,7 @@
       <main class="faq-document">
         <section class="faq-intro">
           <div>
-            <h2>Your model.<br>Your machine.</h2>
+            <h2>Your model. Your machine.</h2>
             <p>Short, honest answers about local models, approvals, memory and tools, including the parts that can still bite.</p>
             <p class="faq-source">Accuretta is free software under the GNU AGPL-3.0. Source code: <a href="https://github.com/mkultraware/accuretta" target="_blank" rel="noopener noreferrer">github.com/mkultraware/accuretta</a>. Modified versions must offer their own source code to their users.</p>
           </div>
@@ -1088,19 +1029,20 @@
 <div class="palette hidden" id="palette" role="dialog" aria-label="Session switcher">
   <div class="palette-head">
     <i class="ph ph-magnifying-glass"></i>
-    <input type="text" id="palette-input" placeholder="Search conversations, files, errors, or commands…" aria-label="Search conversations and commands" autocomplete="off" spellcheck="false">
+    <input type="text" id="palette-input" placeholder="Sessions, files and commands" aria-label="Search conversations and commands" autocomplete="off" spellcheck="false">
     <span class="kbd">Esc</span>
   </div>
   <div class="palette-list" id="palette-list"></div>
   <div class="palette-foot" id="palette-foot">
-    <span class="kbd">↑↓</span> navigate · <span class="kbd">Enter</span> open · <span class="kbd">Esc</span> close
-    <span class="palette-foot-modes"><span class="kbd">&gt;</span> commands · <span class="kbd">@</span> files</span>
+    <span>Enter opens</span><span>Arrow keys move</span>
+    <span class="palette-foot-modes"><kbd>&gt;</kbd> only commands</span><span class="palette-foot-modes"><kbd>@</kbd> only files</span>
   </div>
 </div>
 
 <div class="drawer-scrim" id="drawer-scrim"></div>
 <aside class="drawer settings-window" id="settings-drawer" role="dialog" aria-modal="true" aria-label="Settings" aria-hidden="true">
   <div class="drawer-head">
+    <button class="iconbtn settings-back" id="btn-settings-back" type="button" aria-label="All settings"><i class="ph ph-arrow-left" aria-hidden="true"></i></button>
     <i class="ph ph-gear-six"></i>
     <h3>Settings</h3>
     <button class="iconbtn" id="btn-close-settings" aria-label="Close settings"><i class="ph ph-x"></i></button>
@@ -1114,134 +1056,134 @@
     </div>
     <div class="form-group">Model</div>
     <div class="form-row">
-      <label>Models folder</label>
-      <div style="display:flex;gap:6px;">
-        <input type="text" id="set-models-dir" placeholder="C:\Users\you\MODELS" style="flex:1;" />
-        <button class="btn sm" id="btn-browse-models-dir" title="Pick folder"><i class="ph ph-folder-open"></i></button>
-        <button class="btn sm" id="btn-rescan-models-dir" title="Re-scan folder"><i class="ph ph-arrow-clockwise"></i></button>
+      <label for="set-models-dir">Models folder</label>
+      <div class="field-group">
+        <input type="text" id="set-models-dir" placeholder="C:\Users\you\MODELS" />
+        <button class="btn sm bare-icon" id="btn-browse-models-dir" title="Pick folder"><i class="ph ph-folder-open"></i></button>
+        <button class="btn sm bare-icon" id="btn-rescan-models-dir" title="Re-scan folder"><i class="ph ph-arrow-clockwise"></i></button>
       </div>
-      <span class="hint">folder containing <code>.gguf</code> files. picked folder is scanned recursively.</span>
+      <span class="hint">Folder containing <code>.gguf</code> files. Picked folder is scanned recursively.</span>
     </div>
     <div class="form-row">
-      <label>Chat model</label>
-      <div style="display:flex;gap:6px;">
-        <select id="set-model" style="flex:1;"></select>
-        <button class="btn sm" id="btn-refresh-models" title="Re-scan models folder"><i class="ph ph-arrow-clockwise"></i></button>
+      <label for="set-model">Chat model</label>
+      <div class="field-group">
+        <select id="set-model"></select>
+        <button class="btn sm bare-icon" id="btn-refresh-models" title="Re-scan models folder"><i class="ph ph-arrow-clockwise"></i></button>
       </div>
-      <span class="hint" id="set-model-hint">selecting a model loads it into llama-server.</span>
+      <span class="hint" id="set-model-hint">Selecting a model loads it into llama-server.</span>
     </div>
     <div class="form-row" id="get-a-model-row">
       <label>Get a model <i class="ph ph-info" title="The strongest open model for each kind of PC, checked to run in Accuretta, with its drafter and picture reader where it has them. Each one downloads into its own folder in your models folder, checked against its published checksum; picking it in Chat model loads it."></i></label>
       <div class="gam-list" id="get-a-model-list"></div>
-      <div style="display:flex;gap:6px;align-items:center;">
+      <div class="field-group">
         <button type="button" class="btn sm" id="btn-get-a-model-search"><i class="ph ph-magnifying-glass"></i><span>Search for more</span></button>
         <span class="hint" id="get-a-model-hint" role="status" aria-live="polite"></span>
       </div>
     </div>
     <div class="form-row" id="llama-update-row">
       <label>llama.cpp <i class="ph ph-info" title="The llama.cpp build that runs your models. Updating downloads the newest official release for your graphics card, tests it, and restarts your model on it. If your model doesn't start on it, your current build comes back."></i></label>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <span id="llama-build" style="flex:1;font-family:ui-monospace,Consolas,monospace;font-size:12px;">…</span>
+      <div class="field-group">
+        <span id="llama-build" class="grow">…</span>
         <button class="btn sm" id="btn-llama-update" title="Look for a newer official llama.cpp build"><i class="ph ph-arrow-circle-up"></i><span>Check for update</span></button>
       </div>
       <span class="hint" id="llama-update-hint" role="status" aria-live="polite"></span>
     </div>
     <div class="form-row" id="maya-install-row" hidden>
       <label>Maya engine <i class="ph ph-info" title="Maya runs Inkling 2 Mini about 2.5 times faster than llama.cpp. It needs an NVIDIA RTX 30-series card or newer with about 20 GB of graphics memory. Installing downloads a ready-made copy, checks it and sets it up."></i></label>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <span id="maya-state" style="flex:1;font-family:ui-monospace,Consolas,monospace;font-size:12px;">…</span>
+      <div class="field-group">
+        <span id="maya-state" class="grow">…</span>
         <button class="btn sm" id="btn-maya-install" title="Install or update the Maya engine"><i class="ph ph-download-simple"></i><span>Install</span></button>
       </div>
       <span class="hint" id="maya-install-hint" role="status" aria-live="polite"></span>
     </div>
     <div class="form-row">
-      <label>Vision model <i class="ph ph-info" title="Fallback OCR/describe model. Used only when the chat model has no vision projector loaded."></i></label>
+      <label for="set-vision">Vision model <i class="ph ph-info" title="Fallback OCR/describe model. Used only when the chat model has no vision projector loaded."></i></label>
       <select id="set-vision"></select>
-      <span class="hint">fallback only — used when the chat model has no mmproj loaded.</span>
+      <span class="hint">Fallback only — used when the chat model has no mmproj loaded.</span>
     </div>
 
     <div class="form-row">
-      <label>Vision projector · mmproj <i class="ph ph-info" title="Path to the vision projector .gguf for the chat model. When set, llama-server boots with --mmproj and the model sees attached images natively (no round-trip through the small vision model)."></i></label>
+      <label for="set-mmproj-mode">Vision projector <small class="flag">mmproj</small> <i class="ph ph-info" title="Path to the vision projector .gguf for the chat model. When set, llama-server boots with --mmproj and the model sees attached images natively (no round-trip through the small vision model)."></i></label>
       <select id="set-mmproj-mode">
-        <option value="off">off · text-only, lowest VRAM use</option>
-        <option value="auto">automatic · match a projector beside the model</option>
-        <option value="manual">manual · use the path below</option>
+        <option value="off">Off · text-only, lowest VRAM use</option>
+        <option value="auto">Automatic · match a projector beside the model</option>
+        <option value="manual">Manual · use the path below</option>
       </select>
-      <div style="display:flex;gap:6px;">
-        <input type="text" id="set-mmproj" placeholder="full path to a projector .gguf" style="flex:1;">
-        <button class="btn sm" id="btn-mmproj-browse" title="Choose a projector file"><i class="ph ph-folder-open"></i></button>
-        <button class="btn sm" id="btn-mmproj-detect" title="Look for an mmproj-*.gguf next to the chat model"><i class="ph ph-magnifying-glass"></i></button>
-        <button class="btn sm" id="btn-mmproj-clear" title="Set projector mode to off"><i class="ph ph-x"></i></button>
+      <div class="field-group">
+        <input type="text" id="set-mmproj" aria-label="Path of a projector file" placeholder="Full path to a projector .gguf">
+        <button class="btn sm bare-icon" id="btn-mmproj-browse" title="Choose a projector file"><i class="ph ph-folder-open"></i></button>
+        <button class="btn sm bare-icon" id="btn-mmproj-detect" title="Look for an mmproj-*.gguf next to the chat model"><i class="ph ph-magnifying-glass"></i></button>
+        <button class="btn sm bare-icon" id="btn-mmproj-clear" title="Set projector mode to off"><i class="ph ph-x"></i></button>
       </div>
-      <span class="hint" id="set-mmproj-hint">off guarantees that no projector is loaded. changing this requires a model relaunch.</span>
+      <span class="hint" id="set-mmproj-hint">Off guarantees that no projector is loaded. Changing this requires a model relaunch.</span>
     </div>
     <div class="form-row">
-      <label>Projector device <i class="ph ph-info" title="Where the vision projector runs. CPU leaves its ~1 GB of VRAM to context; each image then takes several seconds more to read. GPU reads images in about a second, for cards or multi-GPU setups with VRAM to spare."></i></label>
+      <label for="set-mmproj-device">Projector device <i class="ph ph-info" title="Where the vision projector runs. CPU leaves its ~1 GB of VRAM to context; each image then takes several seconds more to read. GPU reads images in about a second, for cards or multi-GPU setups with VRAM to spare."></i></label>
       <select id="set-mmproj-device">
-        <option value="cpu">cpu · more room for context, slower images</option>
-        <option value="gpu">gpu · fast images, uses about 1 GB of VRAM</option>
+        <option value="cpu">CPU · more room for context, slower images</option>
+        <option value="gpu">GPU · fast images, uses about 1 GB of VRAM</option>
       </select>
-      <span class="hint">changing this requires a model relaunch.</span>
+      <span class="hint">Changing this requires a model relaunch.</span>
     </div>
 
     <div class="form-row">
-      <label>Context window · num_ctx <i class="ph ph-info" title="How many tokens the model can 'remember' at once. Each token ≈ 0.75 words. Larger = longer conversations but more VRAM usage."></i></label>
+      <label for="set-ctx">Context window <small class="flag">num_ctx</small> <i class="ph ph-info" title="How many tokens the model can 'remember' at once. Each token ≈ 0.75 words. Larger = longer conversations but more VRAM usage."></i></label>
       <input type="number" id="set-ctx" min="512" step="256">
-      <span class="hint" id="ctx-hint">tokens the model sees. Bigger = more VRAM, slower.</span>
+      <span class="hint" id="ctx-hint">Tokens the model sees. Bigger = more VRAM, slower.</span>
     </div>
     <div class="form-row">
-      <label>GPU layers · num_gpu <i class="ph ph-info" title="How many model layers run on GPU vs CPU. -1 or 99 = all GPU (fastest). 0 = all CPU."></i></label>
+      <label for="set-gpu">GPU layers <small class="flag">num_gpu</small> <i class="ph ph-info" title="How many model layers run on GPU vs CPU. -1 or 99 = all GPU (fastest). 0 = all CPU."></i></label>
       <input type="number" id="set-gpu" min="-1" step="1">
       <span class="hint" id="gpu-hint">-1 or 99 = all layers on GPU.</span>
     </div>
     <div class="form-row">
-      <label>Batch size · num_batch <i class="ph ph-info" title="How many tokens processed in parallel. Larger = faster prompt processing but more VRAM."></i></label>
+      <label for="set-batch">Batch size <small class="flag">num_batch</small> <i class="ph ph-info" title="How many tokens processed in parallel. Larger = faster prompt processing but more VRAM."></i></label>
       <input type="number" id="set-batch" min="32" step="32">
-      <span class="hint" id="batch-hint">parallel token processing.</span>
+      <span class="hint" id="batch-hint">Parallel token processing.</span>
     </div>
     <div class="form-row">
-      <label>Threads · num_thread</label>
+      <label for="set-thread">Threads <small class="flag">num_thread</small></label>
       <input type="number" id="set-thread" min="0" step="1">
       <span class="hint">0 = auto.</span>
     </div>
     <div class="form-row">
-      <label>Max reply tokens · num_predict</label>
+      <label for="set-predict">Max reply tokens <small class="flag">num_predict</small></label>
       <input type="number" id="set-predict" step="1">
       <span class="hint">-1 = no limit: the model writes until it is done.</span>
     </div>
     <div class="form-row">
-      <label>KV cache quant · kv_cache_type <i class="ph ph-info" title="q4_0 saves ~50% VRAM vs q8_0 with tiny quality loss. f16 is best quality but uses full VRAM. Changing this restarts llama-server."></i></label>
+      <label for="set-kv">KV cache quant <small class="flag">kv_cache_type</small> <i class="ph ph-info" title="q4_0 saves ~50% VRAM vs q8_0 with tiny quality loss. f16 is best quality but uses full VRAM. Changing this restarts llama-server."></i></label>
       <select id="set-kv">
         <option value="q4_0">q4_0 · smallest VRAM</option>
         <option value="q8_0">q8_0 · balanced</option>
         <option value="f16">f16 · best quality</option>
       </select>
-      <span class="hint">lower = more context window fits in VRAM. saving reloads the model.</span>
+      <span class="hint">Lower = more context window fits in VRAM. Saving reloads the model.</span>
     </div>
     <div class="form-row">
-      <label>V cache quant · kv_cache_type_v <i class="ph ph-info" title="The auto-tuner only splits K/V when you pick different types in Auto-tune: q8_0 K + q4_0 V measured +1.6% PPL AND a slow mixed-dtype path on this machine (llama-perplexity, Qwen3.6-27B). 'same as K' mirrors kv_cache_type."></i></label>
+      <label for="set-kvv">V cache quant <small class="flag">kv_cache_type_v</small> <i class="ph ph-info" title="The auto-tuner only splits K/V when you pick different types in Auto-tune: q8_0 K + q4_0 V measured +1.6% PPL AND a slow mixed-dtype path on this machine (llama-perplexity, Qwen3.6-27B). 'same as K' mirrors kv_cache_type."></i></label>
       <select id="set-kvv">
-        <option value="">same as K</option>
+        <option value="">Same as K</option>
         <option value="q4_0">q4_0 · manual only, measured +1.6% PPL + slow</option>
         <option value="q8_0">q8_0</option>
         <option value="f16">f16</option>
       </select>
-      <span class="hint">manual override · to have auto-tune plan around a type, pick it under Auto-tune. saving reloads the model.</span>
+      <span class="hint">Manual override · to have auto-tune plan around a type, pick it under Auto-tune. Saving reloads the model.</span>
     </div>
     <div class="form-row">
-      <label>GPU reserve GB · vram_reserve_gb <i class="ph ph-info" title="Minimal GPU-side safety for Windows desktop/compositor spikes on the same card. 0 = give the LLM everything (the ~8% headroom still guards CUDA workspace)."></i></label>
+      <label for="set-vram-reserve">GPU reserve GB <small class="flag">vram_reserve_gb</small> <i class="ph ph-info" title="Minimal GPU-side safety for Windows desktop/compositor spikes on the same card. 0 = give the LLM everything (the ~8% headroom still guards CUDA workspace)."></i></label>
       <input type="number" id="set-vram-reserve" step="0.05" min="0" max="4">
       <span class="hint">0.25 default.</span>
     </div>
     <div class="form-row">
-      <label>RAM reserve GB · safety_reserve_gb <i class="ph ph-info" title="System RAM kept free for Windows when CPU-offloading experts/layers — prevents the memory thrash that bluescreens. Applies to system RAM only, never the VRAM budget."></i></label>
+      <label for="set-ram-reserve">RAM reserve GB <small class="flag">safety_reserve_gb</small> <i class="ph ph-info" title="System RAM kept free for Windows when CPU-offloading experts/layers — prevents the memory thrash that bluescreens. Applies to system RAM only, never the VRAM budget."></i></label>
       <input type="number" id="set-ram-reserve" step="0.25" min="0" max="8">
       <span class="hint">1.0 default — Windows 11 anti-bluescreen floor.</span>
     </div>
 
-    <div class="form-group">Auto-tune <span class="hint" style="font-size:10px;font-weight:normal;text-transform:none;letter-spacing:0;">· pick your VRAM, get sane defaults</span></div>
+    <div class="form-group">Auto-tune <span class="hint">Pick your VRAM and get sensible defaults.</span></div>
     <div class="form-row">
-      <label>VRAM budget <i class="ph ph-info" title="How much GPU memory to plan around. Auto-detected via nvidia-smi when possible. The auto-tuner checks its plan against llama.cpp's own memory estimate (llama-fit-params) and spends what's left on context."></i></label>
+      <label for="set-vram-tier">VRAM budget <i class="ph ph-info" title="How much GPU memory to plan around. Auto-detected via nvidia-smi when possible. The auto-tuner checks its plan against llama.cpp's own memory estimate (llama-fit-params) and spends what's left on context."></i></label>
       <select id="set-vram-tier">
         <option value="0">Manual · don't touch the advanced fields below</option>
         <option value="6">6 GB · low end laptops, GTX 1660</option>
@@ -1255,15 +1197,15 @@
         <option value="64">64 GB · dual GPU rig</option>
         <option value="80">80+ GB · A100 / H100</option>
       </select>
-      <span class="hint" id="vram-detected-hint">detecting GPU...</span>
+      <span class="hint" id="vram-detected-hint">Detecting GPU...</span>
     </div>
     <div class="form-row">
-      <label>Minimum speed · tok/s <i class="ph ph-info" title="The slowest generation speed you'll accept. Auto-tune picks the largest context (and MoE offload) whose predicted speed at your usual chat size (learned from your history) stays at or above this. It never lowers the model's quantization; if the floor can't be reached on this GPU, the notes say so."></i></label>
+      <label for="set-min-tok-s">Minimum speed · tok/s <i class="ph ph-info" title="The slowest generation speed you'll accept. Auto-tune picks the largest context (and MoE offload) whose predicted speed at your usual chat size (learned from your history) stays at or above this. It never lowers the model's quantization; if the floor can't be reached on this GPU, the notes say so."></i></label>
       <input type="number" id="set-min-tok-s" step="5" min="1" max="500">
       <span class="hint">45 default · learned from your real reply speeds.</span>
     </div>
     <div class="form-row">
-      <label>KV cache · context memory <i class="ph ph-info" title="How precisely the context is stored on the GPU. Auto-tune fits the largest context that works with the types you pick here. q8_0 is close to lossless; q4_0 roughly doubles the context for a small quality cost; f16 is exact but halves it. Mixing different K and V types runs on llama.cpp's slower attention path."></i></label>
+      <label for="set-autotune-kv">Context memory <small class="flag">KV cache</small> <i class="ph ph-info" title="How precisely the context is stored on the GPU. Auto-tune fits the largest context that works with the types you pick here. q8_0 is close to lossless; q4_0 roughly doubles the context for a small quality cost; f16 is exact but halves it. Mixing different K and V types runs on llama.cpp's slower attention path."></i></label>
       <div class="autotune-kv-row">
         <select id="set-autotune-kv" aria-label="K cache type for auto-tune">
           <option value="auto">K · Auto (tuner picks)</option>
@@ -1287,7 +1229,7 @@
       <div class="hint autotune-notes" id="autotune-notes"></div>
     </div>
 
-    <div class="form-group">Model Health <span class="hint" style="font-size:10px;font-weight:normal;text-transform:none;letter-spacing:0;">&middot; local setup advisor</span></div>
+    <div class="form-group">Model health <span class="hint">Learns from your own use and suggests settings.</span></div>
     <div class="model-health-card" id="model-health-card" data-state="loading">
       <div class="model-health-head">
         <div class="model-health-mark"><i class="ph ph-pulse"></i></div>
@@ -1295,7 +1237,7 @@
           <strong id="model-health-title">Checking this model&hellip;</strong>
           <span id="model-health-subtitle">Reading local performance counters</span>
         </div>
-        <span class="model-health-badge" id="model-health-badge">collecting</span>
+        <span class="model-health-badge" id="model-health-badge">Collecting</span>
       </div>
       <div class="model-health-metrics" id="model-health-metrics" aria-live="polite">
         <div class="model-health-metric"><span>Observed turns</span><strong>&mdash;</strong></div>
@@ -1313,19 +1255,19 @@
       </div>
     </div>
 
-    <div class="form-group">Advanced llama-server <span class="hint" style="font-size:10px;font-weight:normal;text-transform:none;letter-spacing:0;">· override the auto-tune · restart required</span></div>
+    <div class="form-group">Advanced llama-server <span class="hint">Overrides Auto-tune. Needs a model reload.</span></div>
     <div class="form-row">
-      <label>CPU MoE experts · <code>--n-cpu-moe</code> <i class="ph ph-info" title="Keep N MoE expert tensors on CPU instead of GPU. The killer flag for fitting big MoE models (Qwen3 35B-A3B, GLM 4.7) on small VRAM. 0 = all on GPU. Try 20 to 30 for 35B class on a 12GB card."></i></label>
+      <label for="set-ncmoe">CPU MoE experts <small class="flag">--n-cpu-moe</small> <i class="ph ph-info" title="Keep N MoE expert tensors on CPU instead of GPU. The killer flag for fitting big MoE models (Qwen3 35B-A3B, GLM 4.7) on small VRAM. 0 = all on GPU. Try 20 to 30 for 35B class on a 12GB card."></i></label>
       <input type="number" id="set-ncmoe" min="0" step="1">
-      <span class="hint">0 = all experts on GPU. raise it until the model fits VRAM. example: 25 for a 35B-A3B on 12 GB.</span>
+      <span class="hint">0 = all experts on GPU. Raise it until the model fits VRAM. Example: 25 for a 35B-A3B on 12 GB.</span>
     </div>
     <div class="form-row">
-      <label>Micro-batch · <code>--ubatch-size</code> <i class="ph ph-info" title="Size of GPU compute chunks during prefill. 0 = auto (half the batch, clamped 512..1024)."></i></label>
+      <label for="set-ubatch">Micro-batch <small class="flag">--ubatch-size</small> <i class="ph ph-info" title="Size of GPU compute chunks during prefill. 0 = auto (half the batch, clamped 512..1024)."></i></label>
       <input type="number" id="set-ubatch" min="0" step="32">
       <span class="hint">0 = auto.</span>
     </div>
     <div class="form-row">
-      <label>Parallel sequences · <code>--parallel</code> <i class="ph ph-info" title="Number of independent sequences the server can stream. 1 is right for chat. 2+ wastes context."></i></label>
+      <label for="set-parallel">Parallel sequences <small class="flag">--parallel</small> <i class="ph ph-info" title="Number of independent sequences the server can stream. 1 is right for chat. 2+ wastes context."></i></label>
       <input type="number" id="set-parallel" min="1" step="1">
       <span class="hint">1 for normal chat use.</span>
     </div>
@@ -1334,27 +1276,27 @@
       <div class="sw" id="sw-flash"></div>
     </div>
     <div class="form-row">
-      <label>Speculative decoding <i class="ph ph-info" title="Pick a draft strategy. Auto-tune sets this per model: draft-mtp for Qwen 3.5/3.6 and DeepSeek V3/R1; off for non-MTP MoE; ngram-mod for dense."></i></label>
+      <label for="set-spec-strategy">Speculative decoding <i class="ph ph-info" title="Pick a draft strategy. Auto-tune sets this per model: draft-mtp for Qwen 3.5/3.6 and DeepSeek V3/R1; off for non-MTP MoE; ngram-mod for dense."></i></label>
       <select id="set-spec-strategy">
-        <option value="off">off · no speculative decoding</option>
+        <option value="off">Off · no speculative decoding</option>
         <option value="ngram-mod">ngram-mod · works on any model (default)</option>
         <option value="draft-mtp">draft-mtp · uses the model's MTP heads (Qwen 3.5/3.6, DeepSeek V3/R1) · ~1.85x decode</option>
-        <option value="dflash">dflash · runs a matching DFlash draft beside the model</option>
-        <option value="dspark">dspark · runs a matching DSpark draft beside the model</option>
+        <option value="dflash">DFlash · runs a matching DFlash draft beside the model</option>
+        <option value="dspark">DSpark · runs a matching DSpark draft beside the model</option>
       </select>
-      <span class="hint">manual choices stay fixed during background auto-tuning. auto-tune reserves the draft's VRAM and sizes context to fit it.</span>
+      <span class="hint">Manual choices stay fixed during background auto-tuning. Auto-tune reserves the draft's VRAM and sizes context to fit it.</span>
       <div class="spec-draft-row">
         <select id="set-spec-draft-select" aria-label="Detected DFlash and DSpark drafts">
           <option value="">Auto — use the matching draft beside the model</option>
         </select>
         <span class="spec-draft-status" id="spec-draft-status" role="status" aria-live="polite"></span>
       </div>
-      <div style="display:flex;gap:6px;">
-        <input type="text" id="set-spec-draft-model" placeholder="DFlash / DSpark draft .gguf path" style="flex:1;">
-        <button class="btn sm" id="btn-spec-draft-browse" title="Choose a matching speculative draft model"><i class="ph ph-folder-open"></i></button>
+      <div class="field-group">
+        <input type="text" id="set-spec-draft-model" aria-label="Drafter model file" placeholder="DFlash / DSpark draft .gguf path">
+        <button class="btn sm bare-icon" id="btn-spec-draft-browse" title="Choose a matching speculative draft model"><i class="ph ph-folder-open"></i></button>
         <button class="btn sm" id="btn-spec-draft-unload" title="Unload the draft decoder: frees its VRAM, auto-applies the best draft-less strategy, and regrows context on reload"><i class="ph ph-eject"></i><span>Unload</span></button>
       </div>
-      <span class="hint">only needed for DFlash or DSpark. the draft is validated against the model's tokenizer and base-model metadata before launch. Unload drops the decoder, picks the best draft-less strategy automatically (you can change it after), and retunes context to use the freed VRAM.</span>
+      <span class="hint">Only needed for DFlash or DSpark. The draft is validated against the model's tokenizer and base-model metadata before launch. Unload drops the decoder, picks the best draft-less strategy automatically (you can change it after), and retunes context to use the freed VRAM.</span>
     </div>
     <div class="form-row inline">
       <label>Skip warmup <i class="ph ph-info" title="--no-warmup. Saves a few seconds at startup. First reply may be slightly slower."></i></label>
@@ -1365,54 +1307,59 @@
       <div class="sw" id="sw-metrics"></div>
     </div>
     <div class="form-row">
-      <label>Extra flags <i class="ph ph-info" title="Free-form extra arguments appended verbatim to the llama-server command. Whitespace separated. Use for things like --alias my-model, --rope-scaling linear, --rope-freq-scale 0.5."></i></label>
-      <input type="text" id="set-extra-args" placeholder="--alias my-model --rope-scaling linear" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;">
-      <span class="hint">power-user escape hatch. anything llama-server accepts.</span>
+      <label for="set-extra-args">Extra flags <i class="ph ph-info" title="Free-form extra arguments appended verbatim to the llama-server command. Whitespace separated. Use for things like --alias my-model, --rope-scaling linear, --rope-freq-scale 0.5."></i></label>
+      <input class="mono" type="text" id="set-extra-args" placeholder="--alias my-model --rope-scaling linear">
+      <span class="hint">Power-user escape hatch. Anything llama-server accepts.</span>
     </div>
 
-    <div class="form-group">Sampling <span class="hint" style="font-size:10px;font-weight:normal;text-transform:none;letter-spacing:0;">— applied next message</span></div>
+    <div class="form-group">Sampling <span class="hint">Used from the next message.</span></div>
     <div class="form-row">
-      <label>Temperature <i class="ph ph-info" title="Randomness of next-token pick. 0 = deterministic, 0.7 = balanced, 1.5+ = wild."></i></label>
+      <label>Maker's recommended values</label>
+      <button class="btn sm" id="btn-sampling-recommended" type="button" hidden>Use recommended</button>
+      <span class="hint" id="sampling-source"></span>
+    </div>
+    <div class="form-row">
+      <label for="set-temp">Temperature <i class="ph ph-info" title="Randomness of next-token pick. 0 = deterministic, 0.7 = balanced, 1.5+ = wild."></i></label>
       <input type="number" id="set-temp" step="0.05" min="0" max="2">
     </div>
     <div class="form-row">
-      <label>Top-p <i class="ph ph-info" title="Nucleus sampling. Keep tokens until their cumulative probability reaches this. 0.9 is typical."></i></label>
+      <label for="set-topp">Top-p <i class="ph ph-info" title="Nucleus sampling. Keep tokens until their cumulative probability reaches this. 0.9 is typical."></i></label>
       <input type="number" id="set-topp" step="0.05" min="0" max="1">
     </div>
     <div class="form-row">
-      <label>Top-k <i class="ph ph-info" title="Consider only the K most likely next tokens. 40 is the common default. 0 = disabled."></i></label>
+      <label for="set-topk">Top-k <i class="ph ph-info" title="Consider only the K most likely next tokens. 40 is the common default. 0 = disabled."></i></label>
       <input type="number" id="set-topk" step="1" min="0" max="200">
     </div>
     <div class="form-row">
-      <label>Min-p <i class="ph ph-info" title="Cut off tokens with probability below min_p × (top token's probability). 0.05 keeps quality up at high temperatures."></i></label>
+      <label for="set-minp">Min-p <i class="ph ph-info" title="Cut off tokens with probability below min_p × (top token's probability). 0.05 keeps quality up at high temperatures."></i></label>
       <input type="number" id="set-minp" step="0.01" min="0" max="1">
     </div>
     <div class="form-row">
-      <label>Repetition penalty <i class="ph ph-info" title="Discourages the model from repeating recent tokens. 1 = off (model loops). 1.05–1.15 is the safe range. >1.2 hurts coherence."></i></label>
+      <label for="set-repeat">Repetition penalty <i class="ph ph-info" title="Discourages the model from repeating recent tokens. 1 = off (model loops). 1.05–1.15 is the safe range. >1.2 hurts coherence."></i></label>
       <input type="number" id="set-repeat" step="0.01" min="1" max="2">
-      <span class="hint">if you see the model looping (\"I'll also include… I'll also include…\"), bump to 1.1.</span>
+      <span class="hint">If you see the model looping ("I'll also include… I'll also include…"), bump to 1.1.</span>
     </div>
     <div class="form-row">
-      <label>Presence penalty <i class="ph ph-info" title="Flat penalty for any token that has appeared. Encourages topic diversity. 0 = off."></i></label>
+      <label for="set-presence">Presence penalty <i class="ph ph-info" title="Flat penalty for any token that has appeared. Encourages topic diversity. 0 = off."></i></label>
       <input type="number" id="set-presence" step="0.05" min="-2" max="2">
     </div>
     <div class="form-row">
-      <label>Frequency penalty <i class="ph ph-info" title="Penalty proportional to how often a token has appeared. Stronger anti-repetition than presence_penalty. 0 = off."></i></label>
+      <label for="set-frequency">Frequency penalty <i class="ph ph-info" title="Penalty proportional to how often a token has appeared. Stronger anti-repetition than presence_penalty. 0 = off."></i></label>
       <input type="number" id="set-frequency" step="0.05" min="-2" max="2">
     </div>
 
-    <div class="form-group">Reasoning <span class="hint" style="font-size:10px;font-weight:normal;text-transform:none;letter-spacing:0;">— applied next message</span></div>
+    <div class="form-group">Reasoning <span class="hint">Used from the next message.</span></div>
     <div class="form-row inline">
       <label>Enable thinking</label>
       <div class="sw" id="sw-thinking"></div>
     </div>
     <div class="form-row" id="thinking-budget-row">
-      <label>Thinking budget (tokens) <i class="ph ph-info" title="Default target for budget-controlled reasoning. A model's own effort levels (for example Low, Medium, xHigh) take priority when the model supports them. 0 = no thinking. -1 = unlimited."></i></label>
+      <label for="set-think-budget">Thinking budget (tokens) <i class="ph ph-info" title="Default target for budget-controlled reasoning. A model's own effort levels (for example Low, Medium, xHigh) take priority when the model supports them. 0 = no thinking. -1 = unlimited."></i></label>
       <input type="number" id="set-think-budget" step="128" min="-1">
       <span class="hint" id="thinking-budget-hint">Used for Default effort and models that expose a numeric reasoning budget.</span>
     </div>
     <div class="form-row">
-      <label>Effort control detection <i class="ph ph-info" title="Auto reads the live/GGUF chat template and learns from actual reasoning output. Use an override only when a new model supports adjustable thinking but does not advertise it clearly."></i></label>
+      <label for="set-reasoning-capability">Effort control detection <i class="ph ph-info" title="Auto reads the live/GGUF chat template and learns from actual reasoning output. Use an override only when a new model supports adjustable thinking but does not advertise it clearly."></i></label>
       <select id="set-reasoning-capability">
         <option value="auto">Auto detect</option>
         <option value="off">Hide for this model</option>
@@ -1422,7 +1369,7 @@
       <span class="hint">Auto is recommended. Overrides are an escape hatch for new or unusual local model templates.</span>
     </div>
     <div class="form-row">
-      <label>Verification mode <i class="ph ph-info" title="For models whose chat template supports it (Sage-A1.5): the model pauses inside its reasoning to review what it has established and what failed, then revises its approach. Costs extra thinking tokens. Ignored by other models."></i></label>
+      <label for="set-verification-mode">Verification mode <i class="ph ph-info" title="For models whose chat template supports it (Sage-A1.5): the model pauses inside its reasoning to review what it has established and what failed, then revises its approach. Costs extra thinking tokens. Ignored by other models."></i></label>
       <select id="set-verification-mode">
         <option value="auto">Auto (Deep effort only)</option>
         <option value="on">Always on</option>
@@ -1430,13 +1377,13 @@
       </select>
     </div>
 
-    <div class="form-group">Sub-agents <span class="hint" style="font-size:10px;font-weight:normal;text-transform:none;letter-spacing:0;">— models trained for spawn_subagent (Sage-A1.5)</span></div>
+    <div class="form-group">Sub-agents <span class="hint">For models trained to hand out work, such as Sage-A1.5.</span></div>
     <div class="form-row">
-      <label>Tasks per dispatch <i class="ph ph-info" title="Most sub-agents the model may dispatch in one spawn_subagent call. Larger batches are rejected so the model splits them."></i></label>
+      <label for="set-subagent-tasks">Tasks per dispatch <i class="ph ph-info" title="Most sub-agents the model may dispatch in one spawn_subagent call. Larger batches are rejected so the model splits them."></i></label>
       <input type="number" id="set-subagent-tasks" step="1" min="1" max="8">
     </div>
     <div class="form-row">
-      <label>Tool rounds per sub-agent <i class="ph ph-info" title="Each sub-agent gets this many read-only tool rounds before it must answer with what it found."></i></label>
+      <label for="set-subagent-turns">Tool rounds per sub-agent <i class="ph ph-info" title="Each sub-agent gets this many read-only tool rounds before it must answer with what it found."></i></label>
       <input type="number" id="set-subagent-turns" step="1" min="2" max="60">
       <span class="hint">Sub-agents run one after another unless Parallel sequences is above 1, which splits the context between slots.</span>
     </div>
@@ -1447,13 +1394,13 @@
       <div class="sw" id="sw-web"></div>
     </div>
     <div class="form-row">
-      <span class="hint">when on, the preview iframe can load online fonts, images, and other cross-origin resources. off keeps previews local.</span>
+      <span class="hint">When on, the preview iframe can load online fonts, images, and other cross-origin resources. Off keeps previews local.</span>
     </div>
 
     <div class="form-group">Appearance</div>
-    <div class="form-row inline">
-      <label>Theme</label>
-      <select id="set-theme" style="font-family:var(--font-mono);font-size:var(--fs-sm);padding:4px 8px;border-radius:var(--r-sm);border:1px solid var(--border-strong);background:var(--bg-raised);color:var(--fg);">
+    <div class="form-row appearance-themes">
+      <div class="looks" id="theme-looks" role="radiogroup" aria-label="Theme"></div>
+      <select id="set-theme" aria-label="Theme" hidden>
         <option value="dark">Dark</option>
         <option value="dim">Dim</option>
         <option value="retro">Retro</option>
@@ -1472,24 +1419,26 @@
       </select>
     </div>
     <div class="form-row appearance-custom">
-      <p class="hint">Make this theme yours. Colors are saved separately for each theme and used on the startup screen. Text adapts to your background.</p>
+      <label>Your own colors</label>
+      <p class="hint">Saved for each theme on its own. Text adjusts by itself so it stays readable.</p>
       <div class="appearance-colors">
-        <label for="set-color-background">Background<input type="color" id="set-color-background"></label>
-        <label for="set-color-surface">Surfaces<input type="color" id="set-color-surface"></label>
-        <label for="set-color-accent">Accent<input type="color" id="set-color-accent"></label>
+        <label for="set-color-background">Background <input type="color" id="set-color-background"></label>
+        <label for="set-color-surface">Surfaces <input type="color" id="set-color-surface"></label>
+        <label for="set-color-accent">Accent <input type="color" id="set-color-accent"></label>
       </div>
-      <div id="appearance-preview" class="appearance-preview"><span>A space for your next idea.</span><span class="appearance-preview-card">Your workspace <b>Start creating</b></span></div>
+      <div id="appearance-preview" class="appearance-preview"><span>How text looks on your background</span><span class="appearance-preview-card">and on your surfaces <b>Button</b></span></div>
       <p class="hint" id="appearance-color-hint" aria-live="polite">Preview only until saved.</p>
-      <div class="appearance-actions"><button type="button" class="btn sm" id="btn-save-colors">Save colors</button><button type="button" class="btn sm" id="btn-reset-colors">Restore theme defaults</button></div>
-      <p class="hint">Restore this theme's original built-in colors, including any unsaved color changes. Your other customized themes stay as they are.</p>
+      <div class="appearance-actions"><button type="button" class="btn sm" id="btn-save-colors">Save colors</button><button type="button" class="btn sm" id="btn-reset-colors">Use the original colors</button></div>
     </div>
     <div class="form-row desk-only">
-      <button class="btn sm" id="btn-run-setup-wizard" type="button"><i class="ph ph-magic-wand"></i>Run Setup Wizard</button>
+      <label>First-run setup</label>
+      <button class="btn sm" id="btn-run-setup-wizard" type="button">Open setup</button>
+      <span class="hint">Pick the engine and a model again.</span>
     </div>
 
     <div class="form-group">Notifications</div>
     <div class="form-row">
-      <span class="hint">plays your notification sound when the agent needs approval or when a task finishes or fails after 40 seconds. off = silent.</span>
+      <span class="hint">Plays your notification sound when the agent needs approval or when a task finishes or fails after 40 seconds. Off = silent.</span>
     </div>
     <div class="form-row inline">
       <label>Sound notifications</label>
@@ -1507,46 +1456,46 @@
     </div>
 
     <div class="form-row desk-only">
-      <span class="hint">a small always-on-top island at the top of the screen. shows what the agent is doing, gates approvals, and takes prompts while this window is minimized. press <b>Ctrl+Alt+N</b> (<b>⌃⌥N</b> on a Mac) to bring it down or tuck it away.</span>
+      <span class="hint">A small always-on-top island at the top of the screen. Shows what the agent is doing, gates approvals, and takes prompts while this window is minimized. Press <b>Ctrl+Alt+N</b> (<b>⌃⌥N</b> on a Mac) to bring it down or tuck it away.</span>
     </div>
     <div class="form-row inline desk-only">
       <label>Notch overlay <span class="hint">(Windows · macOS)</span> <span class="beta-badge">beta</span></label>
       <div class="sw" id="sw-notch-enabled"></div>
     </div>
     <div class="form-row desk-only">
-      <span class="hint">beta: this surface is new and still getting polished — approvals, reply rendering and animations may have rough edges. switch it off if anything odd happens; the full window stays unaffected.</span>
+      <span class="hint">Beta: this surface is new and still getting polished — approvals, reply rendering and animations may have rough edges. Switch it off if anything odd happens; the full window stays unaffected.</span>
     </div>
 
     <div class="form-group">Keyboard shortcuts</div>
     <div class="form-row">
-      <span class="hint">click a shortcut, then press a new key combination. backspace turns one off, and the arrow button restores its default. approval shortcuts only act on the newest request, and protected actions still require hold-to-approve.</span>
+      <span class="hint">Click a shortcut, then press a new key combination. Backspace turns one off, and the arrow button restores its default. Approval shortcuts only act on the newest request, and protected actions still require hold-to-approve.</span>
     </div>
     <div class="form-row">
       <label for="set-keycap-hints"><input type="checkbox" id="set-keycap-hints"> Show a key hint when a shortcut runs</label>
-      <span class="hint">a small keycap toast at the bottom of the window. stored on this device.</span>
+      <span class="hint">A small keycap toast at the bottom of the window. Stored on this device.</span>
     </div>
     <div class="form-row shortcut-settings-row">
       <div class="shortcut-list" id="shortcut-list"></div>
       <button class="btn sm shortcut-reset" id="btn-reset-shortcuts" type="button"><i class="ph ph-arrow-counter-clockwise"></i>Restore defaults</button>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Machine context</span>
-      <span class="grow" style="flex:1;"></span>
+      <span class="grow"></span>
       <button class="btn sm" id="btn-sysctx-rescan" type="button" title="Re-scan this machine"><i class="ph ph-arrow-clockwise"></i>Rescan</button>
     </div>
     <div class="form-row">
-      <span class="hint">this markdown is injected into every chat as <code>ACCURETTA.md</code> so the model knows where your Desktop, Documents, Screenshots, drives etc. are. edit freely — it is re-read every turn.</span>
+      <span class="hint">This markdown is injected into every chat as <code>ACCURETTA.md</code> so the model knows where your Desktop, Documents, Screenshots, drives etc. are. Edit freely — it is re-read every turn.</span>
     </div>
     <div class="form-row">
-      <label>File <code id="sysctx-path" class="hint"></code></label>
-      <textarea id="set-sysctx" rows="10" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;"></textarea>
+      <label for="set-sysctx">File <code id="sysctx-path" class="hint"></code></label>
+      <textarea class="mono" id="set-sysctx" rows="10"></textarea>
     </div>
     <div class="form-row">
       <button class="btn sm" id="btn-sysctx-save" type="button"><i class="ph ph-check"></i>Save context</button>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Approvals</span>
     </div>
     <div class="form-row">
@@ -1562,18 +1511,18 @@
       <div class="approval-mode-note"><strong>Stricter rules still apply</strong><p>Deletions, Git changes, program launches, desktop control, protected or remote changes, and actions influenced by recent web content keep their additional checks in every mode. Some destructive actions are blocked outright.</p></div>
       <details class="approval-mode-details"><summary>Reading files and remembered approvals</summary><p>Ordinary read-only tools can run without approval. Choices you explicitly remember for the current session can still allow eligible actions, including in Hard mode. Stricter gates take priority over those choices.</p></details>
     </div>
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>MCP servers</span>
     </div>
     <div class="form-row inline">
       <label>Connect tools from MCP servers</label>
       <button class="btn sm" id="btn-open-mcp" type="button"><i class="ph ph-plugs"></i>Manage</button>
     </div>
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Red team tools</span>
     </div>
     <div class="form-row">
-      <span class="hint">makes the recon / pentest suite available and enables the Red team buttons. the tools enter a chat only after that chat passes the authorization gate with a target and scope; the bridge then enforces that scope on every call. off by default so ordinary work carries none of the extra schemas. <b>only use against systems you own or are authorized to test.</b></span>
+      <span class="hint">Makes the recon / pentest suite available and enables the Red team buttons. The tools enter a chat only after that chat passes the authorization gate with a target and scope; the bridge then enforces that scope on every call. Off by default so ordinary work carries none of the extra schemas. <b>Only use it against systems you own or are authorized to test.</b></span>
     </div>
     <div class="form-row inline">
       <label>Enable red team tools</label>
@@ -1582,20 +1531,18 @@
     <div class="form-row inline">
       <label>Active tools in Target Recon</label>
       <div class="sw" id="sw-rt-force-exploit"></div>
-    </div>
-    <div class="form-row">
       <span class="hint">Red Team assessments already include active testing tools. This switch also exposes them in the narrower Target Recon workflow. It does not validate findings or expand the authorized scope.</span>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Red team stealth</span>
     </div>
     <div class="form-row">
-      <span class="hint">anti-fingerprinting for the recon HTTP tools: per-request rotating browser User-Agents and browser-like headers (no app name; no machine identifiers are ever sent). optional <b>proxy</b> routes red-team HTTP through Burp / Tor / a VPN gateway so your real IP never touches the target; <b>XFF spoof</b> seeds target logs with random source IPs; <b>jitter</b> randomizes request timing. TLS fingerprint stays python-native &mdash; for a real browser fingerprint, use the playwright MCP browser.</span>
+      <span class="hint" data-stays>Anti-fingerprinting for the recon HTTP tools: per-request rotating browser User-Agents and browser-like headers (no app name; no machine identifiers are ever sent). Optional <b>proxy</b> routes red-team HTTP through Burp / Tor / a VPN gateway so your real IP never touches the target; <b>XFF spoof</b> seeds target logs with random source IPs; <b>jitter</b> randomizes request timing. TLS fingerprint stays python-native &mdash; for a real browser fingerprint, use the playwright MCP browser.</span>
     </div>
     <div class="form-row inline">
-      <label>Proxy (http://host:port or socks5://host:port)</label>
-      <input type="text" id="set-rt-proxy" placeholder="http://[IP_ADDRESS]:8080" style="min-width:220px;">
+      <label for="set-rt-proxy">Proxy (http://host:port or socks5://host:port)</label>
+      <input type="text" id="set-rt-proxy" placeholder="http://[IP_ADDRESS]:8080">
     </div>
     <div class="form-row inline">
       <label>Spoof X-Forwarded-For</label>
@@ -1606,49 +1553,45 @@
       <div class="sw" id="sw-rt-jitter"></div>
     </div>
     <div class="form-row inline">
-      <label>Evidence retention (days)</label>
-      <input type="number" id="set-rt-evidence-days" min="0" max="3650" step="1" value="30" style="width:90px;">
-    </div>
-    <div class="form-row">
-      <span class="hint">keeps captured proof across restarts so reports remain verifiable. use <b>0</b> to restore wipe-on-boot behavior.</span>
+      <label for="set-rt-evidence-days">Evidence retention (days)</label>
+      <input type="number" id="set-rt-evidence-days" min="0" max="3650" step="1" value="30">
+      <span class="hint">Keeps captured proof across restarts so reports remain verifiable. Use <b>0</b> to restore wipe-on-boot behavior.</span>
     </div>
     <div class="form-row inline">
-      <label>Shodan API key</label>
-      <input type="password" id="set-shodan-key" placeholder="optional, from account.shodan.io" autocomplete="off" spellcheck="false" style="min-width:220px;font-family:ui-monospace,Consolas,monospace;font-size:12px;">
+      <label for="set-shodan-key">Shodan API key</label>
+      <input class="mono" type="password" id="set-shodan-key" placeholder="Optional, from account.shodan.io" autocomplete="off" spellcheck="false">
+      <span class="hint">Used by <b>recon_shodan</b> for full host lookups (banners, services, CVEs). A free account works. Leave blank to use Shodan's keyless InternetDB instead. Either way the lookup goes to Shodan, never the target, so it is allowed in passive OSINT. Stored only in this app's local settings.</span>
     </div>
-    <div class="form-row">
-      <span class="hint">used by <b>recon_shodan</b> for full host lookups (banners, services, CVEs). a free account works. leave blank to use Shodan's keyless InternetDB instead. either way the lookup goes to Shodan, never the target, so it is allowed in passive OSINT. stored only in this app's local settings.</span>
-    </div>
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Analysis tools</span>
     </div>
     <div class="form-row">
-      <span class="hint">adds the reverse-engineering / forensics suite — APK, binary, firmware &amp; forensics scanners (scan_apk, decompile_apk, ghidra_analyze, binary_inspect, disasm_at, binwalk_scan, yara_scan, parse_evtx, analyze_pcap, scan_secrets, etc.) — to the model's toolset. off by default so normal coding turns don't carry the extra tool schemas.</span>
+      <span class="hint">Adds the reverse-engineering / forensics suite — APK, binary, firmware &amp; forensics scanners (scan_apk, decompile_apk, ghidra_analyze, binary_inspect, disasm_at, binwalk_scan, yara_scan, parse_evtx, analyze_pcap, scan_secrets, etc.) — to the model's toolset. Off by default so normal coding turns don't carry the extra tool schemas.</span>
     </div>
     <div class="form-row inline">
       <label>Enable analysis tools</label>
       <div class="sw" id="sw-analysis-tools-enabled"></div>
     </div>
     <div class="form-row">
-      <label>Ghidra memory limit · GB <i class="ph ph-info" title="The most memory Ghidra may use while analysing a binary. Large binaries need more: a 50 MB native library takes 1-3 GB. 0 = auto, an eighth of this computer's RAM, between 2 and 8 GB."></i></label>
+      <label for="set-ghidra-heap">Ghidra memory limit · GB <i class="ph ph-info" title="The most memory Ghidra may use while analysing a binary. Large binaries need more: a 50 MB native library takes 1-3 GB. 0 = auto, an eighth of this computer's RAM, between 2 and 8 GB."></i></label>
       <input type="number" id="set-ghidra-heap" step="0.5" min="0" max="64">
       <span class="hint">0 = auto · Ghidra runs in its own process with this cap.</span>
     </div>
     <div class="form-row">
-      <label>Close Ghidra after · minutes idle</label>
+      <label for="set-ghidra-idle">Close Ghidra when idle for (minutes)</label>
       <input type="number" id="set-ghidra-idle" step="1" min="1" max="120">
-      <span class="hint">frees Ghidra's memory once it's done. the next analysis restarts it (~10-20 s); an unchanged file reuses its saved analysis.</span>
+      <span class="hint">Frees Ghidra's memory once it's done. The next analysis restarts it (~10-20 s); an unchanged file reuses its saved analysis.</span>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Sandbox</span>
-      <span class="grow" style="flex:1;"></span>
-      <span class="sandbox-chip" id="sandbox-chip" data-state="unknown">checking…</span>
+      <span class="grow"></span>
+      <span class="sandbox-chip" id="sandbox-chip" data-state="unknown">Checking…</span>
     </div>
     <div class="form-row">
-      <span class="hint">a separate Ubuntu WSL2 guest (<code>accuretta-sbx</code>) for offensive tools and static inspection. It reduces exposure, but it is not malware-grade containment. Windows drives under <code>/mnt/…</code> are real host files, so never execute an unknown sample here. For the first time too, press <b>Set up / repair</b>.</span>
+      <span class="hint">A separate Ubuntu WSL2 guest (<code>accuretta-sbx</code>) for offensive tools and static inspection. It reduces exposure, but it is not malware-grade containment. Windows drives under <code>/mnt/…</code> are real host files, so never execute an unknown sample here. For the first time too, press <b>Set up / repair</b>.</span>
     </div>
-    <div class="form-row inline" id="sandbox-actions" style="gap:8px;flex-wrap:wrap;">
+    <div class="form-row form-acts" id="sandbox-actions">
       <button class="btn sm" id="btn-sandbox-setup" type="button"><i class="ph ph-cube"></i>Set up / repair</button>
       <button class="btn sm" id="btn-sandbox-test" type="button"><i class="ph ph-pulse"></i>Test</button>
       <button class="btn sm" id="btn-sandbox-remove" type="button"><i class="ph ph-trash"></i>Remove</button>
@@ -1656,7 +1599,7 @@
     <div class="form-row" id="sandbox-progress-row" style="display:none;">
       <div class="setup-scanner-card" id="sandbox-card">
         <div class="header">
-          <i class="ph ph-spinner-gap pulse-icon spin" id="sandbox-card-icon" style="font-size:18px;display:inline-block;"></i>
+          <i class="ph ph-spinner-gap pulse-icon spin" id="sandbox-card-icon"></i>
           <div class="title" id="sandbox-card-title">Setting up…</div>
         </div>
         <div class="desc" id="sandbox-card-desc"></div>
@@ -1664,9 +1607,9 @@
       </div>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Tailscale remote access</span>
-      <span class="grow" style="flex:1;"></span>
+      <span class="grow"></span>
       <button class="btn sm" id="btn-remote-refresh" type="button"><i class="ph ph-arrow-clockwise"></i>Refresh</button>
     </div>
     <div class="form-row">
@@ -1687,27 +1630,27 @@
       <span class="hint">HTTPS fixes browser clipboard restrictions on the Mac. Tailscale Serve publishes only inside your tailnet; no router ports are opened.</span>
     </div>
     <div class="form-row">
-      <label>Mac on your tailnet</label>
+      <label for="remote-peer-select">Mac on your tailnet</label>
       <select id="remote-peer-select"><option value="">No Mac detected</option></select>
       <span class="hint">On the Mac, first turn on System Settings &rarr; General &rarr; Sharing &rarr; Remote Login. Allow access for the account you enter below.</span>
     </div>
     <div class="form-row inline remote-pair-row">
-      <label>macOS account name</label>
+      <label for="remote-username">macOS account name</label>
       <input type="text" id="remote-username" placeholder="short account name" autocomplete="off" spellcheck="false">
     </div>
     <div class="form-row inline remote-pair-row">
-      <label>Display name</label>
+      <label for="remote-label">Display name</label>
       <input type="text" id="remote-label" placeholder="MacBook Pro" autocomplete="off">
     </div>
     <div class="form-row">
-      <label>Folders Accuretta may use on the Mac</label>
+      <label for="remote-roots">Folders Accuretta may use on the Mac</label>
       <textarea id="remote-roots" rows="3" spellcheck="false">~/Desktop&#10;~/Documents&#10;~/Downloads</textarea>
     </div>
     <div class="form-row remote-actions">
       <button class="btn sm" id="btn-remote-prepare" type="button"><i class="ph ph-key"></i>Create pairing command</button>
     </div>
     <div class="form-row remote-pair-command" id="remote-pair-command-row" hidden>
-      <label>Run this once in Terminal on the Mac</label>
+      <label for="remote-pair-command">Run this once in Terminal on the Mac</label>
       <textarea id="remote-pair-command" rows="5" readonly spellcheck="false"></textarea>
       <button class="btn sm" id="btn-copy-pair-command" type="button"><i class="ph ph-copy"></i>Copy command</button>
     </div>
@@ -1715,168 +1658,170 @@
       <div class="remote-machine-list" id="remote-machine-list"></div>
     </div>
     <div class="form-row inline">
-      <label>Remote command timeout (seconds)</label>
-      <input type="number" id="set-remote-timeout" min="10" max="3600" step="10" value="120" style="width:100px;">
+      <label for="set-remote-timeout">Remote command timeout (seconds)</label>
+      <input type="number" id="set-remote-timeout" min="10" max="3600" step="10" value="120">
     </div>
     <div class="form-row inline">
-      <label>File transfer limit (MB)</label>
-      <input type="number" id="set-remote-file-mb" min="1" max="1024" step="1" value="100" style="width:100px;">
+      <label for="set-remote-file-mb">File transfer limit (MB)</label>
+      <input type="number" id="set-remote-file-mb" min="1" max="1024" step="1" value="100">
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Discord remote bridge</span>
     </div>
     <div class="form-row">
-      <span class="hint">DM accuretta from your phone with push notifications (gets around iOS suspending the app), and approve risky actions by reacting. outbound only, no port forwarding, your PC stays closed. it obeys ONLY your discord user id. requires <code>pip install discord.py</code> and a restart.<br><br><b>setup:</b> discord.com/developers &rarr; New Application &rarr; Bot &rarr; copy the token below &rarr; turn on "Message Content Intent" &rarr; DM the bot. for your owner id: enable Developer Mode in discord, right click your name, Copy User ID.</span>
+      <span class="hint">DM Accuretta from your phone with push notifications (gets around iOS suspending the app), and approve risky actions by reacting. Outbound only, no port forwarding, your PC stays closed. It obeys only your Discord user ID. Requires <code>pip install discord.py</code> and a restart.<br><br><b>Setup:</b> discord.com/developers &rarr; New Application &rarr; Bot &rarr; copy the token below &rarr; turn on "Message Content Intent" &rarr; DM the bot. For your ID: turn on Developer Mode in Discord, right-click your name, Copy User ID.</span>
     </div>
     <div class="form-row inline">
-      <label>Enable discord bridge</label>
+      <label>Enable Discord bridge</label>
       <div class="sw" id="sw-discord-enabled"></div>
     </div>
     <div class="form-row">
-      <label>Bot token</label>
-      <input type="password" id="set-discord-token" placeholder="bot token from the developer portal" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;">
+      <label for="set-discord-token">Bot token</label>
+      <input class="mono" type="password" id="set-discord-token" placeholder="From the developer portal" autocomplete="off" spellcheck="false">
     </div>
     <div class="form-row inline">
-      <label>Your discord user id (owner)</label>
-      <input type="text" id="set-discord-owner" placeholder="e.g. 123456789012345678" autocomplete="off" spellcheck="false" style="max-width:240px;font-family:ui-monospace,Consolas,monospace;font-size:12px;">
+      <label for="set-discord-owner">Your Discord user ID (owner)</label>
+      <input class="mono" type="text" id="set-discord-owner" placeholder="123456789012345678" autocomplete="off" spellcheck="false">
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Scheduled security overview</span>
     </div>
     <div class="form-row">
-      <span class="hint">runs the read-only security scan in the background while accuretta is open, so suspicious activity reaches you without opening the page. alerts at or above the threshold pop up next to the security button (and DM you on discord when you're away, if the bridge is on).</span>
+      <span class="hint">Runs the read-only security scan in the background while Accuretta is open, so suspicious activity reaches you without opening the page. Alerts at or above the threshold pop up next to the security button (and reach you on Discord when you're away, if the bridge is on).</span>
     </div>
     <div class="form-row inline">
       <label>Run scheduled scans</label>
       <div class="sw" id="sw-security-scheduled"></div>
     </div>
     <div class="form-row inline">
-      <label>Scan interval (minutes)</label>
-      <input type="number" id="set-security-interval" min="5" max="720" step="5" value="30" style="width:100px;">
+      <label for="set-security-interval">Scan interval (minutes)</label>
+      <input type="number" id="set-security-interval" min="5" max="720" step="5" value="30">
     </div>
     <div class="form-row inline">
-      <label>Notify threshold</label>
-      <select id="set-security-threshold" style="width:150px;">
-        <option value="low">low — everything</option>
-        <option value="medium">medium (recommended)</option>
-        <option value="high">high — only serious</option>
+      <label for="set-security-threshold">Notify threshold</label>
+      <select id="set-security-threshold">
+        <option value="low">Low — everything</option>
+        <option value="medium">Medium (recommended)</option>
+        <option value="high">High — only serious</option>
       </select>
-      <label style="margin-left:18px;">Discord DMs for alerts</label>
+    </div>
+    <div class="form-row inline">
+      <label>Discord messages for alerts</label>
       <div class="sw" id="sw-security-discord"></div>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>GitHub integration</span>
-      <span class="grow" style="flex:1;"></span>
-      <span id="github-conn-status" class="hint" style="font-size:10px;">not connected</span>
+      <span class="grow"></span>
+      <span id="github-conn-status" class="hint">Not connected</span>
     </div>
     <div class="form-row">
-      <span class="hint">powers the GitHub Activity dashboard — contribution graph, recent repos, and branch creation. create a <b>fine-grained personal access token</b> at github.com/settings/personal-access-tokens; the branch workflow additionally needs <b>Contents: Read and write</b> (and Metadata: Read) on the repos you want to work on. the token is stored on this PC only and never sent to the model.</span>
+      <span class="hint">Powers the GitHub Activity dashboard — contribution graph, recent repos, and branch creation. Create a <b>fine-grained personal access token</b> at github.com/settings/personal-access-tokens; the branch workflow additionally needs <b>Contents: Read and write</b> (and Metadata: Read) on the repos you want to work on. The token is stored on this PC only and never sent to the model.</span>
     </div>
     <div class="form-row inline">
-      <label>Fine-grained PAT</label>
-      <div style="display:flex;gap:6px;flex:1;min-width:0;">
-        <input type="password" id="set-github-pat" placeholder="github_pat_…" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:12px;">
+      <label for="set-github-pat">Fine-grained PAT</label>
+      <div class="field-group">
+        <input class="mono" type="password" id="set-github-pat" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
         <button class="btn sm" id="btn-github-connect" type="button"><i class="ph ph-plugs-connected"></i>Connect</button>
       </div>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Email</span>
-      <span class="grow" style="flex:1;"></span>
-      <span id="email-conn-status" class="hint" style="font-size:10px;">not set up</span>
+      <span class="grow"></span>
+      <span id="email-conn-status" class="hint">Not set up</span>
     </div>
     <div class="form-row">
-      <div class="hint">lets you ask for an email ("email Sam that I'll be five minutes late") or have your inbox read. every email is shown to you as a draft first and is sent only after you say so. the account and its password are stored on this PC only and are never shown to the model.</div>
+      <div class="hint">Lets you ask for an email ("email Sam that I'll be five minutes late") or have your inbox read. Every email is shown to you as a draft first and is sent only after you say so. The account and its password are stored on this PC only and are never shown to the model.</div>
     </div>
     <div class="form-row inline">
-      <label>Your name</label>
+      <label for="set-email-name">Your name</label>
       <input type="text" id="set-email-name" placeholder="Alex Morgan" maxlength="80" autocomplete="off" spellcheck="false">
     </div>
     <div class="form-row inline">
-      <label>Email address</label>
+      <label for="set-email-from">Email address</label>
       <input type="text" id="set-email-from" placeholder="you@example.com" maxlength="254" autocomplete="off" spellcheck="false">
     </div>
     <div class="form-row inline">
-      <label>Password</label>
-      <span class="hint">some hosts (Gmail, iCloud, Outlook) want an app password here, not your normal one.</span>
+      <label for="set-email-password">Password</label>
+      <span class="hint">Some hosts (Gmail, iCloud, Outlook) want an app password here, not your normal one.</span>
       <input type="password" id="set-email-password" placeholder="mailbox password" maxlength="512" autocomplete="new-password" spellcheck="false">
     </div>
     <div class="form-row inline">
-      <label>Outgoing server</label>
-      <span class="hint">SMTP host and port. your mail host lists these in its setup guide.</span>
+      <label for="set-email-smtp-host">Outgoing server</label>
+      <span class="hint">SMTP host and port. Your mail host lists these in its setup guide.</span>
       <div class="email-server">
         <input type="text" id="set-email-smtp-host" placeholder="smtp.example.com" maxlength="253" autocomplete="off" spellcheck="false">
         <input type="number" id="set-email-smtp-port" min="1" max="65535" step="1" value="465" title="Port" aria-label="Outgoing port">
       </div>
     </div>
     <div class="form-row inline">
-      <label>Incoming server</label>
-      <span class="hint">IMAP host and port. used to read mail and to keep a copy of what you send.</span>
+      <label for="set-email-imap-host">Incoming server</label>
+      <span class="hint">IMAP host and port. Used to read mail and to keep a copy of what you send.</span>
       <div class="email-server">
         <input type="text" id="set-email-imap-host" placeholder="imap.example.com" maxlength="253" autocomplete="off" spellcheck="false">
         <input type="number" id="set-email-imap-port" min="1" max="65535" step="1" value="993" title="Port" aria-label="Incoming port">
       </div>
     </div>
     <div class="form-row inline">
-      <label>Other addresses you send from</label>
-      <span class="hint">optional. separate them with commas.</span>
+      <label for="set-email-identities">Other addresses you send from</label>
+      <span class="hint">Optional. Separate them with commas.</span>
       <input type="text" id="set-email-identities" placeholder="info@example.com" autocomplete="off" spellcheck="false">
     </div>
     <div class="form-row">
-      <label>Signature</label>
+      <label for="set-email-signature">Signature</label>
       <textarea id="set-email-signature" rows="3" maxlength="2000" placeholder="Alex Morgan&#10;example.com" spellcheck="false"></textarea>
-      <span class="hint">added to the end of every email.</span>
+      <span class="hint">Added to the end of every email.</span>
     </div>
     <div class="form-row">
-      <label>Writing style</label>
+      <label for="set-email-style">Writing style</label>
       <textarea id="set-email-style" rows="3" maxlength="2000" placeholder="Short, plain and direct. No emojis."></textarea>
-      <span class="hint">how emails should sound when the model writes them for you.</span>
+      <span class="hint">How emails should sound when the model writes them for you.</span>
     </div>
     <div class="form-row">
-      <label>Contacts</label>
+      <label for="set-email-contacts">Contacts</label>
       <textarea id="set-email-contacts" rows="4" placeholder="Sam Rivera &lt;sam@example.com&gt;" spellcheck="false"></textarea>
-      <span class="hint">one person per line, so you can say a name instead of an address. people you email are added here as you go.</span>
+      <span class="hint">One person per line, so you can say a name instead of an address. People you email are added here as you go.</span>
     </div>
     <div class="form-row email-test-row">
       <button class="btn sm" id="btn-email-test" type="button"><i class="ph ph-plugs-connected"></i>Test connection</button>
-      <span id="email-test-result" class="hint" aria-live="polite">signs in to both servers. sends nothing.</span>
+      <span id="email-test-result" class="hint" aria-live="polite">Signs in to both servers. Sends nothing.</span>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Desktop automation</span>
-      <span class="grow" style="flex:1;"></span>
-      <span id="desktop-deps-badge" class="hint" style="font-size:10px;"></span>
+      <span class="grow"></span>
+      <span id="desktop-deps-badge" class="hint"></span>
     </div>
     <div class="form-row">
-      <span class="hint">blind control uses Windows accessibility data, so ordinary apps work without an mmproj or GPU vision. screenshots are an optional fallback. every action needs your approval; use the panic button to stop everything instantly.</span>
+      <span class="hint">Blind control uses Windows accessibility data, so ordinary apps work without an mmproj or GPU vision. Screenshots are an optional fallback. Every action needs your approval; use the panic button to stop everything instantly.</span>
     </div>
     <div class="form-row inline">
       <label>Enable desktop automation</label>
       <div class="sw" id="sw-desktop-enabled"></div>
     </div>
     <div class="form-row">
-      <label>App allowlist — one per line (exe name or absolute path)</label>
-      <textarea id="set-desktop-allowlist" rows="5" placeholder="notepad&#10;chrome&#10;C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;"></textarea>
-      <span class="hint">these open without asking (Hard mode still asks). anything else asks first, as starting it from a command would. matches any exe/path that contains a line from this list (case-insensitive). restart not required.</span>
+      <label for="set-desktop-allowlist">App allowlist — one per line (exe name or absolute path)</label>
+      <textarea class="mono" id="set-desktop-allowlist" rows="5" placeholder="notepad&#10;chrome&#10;C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe"></textarea>
+      <span class="hint">These open without asking (Hard mode still asks). Anything else asks first, as starting it from a command would. Matches any exe/path that contains a line from this list (case-insensitive). Restart not required.</span>
     </div>
     <div class="form-row inline">
-      <label>Max actions per minute</label>
-      <input type="number" id="set-desktop-rate" min="1" max="300" style="max-width:100px;">
+      <label for="set-desktop-rate">Max actions per minute</label>
+      <input type="number" id="set-desktop-rate" min="1" max="300">
     </div>
-    <div class="form-row" style="display:flex;gap:8px;flex-wrap:wrap;">
+    <div class="form-row">
       <button class="btn danger sm" id="btn-desktop-panic" type="button" title="Stop all desktop automation instantly — denies every pending approval"><i class="ph ph-warning-octagon"></i>Panic / stop all</button>
       <button class="btn sm" id="btn-desktop-resume" type="button" title="Clear the panic flag"><i class="ph ph-play"></i>Resume</button>
-      <span id="desktop-panic-state" class="hint" style="align-self:center;"></span>
+      <span id="desktop-panic-state" class="hint"></span>
     </div>
 
-    <div class="form-group" style="display:flex;align-items:center;gap:8px;">
+    <div class="form-group">
       <span>Preferences and memory</span>
-      <span class="grow" style="flex:1;"></span>
-      <span id="mem-count" class="hint" style="font-size:10px;"></span>
-      <button class="btn sm" id="btn-mem-refresh" type="button" title="Reload"><i class="ph ph-arrow-clockwise"></i></button>
+      <span class="grow"></span>
+      <span id="mem-count" class="hint"></span>
+      <button class="btn sm bare-icon" id="btn-mem-refresh" type="button" title="Reload"><i class="ph ph-arrow-clockwise"></i></button>
       <button class="btn danger sm" id="btn-mem-clear" type="button" title="Forget every long-term memory"><i class="ph ph-trash"></i>Clear</button>
     </div>
     <div class="form-row">
@@ -1892,7 +1837,7 @@
       <button class="btn sm" id="btn-mem-add"><i class="ph ph-plus"></i>Add</button>
     </div>
 
-    <div class="form-row" style="margin-top: 20px;">
+    <div class="form-row">
       <button class="btn accent" id="btn-save-settings"><i class="ph ph-check"></i>Save</button>
     </div>
   </div>
@@ -1963,103 +1908,104 @@
 </div>
 
 <script src="/assets/vendor/highlight.js/highlight.min.js"></script>
-<script src="/web/js/research-ui.js?v=3"></script>
+<script src="/web/js/research-ui.js?v=4"></script>
 <script src="/web/js/dropdown-menus.js?v=1"></script>
 <script src="/web/js/agent-orb.js?v=6"></script>
-<script src="/web/js/showcase-field.js?v=2" defer></script>
-<script src="/web/js/dot-matrix.js?v=8"></script>
+<script src="/web/js/showcase-field.js?v=3" defer></script>
+<script src="/web/js/dot-matrix.js?v=9"></script>
 <script src="/web/js/sound-cues.js?v=1"></script>
 <script src="/web/ui/ui-terminal-jump.js?v=1"></script>
 <script src="/web/ui/ui-mcp-quick-look.js?v=2"></script>
-<script src="/web/ui/ui-sidebar.js?v=2"></script>
-<script src="/web/ui/ui-composer-controls.js?v=2"></script>
+<script src="/web/ui/ui-sidebar.js?v=3"></script>
+<script src="/web/ui/ui-composer-controls.js?v=3"></script>
 <script src="/web/ui/ui-explorer-tools.js?v=1"></script>
-<script src="/web/ui/ui-status-bar.js?v=1"></script>
-<script src="/web/ui/ui-composer-context.js?v=1"></script>
+<script src="/web/ui/ui-status-bar.js?v=2"></script>
+<script src="/web/ui/ui-composer-context.js?v=2"></script>
 <script src="/web/ui/ui-wb-git.js?v=1"></script>
-<script src="/web/ui/ui-wb-viewer.js?v=1"></script>
+<script src="/web/ui/ui-wb-viewer.js?v=2"></script>
 <script src="/web/ui/ui-file-index.js?v=1"></script>
 <script src="/web/ui/ui-file-refs.js?v=1"></script>
-<script src="/web/ui/ui-replies.js?v=1"></script>
+<script src="/web/ui/ui-replies.js?v=4"></script>
 <script src="/web/ui/ui-sidebar-groups.js?v=1"></script>
-<script src="/web/ui/ui-session-tabs.js?v=1"></script>
-<script src="/web/ui/ui-wb-actions.js?v=1"></script>
-<script src="/web/ui/ui-shortcuts.js?v=1"></script>
-<script src="/web/ui/ui-small-formatters.js?v=1"></script>
+<script src="/web/ui/ui-session-tabs.js?v=2"></script>
+<script src="/web/ui/ui-wb-actions.js?v=2"></script>
+<script src="/web/ui/ui-shortcuts.js?v=2"></script>
+<script src="/web/ui/ui-small-formatters.js?v=2"></script>
 <script src="/web/ui/ui-workbench.js?v=1"></script>
 <script src="/web/ui/ui-mention-menu.js?v=1"></script>
 <script src="/web/ui/ui-event-wiring.js?v=1"></script>
-<script src="/web/ui/ui-mobile-tabs.js?v=1"></script>
-<script src="/web/ui/ui-model-menu.js?v=3"></script>
-<script src="/web/ui/ui-mobile-preview.js?v=3"></script>
+<script src="/web/ui/ui-mobile-tabs.js?v=2"></script>
+<script src="/web/ui/ui-model-menu.js?v=4"></script>
+<script src="/web/ui/ui-mobile-preview.js?v=5"></script>
 <script src="/web/ui/ui-usage-stats.js?v=1"></script>
 <script src="/web/ui/ui-savings-card.js?v=1"></script>
 <script src="/web/ui/ui-savings-widget.js?v=1"></script>
-<script src="/web/ui/ui-shell-tab.js?v=4"></script>
-<script src="/web/ui/ui-draft-picker.js?v=2"></script>
-<script src="/web/ui/ui-cmd-history.js?v=1"></script>
-<script src="/web/ui/ui-sandbox.js?v=1"></script>
-<script src="/web/ui/ui-file-tree.js?v=10"></script>
+<script src="/web/ui/ui-shell-tab.js?v=5"></script>
+<script src="/web/ui/ui-draft-picker.js?v=4"></script>
+<script src="/web/ui/ui-cmd-history.js?v=2"></script>
+<script src="/web/ui/ui-sandbox.js?v=2"></script>
+<script src="/web/ui/ui-file-tree.js?v=12"></script>
 <script src="/web/ui/ui-preview-tools.js?v=1"></script>
 <script src="/web/ui/ui-console-forwarder.js?v=1"></script>
 <script src="/web/ui/ui-multi-file.js?v=1"></script>
-<script src="/web/ui/ui-versions.js?v=1"></script>
+<script src="/web/ui/ui-versions.js?v=2"></script>
 <script src="/web/ui/ui-dot-scenes.js?v=1"></script>
 <script src="/web/ui/ui-dot-board.js?v=1"></script>
-<script src="/web/ui/ui-security-overview.js?v=4"></script>
-<script src="/web/ui/ui-task-progress.js?v=4"></script>
-<script src="/web/ui/ui-change-rollup.js?v=4"></script>
-<script src="/web/ui/ui-work-note.js?v=2"></script>
-<script src="/web/ui/ui-streaming-fade.js?v=8"></script>
-<script src="/web/ui/ui-finish-batch.js?v=1"></script>
+<script src="/web/ui/ui-security-overview.js?v=7"></script>
+<script src="/web/ui/ui-task-progress.js?v=7"></script>
+<script src="/web/ui/ui-change-rollup.js?v=5"></script>
+<script src="/web/ui/ui-steady.js?v=2"></script>
+<script src="/web/ui/ui-work-note.js?v=5"></script>
+<script src="/web/ui/ui-streaming-fade.js?v=14"></script>
+<script src="/web/ui/ui-finish-batch.js?v=2"></script>
 <script src="/web/ui/ui-reveal-pacing.js?v=3"></script>
 <script src="/web/ui/ui-paint-pipeline.js?v=1"></script>
 <script src="/web/ui/ui-step-card.js?v=1"></script>
 <script src="/web/ui/ui-osint-card.js?v=2"></script>
-<script src="/web/ui/ui-mcp-connect.js?v=2"></script>
+<script src="/web/ui/ui-mcp-connect.js?v=3"></script>
 <script src="/web/ui/ui-recon-exploit.js?v=2"></script>
 <script src="/web/ui/ui-exposure-rail.js?v=2"></script>
 <script src="/web/ui/ui-assessment-progress.js?v=2"></script>
-<script src="/web/ui/ui-send-stream.js?v=3"></script>
+<script src="/web/ui/ui-send-stream.js?v=9"></script>
 <script src="/web/ui/ui-attachments.js?v=1"></script>
-<script src="/web/ui/ui-desktop-kill-switch.js?v=1"></script>
-<script src="/web/ui/ui-chat.js?v=4"></script>
-<script src="/web/ui/ui-data-loading.js?v=2"></script>
-<script src="/web/ui/ui-bootstrap.js?v=2"></script>
+<script src="/web/ui/ui-desktop-kill-switch.js?v=2"></script>
+<script src="/web/ui/ui-chat.js?v=5"></script>
+<script src="/web/ui/ui-data-loading.js?v=3"></script>
+<script src="/web/ui/ui-bootstrap.js?v=3"></script>
 <script src="/web/ui/ui-hover-popover.js?v=1"></script>
 <script src="/web/ui/ui-autolinker.js?v=1"></script>
 <script src="/web/ui/ui-markdown.js?v=1"></script>
-<script src="/web/ui/ui-stream-helpers.js?v=1"></script>
+<script src="/web/ui/ui-stream-helpers.js?v=3"></script>
 <script src="/web/ui/ui-email-cards.js?v=2"></script>
 <script src="/web/ui/ui-diff-render.js?v=1"></script>
 <script src="/web/ui/ui-highlighter.js?v=1"></script>
-<script src="/web/ui/ui-tool-card.js?v=6"></script>
+<script src="/web/ui/ui-tool-card.js?v=8"></script>
 <script src="/web/ui/ui-tool-labels.js?v=1"></script>
 <script src="/web/ui/ui-tool-icons.js?v=2"></script>
-<script src="/web/ui/ui-presence.js?v=1"></script>
-<script src="/web/ui/ui-render-helpers.js?v=3"></script>
+<script src="/web/ui/ui-presence.js?v=2"></script>
+<script src="/web/ui/ui-render-helpers.js?v=5"></script>
 <script src="/web/ui/ui-llama-update.js?v=2"></script>
 <script src="/web/ui/ui-maya-install.js?v=2"></script>
-<script src="/web/ui/ui-get-a-model.js?v=4"></script>
+<script src="/web/ui/ui-get-a-model.js?v=5"></script>
 <script src="/web/ui/ui-setup.js?v=1"></script>
-<script src="/web/ui/ui-lock-notes.js?v=1"></script>
-<script src="/web/ui/ui-effort-stream.js?v=2"></script>
+<script src="/web/ui/ui-lock-notes.js?v=3"></script>
+<script src="/web/ui/ui-effort-stream.js?v=3"></script>
 <script src="/web/ui/ui-ctx-breakdown.js?v=1"></script>
-<script src="/web/ui/ui-live-events.js?v=5"></script>
-<script src="/web/ui/ui-notifications.js?v=2"></script>
-<script src="/web/ui/ui-utilities.js?v=2"></script>
-<script src="/web/ui/ui-state.js?v=2"></script>
+<script src="/web/ui/ui-live-events.js?v=10"></script>
+<script src="/web/ui/ui-notifications.js?v=3"></script>
+<script src="/web/ui/ui-utilities.js?v=6"></script>
+<script src="/web/ui/ui-state.js?v=3"></script>
 <script src="/web/ui/ui-viewport-presets.js?v=1"></script>
 <script src="/web/ui/ui-mcp-servers.js?v=2"></script>
 <script src="/web/ui/ui-backend-log.js?v=1"></script>
-<script src="/web/ui/ui-memories-panel.js?v=1"></script>
-<script src="/web/ui/ui-vram-tune.js?v=1"></script>
-<script src="/web/ui/ui-settings.js?v=3"></script>
-<script src="/web/ui/ui-file-actions.js?v=2"></script>
-<script src="/web/ui/ui-github-activity.js?v=1"></script>
-<script src="/web/ui/ui-command-palette.js?v=8"></script>
+<script src="/web/ui/ui-memories-panel.js?v=2"></script>
+<script src="/web/ui/ui-vram-tune.js?v=2"></script>
+<script src="/web/ui/ui-settings.js?v=4"></script>
+<script src="/web/ui/ui-file-actions.js?v=3"></script>
+<script src="/web/ui/ui-github-activity.js?v=2"></script>
+<script src="/web/ui/ui-command-palette.js?v=14"></script>
 <script src="/web/ui/ui-cost-widget-init.js?v=1"></script>
-<script src="/web/ui/ui-turn-changes.js?v=2"></script>
-<script src="/web/js/app.js?v=2026122306"></script>
+<script src="/web/ui/ui-turn-changes.js?v=3"></script>
+<script src="/web/js/app.js?v=2026122402"></script>
 </body>
 </html>

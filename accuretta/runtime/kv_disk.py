@@ -48,6 +48,7 @@ IDLE_SAVE_S = 45.0           # quiet time after a turn before its chat is saved
 BUDGET_MAX = 48 * 2**30      # never more than this on disk
 BUDGET_SHARE = 0.2           # ...or this share of the disk space free for it
 DISK_RESERVE = 10 * 2**30    # never leave the disk with less than this free
+_HOLDS_CHAT = 0.9            # a slot with less than this share of the chat holds something else
 _SLOT_TIMEOUT_S = 300.0
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _APP_CHAT_ID = re.compile(r"[0-9a-f]{12}")
@@ -160,6 +161,14 @@ def server_stopping(pid: int) -> None:
             _S.gen += 1
 
 
+def save_before_close() -> None:
+    """Save & Close asks the model for a summary, which takes the chat's slot:
+    a chat that ended less than IDLE_SAVE_S ago is saved first."""
+    with _S.lock:
+        if _S.on and _S.dirty:
+            _save_owner(force=True)
+
+
 def _read_props() -> None:
     """The build and the real context size, once per server (it answers by the
     time a turn reaches it)."""
@@ -181,6 +190,10 @@ def _read_props() -> None:
 
 def _bin(chat_id: str) -> Path:
     return KV_DIR / f"{chat_id}.bin"
+
+
+def _new_bin(chat_id: str) -> Path:
+    return KV_DIR / f"{chat_id}.new.bin"
 
 
 def _meta_path(chat_id: str) -> Path:
@@ -205,11 +218,12 @@ def _write_meta(chat_id: str, meta: dict) -> None:
 
 def _usable(meta: dict, sig: str) -> bool:
     return (bool(meta) and meta.get("fp") == _S.fp and meta.get("sig") == sig
-            and 0 < int(meta.get("n_tokens") or 0) <= (_S.ctx or 1 << 62))
+            and MIN_TOKENS * _HOLDS_CHAT <= int(meta.get("n_tokens") or 0) <= (_S.ctx or 1 << 62))
 
 
 def _delete(chat_id: str) -> None:
-    for p in (_bin(chat_id), _meta_path(chat_id), _meta_path(chat_id).with_suffix(".json.tmp")):
+    for p in (_bin(chat_id), _new_bin(chat_id), _meta_path(chat_id),
+              _meta_path(chat_id).with_suffix(".json.tmp")):
         try:
             p.unlink(missing_ok=True)
         except OSError:
@@ -235,6 +249,9 @@ def sweep(live_ids: set) -> int:
         paths = list(KV_DIR.iterdir())
     except OSError:
         return 0
+    for p in paths:
+        if p.name.endswith(".new.bin"):      # a save cut short; the file it was for is untouched
+            p.unlink(missing_ok=True)
     stems = {p.name.split(".", 1)[0] for p in paths if p.suffix in (".bin", ".json", ".tmp")}
     for cid in stems:
         gone = bool(_APP_CHAT_ID.fullmatch(cid)) and cid not in live_ids
@@ -268,9 +285,9 @@ def _enforce_budget(keep: str) -> None:
 
 # ---- slot actions -------------------------------------------------------------
 
-def _slot_action(action: str, chat_id: str) -> dict:
+def _slot_action(action: str, filename: str) -> dict:
     req = urllib.request.Request(f"{_S.base}/slots/0?action={action}",
-                                 json.dumps({"filename": f"{chat_id}.bin"}).encode(),
+                                 json.dumps({"filename": filename}).encode(),
                                  {"Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=_SLOT_TIMEOUT_S) as r:
         return json.loads(r.read())
@@ -301,13 +318,28 @@ def _save_owner(force: bool) -> bool:
     if free - tokens * _bytes_per_token() < DISK_RESERVE:
         return False
     t = time.perf_counter()
+    # Into a file of its own first, so a bad save never replaces a good one.
+    fresh = _new_bin(cid)
     try:
-        out = _slot_action("save", cid)
+        out = _slot_action("save", fresh.name)
         n_saved, n_bytes = int(out.get("n_saved") or 0), int(out.get("n_written") or 0)
-        if n_saved <= 0 or n_bytes <= 0 or _bin(cid).stat().st_size != n_bytes:
+        if n_saved <= 0 or n_bytes <= 0 or fresh.stat().st_size != n_bytes:
             raise ValueError(f"unexpected save result {out}")
+        if n_saved < tokens * _HOLDS_CHAT:
+            # The slot holds something else by now: a program that asked the
+            # server directly, past other_use(). On 2026-12-24 that saved 158
+            # tokens over a 61,000-token chat, and after the restart the whole
+            # chat was read again.
+            fresh.unlink(missing_ok=True)
+            _S.dirty = False
+            _say(f"did not save this chat's memory: the model holds something else ({n_saved:,} tokens)")
+            return False
+        os.replace(fresh, _bin(cid))
     except Exception as e:
-        _delete(cid)
+        try:
+            fresh.unlink(missing_ok=True)
+        except OSError:
+            pass
         _say(f"could not save this chat's memory to disk: {e}")
         return False
     now = time.time()
@@ -346,7 +378,7 @@ def claim(chat_id: str, sig: str) -> dict | None:
                     _save_owner(force=False)   # the slot is about to be overwritten
                 t = time.perf_counter()
                 try:
-                    out = _slot_action("restore", cid)
+                    out = _slot_action("restore", _bin(cid).name)
                     n = int(out.get("n_restored") or 0)
                     if n <= 0:
                         raise ValueError(f"unexpected restore result {out}")

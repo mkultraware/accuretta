@@ -26,7 +26,7 @@ window.Acc.sections["vram-tune"] = ({
   async function loadDetectedVram() {
     const hint = $("#vram-detected-hint");
     if (!hint) return;
-    hint.textContent = "detecting GPU...";
+    hint.textContent = "Detecting GPU...";
     try {
       const r = await api("/api/llama/detect-vram");
       _vramState.detected = r;
@@ -37,16 +37,16 @@ window.Acc.sections["vram-tune"] = ({
         // and match the tier picker against free, not total.
         const total = Number(r.total_gb || 0);
         const size = total > 0 ? `${gb.toFixed(1)} GB free of ${total.toFixed(1)} GB` : `${gb.toFixed(1)} GB`;
-        hint.textContent = `detected: ${size}${name} (via ${r.source || "nvidia-smi"})`;
+        hint.textContent = `Detected: ${size}${name} (via ${r.source || "nvidia-smi"})`;
         // If the user hasn't picked a tier yet (it's still 0 = Manual), nudge to
         // the closest detected tier so the Suggest button is one click away.
         const sel = $("#set-vram-tier");
         if (sel && Number(sel.value) === 0) _pickClosestVramTier(gb);
       } else {
-        hint.textContent = "no NVIDIA GPU detected — pick a VRAM tier manually if you want a suggestion";
+        hint.textContent = "No NVIDIA GPU detected — pick a VRAM tier manually if you want a suggestion";
       }
     } catch (e) {
-      hint.textContent = `vram detect failed: ${e.message || e}`;
+      hint.textContent = `Couldn't read the graphics card: ${e.message || e}`;
     }
   }
 
@@ -158,11 +158,11 @@ window.Acc.sections["vram-tune"] = ({
     const modelPath = ($("#set-model")?.value || "").trim();
     const tier = Number(sel?.value || 0);
     if (!modelPath) {
-      toast("pick a model first — auto-tune needs to know its size", "warn", 3000);
+      toast("Pick a model first — auto-tune needs to know its size", "warn", 3000);
       return;
     }
     if (!tier) {
-      toast("pick a VRAM tier (or leave on Manual to skip auto-tune)", "warn", 3000);
+      toast("Pick a VRAM tier (or leave on Manual to skip auto-tune)", "warn", 3000);
       return;
     }
     // The tuner reads the saved floor and K/V cache choices, so persist edits first.
@@ -177,7 +177,7 @@ window.Acc.sections["vram-tune"] = ({
     if (kvV !== (state.settings?.autotune_kv_cache_v || "")) tunerPrefs.autotune_kv_cache_v = kvV;
     if (Object.keys(tunerPrefs).length) await saveSettings(tunerPrefs);
     if (btn) btn.disabled = true;
-    if (notes) notes.textContent = "thinking...";
+    if (notes) notes.textContent = "Thinking...";
     try {
       // min_ctx = the ctx we already have: grow-only is the tuner's job, so
       // the returned (ctx, offload) combo always comes from the same solve.
@@ -229,16 +229,16 @@ window.Acc.sections["vram-tune"] = ({
             : "Already using these settings.");
       if (reload) {
         const tid = "reload-llama";
-        toast(`reloading model (${changedLoadKeys.join(", ")})…`, "info", 60000, tid);
+        toast(`Reloading model (${changedLoadKeys.join(", ")})…`, "info", 60000, tid);
         state._reloading = true;
         renderStatus();
         renderModelPill();
         try {
           await requestModelLoad(modelPath);
-          toast("model reloaded with the tuned settings", "ok", 3000, tid);
+          toast("Model reloaded with the tuned settings", "ok", 3000, tid);
           renderAutoTuneNotes(notes, lines, sug, "Applied — the model is running with these settings.");
         } catch (e) {
-          toast("reload failed: " + (e.message || e), "error", 6000, tid);
+          toast("Reload failed: " + (e.message || e), "error", 6000, tid);
           renderAutoTuneNotes(notes, lines, sug, "Saved, but the reload failed — load the model again to apply.");
         } finally {
           state._reloading = false;
@@ -252,8 +252,8 @@ window.Acc.sections["vram-tune"] = ({
         toast(toastMsg, sug.quant_downshift ? "warn" : "ok", 4000);
       }
     } catch (e) {
-      if (notes) notes.textContent = `auto-tune failed: ${e.message || e}`;
-      toast("auto-tune failed: " + (e.message || e), "error", 5000);
+      if (notes) notes.textContent = `Auto-tune failed: ${e.message || e}`;
+      toast("Auto-tune failed: " + (e.message || e), "error", 5000);
     } finally {
       if (btn) btn.disabled = false;
     }

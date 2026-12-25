@@ -88,7 +88,7 @@ def _handler_client_context(handler, raw_hint: Any = None) -> dict:
         "remote": remote,
         "transport": transport,
         "peer_ip": peer_text if tailnet_peer else "",
-        "target_label": machine.get("label", "Mac") if machine else "Inference PC",
+        "target_label": machine.get("label", "Mac") if machine else "This PC",
         "inference_os": "Windows" if os.name == "nt" else ("macOS" if sys.platform == "darwin" else "Linux"),
     }
 

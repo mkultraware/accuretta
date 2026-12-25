@@ -9,6 +9,7 @@ from __future__ import annotations
 from accuretta.agent.action_audit import _ACTION_AUDIT_ALWAYS
 from accuretta.agent.action_audit import _DESKTOP_TOOL_NAMES
 from accuretta.agent.action_audit import _WRITE_CAPABLE_TOOLS
+from accuretta.agent.context_share import share_of_context
 from accuretta.agent.skills import SKILL_BODY_CAP_CHARS
 
 
@@ -69,7 +70,7 @@ _ANALYSIS_TOOL_NAMES = {
 
 
 # Per-tool result caps for the model context. Unlisted tools use
-# _tool_result_cap() (16K for analysis tools, 4K otherwise). network_snapshot
+# _tool_result_cap() (16K for analysis tools and command output, 4K otherwise). network_snapshot
 # routinely returns ~20 KB on a busy host and is useless chopped mid-JSON;
 # scan_apk with deep:true on a real APK lands around 30-40 KB.
 _TOOL_RESULT_CAPS = {
@@ -157,6 +158,16 @@ _TOOL_RESULT_CAPS = {
 }
 
 
+# What a command prints or a page says is why the model called the tool. At 4,000
+# characters, 17 of 128 commands in real chats lost their middle, where a test run
+# has its failures (2026-12-24). Mistral's Vibe passes 16,000 on whole.
+_READ_WHOLE_TOOLS = frozenset({
+    "run_powershell", "run_python", "sandbox_run", "remote_shell", "remote_read_file",
+    "web_fetch", "web_search", "list_directory", "remote_list_directory",
+    "find_references", "find_symbol",
+})
+
+
 def _tool_result_cap(name: str) -> int:
     if name in _TOOL_RESULT_CAPS:
         return _TOOL_RESULT_CAPS[name]
@@ -165,6 +176,8 @@ def _tool_result_cap(name: str) -> int:
     # all but the largest pages.
     if name.startswith("mcp_playwright_"):
         return 24000
+    if name in _READ_WHOLE_TOOLS:
+        return share_of_context(4000, 16000)
     return 16000 if name in _ANALYSIS_TOOL_NAMES else 4000
 
 

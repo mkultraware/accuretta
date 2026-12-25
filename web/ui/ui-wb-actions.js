@@ -47,16 +47,15 @@ window.Acc.sections["wb-actions"] = ({
     }
   }
   function wbToggleTerminal(force) {
-    const collapsed = app.classList.contains("preview-collapsed");
-    const show = typeof force === "boolean" ? force : (collapsed || app.classList.contains("wb-term-hidden"));
-    if (show && collapsed && !isMobile()) app.classList.remove("preview-collapsed");
+    const show = typeof force === "boolean" ? force : app.classList.contains("wb-term-hidden");
     app.classList.toggle("wb-term-hidden", !show);
-    wbStore.set("accuretta:wb:terminal-hidden", !show);
+    wbStore.set("accuretta:wb:terminal-open", show);
     wbSyncTerminalButton();
   }
   function wbSyncTerminalButton() {
-    $("#wb-sb-terminal")?.classList.toggle("active",
-      !app.classList.contains("wb-term-hidden") && !app.classList.contains("preview-collapsed"));
+    const open = !app.classList.contains("wb-term-hidden");
+    $("#wb-sb-terminal")?.classList.toggle("active", open);
+    $("#wb-sb-terminal")?.setAttribute("aria-pressed", String(open));
   }
   return { wbRunAction, wbToggleExplorer, wbToggleTerminal, wbSyncTerminalButton };
 };

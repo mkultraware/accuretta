@@ -351,7 +351,7 @@ window.Acc.sections["effort-stream"] = ({
     }
     const hint = opts.hint || null;
     const prev = hint?.textContent;
-    if (hint) hint.textContent = "loading model into llama-server...";
+    if (hint) hint.textContent = "Loading model into llama-server...";
     // Surface the backend output so the model-load progress is visible live.
     try { toggleConsolePane(true); activateTerminalTab("backend"); } catch {}
     state._reloading = true;
@@ -379,7 +379,7 @@ window.Acc.sections["effort-stream"] = ({
       return true;
     } catch (e) {
       if (hint) hint.textContent = prev || "";
-      toast("load failed: " + (e.message || e), "error", 6000, "model-load");
+      toast("Load failed: " + (e.message || e), "error", 6000, "model-load");
       return false;
     } finally {
       state._reloading = false;

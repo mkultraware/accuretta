@@ -3,6 +3,7 @@ stays quiet (accuretta/server/phone_push.py, web/ui/ui-lock-notes.js)."""
 import base64
 import json
 import re
+import ssl
 import time
 import unittest
 from pathlib import Path
@@ -10,8 +11,8 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 import bridge
+from accuretta.core import events
 from accuretta.server import phone_push as push
-from presence_notify import PresenceNotify
 
 try:
     from cryptography.hazmat.primitives import hashes
@@ -38,17 +39,29 @@ class PhonePushTests(unittest.TestCase):
         self.posted, self.answer = [], (201, "")
         self.waiting = []
         self.phone_key, self.auth = ec.generate_private_key(ec.SECP256R1()), b"a" * 16
-        presence = PresenceNotify(recent_focus_s=-1, run_escalator=False, idle_seconds=lambda: self.idle)
+        self.asked, self.answers, self.naps, self.meanwhile = 0, [], 0, []
         for name, value in {
-            "STORE": Path(folder.name) / "phone_push.json", "_offline_active": False, "_presence": presence,
-            "_idle_seconds": lambda: self.idle, "_seen_at": 0.0, "_in_front": set(), "_running": {}, "_watcher": None,
-            "_NEXT_TASK_S": 0, "_TEST_DELAY_S": 0, "start_phone_push": lambda: None,
+            "STORE": Path(folder.name) / "phone_push.json", "_offline_active": False,
+            "_idle_seconds": lambda: self.idle, "_seen_at": 0.0, "_away_seen_at": 0.0, "_given_here": {}, "_running": {}, "_watcher": None,
+            "_NEXT_TASK_S": 0, "_TEST_DELAY_S": 0, "_ANSWER_S": 0.01, "_ASK_AGAIN_S": 0, "_RETRY_S": 0, "broadcast_event": self.pages, "start_phone_push": lambda: None,
             "_post": self.post, "list_approvals": lambda: self.waiting,
             "get_chats": lambda: {"chats": {"c1": {"title": "Site redesign"}}},
         }.items():
             patch = mock.patch.object(push, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def pages(self, event):
+        """The open pages, asked whether they're in front. `answers` is what they say each time
+        (True: a phone with the app open); `meanwhile` is what else happens at that moment."""
+        self.assertEqual(event, {"type": "presence:ask"})
+        self.assertLess(self.asked, 50, "it never stops asking")
+        push._away_seen_at = min(push._away_seen_at, time.monotonic() - 5)     # the last answer is a while ago
+        self.asked += 1
+        if self.meanwhile:
+            self.meanwhile.pop(0)()
+        if self.answers and self.answers.pop(0):
+            push.note_page(True, at_this_pc=False)
 
     def post(self, endpoint, body, headers):
         self.posted.append((endpoint, body, headers))
@@ -141,20 +154,57 @@ class PhonePushTests(unittest.TestCase):
     def test_someone_at_the_pc_is_left_alone_until_they_leave(self):
         push.add_phone(self.subscription())
         self.idle = 5
+        self.meanwhile = [lambda: self.assertEqual(self.posted, [])] * 3 + [lambda: setattr(self, "idle", 400)]
+        self.ask()                                                   # they left without answering
+        self.assertEqual((self.asked, len(self.posted)), (4, 1))
+
+    def test_a_task_given_on_the_phone_does_not_wait_for_the_pcs_mouse(self):
+        """2026-12-24: a question came up seconds after the phone was locked, and was held back
+        because the PC next to it had just been used."""
+        push.add_phone(self.subscription())
+        self.idle = 5
+        push.note_given("c1", False)
         self.ask()
-        push._presence.tick()
-        self.assertEqual(self.posted, [])
-        self.idle = 400                                              # they left without answering
-        push._presence.tick()
+        self.assertEqual((self.asked, len(self.posted)), (1, 1))
+        push.note_given("c1", True)                                  # they went on with it at the PC
+        self.meanwhile = [lambda: None, lambda: setattr(self, "waiting", [])]
+        self.ask()
+        self.assertEqual(len(self.posted), 1)
+
+    def test_a_phone_that_never_said_goodbye_is_told_at_once(self):
+        """The old rule believed the last word of a locked phone for 90 seconds."""
+        push.add_phone(self.subscription())
+        push.note_given("c1", False)
+        push.note_page(True, at_this_pc=False)                       # in front a moment ago, then locked
+        self.ask()
+        self.assertEqual(len(self.posted), 1)
+
+    def test_a_phone_locked_while_the_question_waits_is_told_then(self):
+        push.add_phone(self.subscription())
+        push.note_given("c1", False)
+        self.answers = [True, True, False]
+        self.ask()
+        self.assertEqual((self.asked, len(self.posted)), (3, 1))
+
+    def test_a_question_nobody_answers_is_sent_even_to_someone_there(self):
+        push.add_phone(self.subscription())
+        self.answers = [True] * 40
+        with mock.patch.object(push, "_APPROVAL_AFTER_S", 0.05), mock.patch.object(push, "_ASK_AGAIN_S", 0.02):
+            self.ask()
         self.assertEqual(len(self.posted), 1)
 
     def test_an_answered_approval_is_never_sent(self):
         push.add_phone(self.subscription())
-        self.idle = 5
+        self.meanwhile = [lambda: setattr(self, "waiting", [])]
         self.ask()
-        self.waiting, self.idle = [], 400
-        push._presence.tick()
         self.assertEqual(self.posted, [])
+
+    def test_a_push_service_out_of_reach_is_tried_again_but_not_forever(self):
+        push.add_phone(self.subscription())
+        self.answer = (503, "busy")
+        with mock.patch.object(push, "_error_store", mock.Mock()):
+            self.ask()
+        self.assertEqual(len(self.posted), push._RETRIES + 1)
 
     def finish(self, took=60.0, **message):
         push._running["c1"] = {"started": time.monotonic() - took, "text": "", "error": "", "stopped": False}
@@ -180,25 +230,81 @@ class PhonePushTests(unittest.TestCase):
 
     def test_an_app_left_in_front_on_an_empty_desk_is_nobody_looking(self):
         push.add_phone(self.subscription())
-        push.note_page("desktop", True, at_this_pc=True)             # its regular signal, mouse untouched for hours
+        push.note_page(True, at_this_pc=True)                        # its regular signal, mouse untouched for hours
         self.finish()
         self.assertEqual(len(self.posted), 1)
 
     def test_a_phone_with_the_app_open_is_not_told_what_it_shows(self):
         push.add_phone(self.subscription())
-        push.note_page("phone", True, at_this_pc=False)
+        self.answers = [True]                                        # still open: they saw it end
         self.finish()
-        push.note_page("phone", True, at_this_pc=False)              # still open: they saw it end
-        push.note_page("phone", False, at_this_pc=False)
-        push._presence.tick()
         self.assertEqual(self.posted, [])
 
     def test_a_phone_just_put_away_counts_as_away(self):
         push.add_phone(self.subscription())
-        push.note_page("phone", True, at_this_pc=False)
-        push.note_page("phone", False, at_this_pc=False)
+        push.note_page(True, at_this_pc=False)
+        push.note_page(False, at_this_pc=False)
+        time.sleep(0.02)
         self.finish()
         self.assertEqual(len(self.posted), 1)
+
+    def test_every_way_in_says_where_the_person_is(self):
+        handler = (ROOT / "accuretta/server/http_handler.py").read_text(encoding="utf-8")
+        self.assertEqual(handler.count("note_given("), 3)            # a message, a correction, an answer
+        self.assertIn("presence:ask", events._TRANSIENT_EVENT_TYPES)     # never replayed to a page that comes back
+        live = (ROOT / "web/ui/ui-live-events.js").read_text(encoding="utf-8")
+        self.assertLess(live.index('evt.type === "presence:ask"'), live.index("maybeAttachForeignTurn(evt);\n        if (handle"))
+
+    def test_how_far_a_phone_got_is_written_down(self):
+        errors = []
+        store = mock.Mock(record=lambda *a: errors.append(a))
+        with mock.patch.object(push, "_error_store", store):
+            push.note_step("add the icon", "iPhone OS 26_1")
+            self.assertTrue(push.note_step("opened from the icon")["setting_up"])   # the new icon carries on
+            push.note_step("stopped", "AbortError no answer", failed=True)
+            self.assertTrue(push.add_phone(self.subscription())["ok"])
+            self.assertFalse(push.note_step("opened from the icon")["setting_up"])  # and only until it's done
+            self.answer = (403, "BadJwtToken")
+            self.assertFalse(push.send_test(PHONE)["ok"])
+        steps = [s["step"] for s in push._load()["steps"]]
+        self.assertEqual(steps, ["add the icon", "opened from the icon", "stopped", "signed up", "opened from the icon", "refused"])
+        self.assertEqual([e[1] for e in errors], ["LockScreenNotification"] * 2)
+        for _ in range(60):
+            push.note_step("x" * 500, "y" * 5000)
+        self.assertLessEqual(push.STORE.stat().st_size, 20000)
+        self.assertEqual(len(push._load()["phones"]), 1)
+
+    def test_an_icon_made_long_ago_does_not_open_the_setting(self):
+        push.note_step("add the icon")
+        with mock.patch.object(push.time, "time", return_value=time.time() + push._SETTING_UP_S + 1):
+            self.assertFalse(push.note_step("opened from the icon")["setting_up"])
+
+
+class PublicRootsTests(unittest.TestCase):
+    def test_apples_root_is_known_even_if_windows_never_met_it(self):
+        """Windows stores a root when a Windows program first needs it; Python can't ask for it.
+        Without a list of its own, no message could reach an iPhone from most PCs."""
+        from accuretta.core import public_tls
+        for only in ("certifi", "pip._vendor.certifi"):
+            bare = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            self.assertEqual(bare.get_ca_certs(), [])
+            real = public_tls.importlib.import_module
+
+            def one(name):
+                if name != only:
+                    raise ImportError(name)
+                return real(name)
+            with self.subTest(source=only), mock.patch.object(public_tls.importlib, "import_module", one):
+                if not public_tls._add_public_roots(bare):
+                    self.skipTest(f"{only} is not on this PC")
+                names = {dict(x[0] for x in c["subject"]).get("commonName") for c in bare.get_ca_certs()}
+                self.assertIn("COMODO ECC Certification Authority", names)      # signs web.push.apple.com
+                self.assertIn("USERTrust RSA Certification Authority", names)   # and Apple's other servers
+
+    def test_certificates_are_still_checked(self):
+        from accuretta.core.public_tls import _public_source_tls
+        self.assertTrue(_public_source_tls().check_hostname)
+        self.assertEqual(_public_source_tls().verify_mode, ssl.CERT_REQUIRED)
 
 
 class PhonePageTests(unittest.TestCase):
@@ -216,11 +322,22 @@ class PhonePageTests(unittest.TestCase):
     def test_the_question_comes_straight_from_the_tap(self):
         page = (ROOT / "web/ui/ui-lock-notes.js").read_text(encoding="utf-8")
         flip = page[page.index("const flip ="):page.index("const step =")]
-        self.assertEqual(flip.count("await"), 2)
-        self.assertLess(flip.index("Notification.requestPermission()"), flip.index("signUp()"))
+        self.assertNotIn("await", flip[:flip.index("Notification.requestPermission()")])
+        self.assertLess(flip.index("Notification.requestPermission()"), flip.index("prepare()"))
+        self.assertLess(flip.index("prepare()"), flip.index("signUp(ready)"))
+
+    def test_no_step_can_wait_forever(self):
+        page = (ROOT / "web/ui/ui-lock-notes.js").read_text(encoding="utf-8")
+        for waits in ('api("/api/phone-push")', "navigator.serviceWorker.register(", "navigator.serviceWorker.ready", "pushManager.subscribe("):
+            line = next(l for l in page.splitlines() if waits in l)
+            with self.subTest(waits=waits):
+                self.assertIn("await within(", line)
 
     def test_the_installer_brings_the_package_it_needs(self):
-        self.assertRegex((ROOT / "tools/installer/requirements-installer.txt").read_text(encoding="utf-8"), r"(?m)^cryptography")
+        for name in ("requirements.txt", "tools/installer/requirements-installer.txt"):
+            packages = (ROOT / name).read_text(encoding="utf-8")
+            self.assertRegex(packages, r"(?m)^cryptography")
+            self.assertRegex(packages, r"(?m)^certifi")
 
 
 if __name__ == "__main__":

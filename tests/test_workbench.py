@@ -187,12 +187,54 @@ class WorkbenchContractTests(unittest.TestCase):
         self.assertIn("wbFinishLiveRow(lastRow, msg);", APP)
         self.assertIn("wbRenderStatusbar(speed, stateStr);", APP[APP.index("function renderStatus("):])
 
-    def test_new_session_keeps_the_dot_matrix(self):
+    def test_a_new_session_opens_with_the_logo_and_three_starts(self):
         welcome = APP[APP.index("function renderMessages()"):]
         welcome = welcome[:welcome.index("leaveWelcome();")]
-        self.assertIn('<svg class="wv-a"', welcome)
-        self.assertIn("window.AccDots.buildA(a", welcome)
-        self.assertIn("window.AccDots?.field.show();", welcome)
+        self.assertIn('<img class="wv-mark" src="/assets/brand/logo-mark-dark.png"', welcome)
+        self.assertIn("What are we building?", welcome)
+        self.assertIn("WELCOME_STARTS.map(", welcome)
+        self.assertNotIn("AccDots", welcome)
+        # a short window keeps the logo in sight
+        follow = APP[APP.index("function scrollToBottom("):]
+        self.assertRegex(follow[:follow.index("s.scrollTop =")], r'lastElementChild\?\.classList\.contains\("welcome-screen"\)\) \{[^}]*return; \}')
+
+    def test_a_reply_arrives_without_moving_the_page(self):
+        css = (bridge.ROOT / "web" / "css" / "design.css").read_text(encoding="utf-8")
+        # the room for the first line and the line under it is there from the start
+        self.assertIn("#app .bubble-meta.streaming { visibility: hidden; }", css)
+        self.assertIn(".bubble-col > .tool-stack:empty { display: none; }", css)
+        self.assertIn(":has(> .bubble.agent:is(.hidden, .over))", css)
+        # ... also while a note stands: that one is up in the plan or over the tools
+        self.assertIn(":not(:has(> .inline-approval-card))::after", css)
+        self.assertIn("#app .bubble.agent:not(.collapsing) { animation: none; }", css)
+        # nothing is said under a reply while it is written
+        self.assertNotIn(">Starting<", APP)
+        self.assertNotIn('class="typing"', APP)
+        self.assertEqual(APP.count('<div class="bubble-meta streaming"></div>'), 4)
+
+    def test_the_thinking_line_is_drawn_while_the_model_works(self):
+        # Every row that starts a reply, and every later word, goes through the same function.
+        self.assertNotIn("think-title shimmer", APP)
+        self.assertEqual(APP.count("sayThinking(agentRow.querySelector(\".think-line\"));"), 4)
+        self.assertIn("sayThinking(container, label || undefined);", APP)
+        self.assertIn("settleThinking(container, finalLabel);", APP)
+        say = APP[APP.index("function sayThinking("):APP.index("function settleThinking(")]
+        # one clock, so a new word never restarts the movement; still for people who ask for calm
+        self.assertIn("iterations: Infinity }).startTime = 0;", APP)
+        self.assertIn("thinkCalm?.matches", say)
+        # the lit copy is drawn from an attribute: the line's text is there once, not twice
+        self.assertIn("bright.dataset.c = letters[n]", say)
+        css = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")
+        self.assertIn(".think-lit { position: absolute; inset: 0;", css)
+        self.assertIn(".think-lit > span::before { content: attr(data-c); }", css)
+
+    def test_file_paths_stand_on_the_line_from_the_first_word(self):
+        css = (bridge.ROOT / "web" / "css" / "workbench.css").read_text(encoding="utf-8")
+        ref = css[css.index(".bubble code.wb-fref {"):]
+        self.assertNotIn("inline-flex", ref[:ref.index("}")])
+        # their icon comes with the text, not after the reply
+        paint = APP[APP.index("function paintStreamDelta("):]
+        self.assertIn("wbDecorateFileRefs(bubble);", paint[:paint.index("function showLiveSpeed(")])
 
     def test_composer_controls_are_wired(self):
         init = APP[APP.index("function wbInitComposer()"):]

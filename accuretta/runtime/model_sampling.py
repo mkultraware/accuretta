@@ -34,10 +34,10 @@ from accuretta.runtime.model_config import _models_config
 from accuretta.runtime.model_config import _proven_cfg
 from accuretta.runtime.model_config import _save_model_config
 from accuretta.runtime.model_inspect import inspect_model
-from accuretta.runtime.model_presets import _model_no_think_preset
-from accuretta.runtime.model_presets import _model_preset_entry
+from accuretta.runtime.model_recommended import recommended_sampling
 from accuretta.runtime.settings_update import _SAMPLING_KEYS
 from accuretta.runtime.settings_update import _SETTINGS_LOCK
+from accuretta.runtime.settings_update import _model_sampling_own_edits
 from accuretta.runtime.settings_update import _model_sampling_profile
 
 
@@ -96,11 +96,8 @@ def _model_no_tools_sampling(model_path: str = "") -> dict:
             model_path = str(get_settings().get("model_path") or "")
         except Exception:
             return {}
-    no_tools = _model_preset_entry(model_path)[2]
-    saved = (_models_config().get(model_path) or {}).get("sampling")
-    if isinstance(saved, dict):
-        no_tools = {k: v for k, v in no_tools.items() if k not in saved}
-    return no_tools
+    own = _model_sampling_own_edits(model_path)
+    return {k: v for k, v in recommended_sampling(model_path).no_tools.items() if k not in own}
 
 
 def _model_no_think_sampling(model_path: str = "") -> dict:
@@ -111,11 +108,19 @@ def _model_no_think_sampling(model_path: str = "") -> dict:
             model_path = str(get_settings().get("model_path") or "")
         except Exception:
             return {}
-    no_think = _model_no_think_preset(model_path)
-    saved = (_models_config().get(model_path) or {}).get("sampling")
-    if isinstance(saved, dict):
-        no_think = {k: v for k, v in no_think.items() if k not in saved}
-    return no_think
+    own = _model_sampling_own_edits(model_path)
+    return {k: v for k, v in recommended_sampling(model_path).no_think.items() if k not in own}
+
+
+def _model_keeps_its_sampling(model_path: str = "") -> bool:
+    """True when the maker's own values are known, so a turn with tools runs on them
+    instead of the general agentic clamp."""
+    if not model_path:
+        try:
+            model_path = str(get_settings().get("model_path") or "")
+        except Exception:
+            return False
+    return bool(recommended_sampling(model_path).sampling)
 
 
 def _apply_model_sampling(model_path: str) -> str:

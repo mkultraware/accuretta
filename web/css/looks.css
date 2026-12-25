@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* What a theme changes besides its colours: the typefaces, which corners of the
+   scale it uses, and how a surface is drawn. It never touches the spacing, the
+   sizes, where a part sits, or how readable the text is. The colours are in
+   colors_and_type.css; Showcase's scene behind an empty chat is in showcase.css. */
+
+/* small labels set as captions on a drawing */
+:is([data-theme="showcase"], [data-theme^="aperture"], [data-theme="cartograph"]) :is(#sidebar :is(.sb-section-toggle, .sb-section-label, .sb-section-toggle *), #app .bubble-meta, #app .md-table th, #settings-drawer .settings-section-title, #settings-drawer .settings-pages-group, .settings-panel .usage-kpis article > span, .wb-menu-label, .menu-label, .so-sub) { font-family: var(--font-mono); text-transform: uppercase; }
+
+/* ---- Dim: tone in place of lines ---- */
+[data-theme="dim"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card, #app #chat-inner .code-card, #app .strip-stack .strip-front.strip-open > .strip-body, .so-note) { border-color: transparent; background: var(--float); }
+[data-theme="dim"] :is(#app > #sidebar, #app > .center > .topbar, #sidebar .sb-bottom, .wb-statusbar) { border-color: transparent; }
+[data-theme="dim"] body.wb-composer #app .composer-wrap > .composer { background: var(--float); }
+
+/* ---- Retro: every raised part has a lit top edge and a dark bottom one ---- */
+[data-theme="retro"] { --bevel: inset 0 1px rgb(255 255 255 / .45), inset 0 -1px rgb(20 10 30 / .28); }
+[data-theme="retro"] :is(.btn, .iac-btn):not(.ghost, .plain, .iac-btn-deny, :disabled), [data-theme="retro"] :is(.sb-views, .preview-toggle, .seg) button:is(.active, [aria-pressed="true"], [aria-selected="true"]),
+[data-theme="retro"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card, #app #chat-inner .code-card, #app .bubble.user, #app .strip-stack .strip-front.strip-open > .strip-body),
+[data-theme="retro"] body.wb-composer #app .composer-wrap > .composer { box-shadow: var(--bevel); }
+[data-theme="retro"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card), [data-theme="retro"] body.wb-composer #app .composer-wrap > .composer { background: var(--float); }
+
+/* ---- Opal: a second, thinner ring round the message box, and the corner of what you said ---- */
+[data-theme="opal"] body.wb-composer #app .composer-wrap > .composer { outline: 1px solid var(--line); outline-offset: 2px; background: var(--side); }
+[data-theme="opal"] #app .bubble.user { border-radius: var(--r16) var(--r16) var(--r4) var(--r16); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* ---- Showcase: one sheet of clay, lines of light, panes of glass ---- */
+[data-theme="showcase"] { --line: rgb(255 255 255 / .55); --glass: rgb(252 220 227 / .36); --glass-edge: inset 0 0 0 1px rgb(255 255 255 / .62); }
+[data-theme="showcase"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card, #app #chat-inner .code-card, #app .strip-stack .strip-front.strip-open > .strip-body) { border-color: transparent; background: var(--glass); box-shadow: var(--glass-edge); }
+[data-theme="showcase"] :is(#app .bubble.user, #sidebar .chatrow.wb-row.active, #settings-drawer .settings-pages button.is-current, #app .wb-tab.active), [data-theme="showcase"] :is(.sb-views, .preview-toggle, .seg) button:is(.active, [aria-pressed="true"], [aria-selected="true"]) { background: var(--glass); box-shadow: var(--glass-edge); }
+[data-theme="showcase"] body.wb-composer #app .composer-wrap > .composer { border-color: transparent; background: var(--glass); box-shadow: var(--glass-edge); outline: 1px solid rgb(255 255 255 / .4); outline-offset: -5px; -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); }
+[data-theme="showcase"] body.wb-composer #app .composer-wrap > .composer:focus-within { background: rgb(255 255 255 / .4); box-shadow: inset 0 0 0 1px #fff; }
+
+/* ---- Neumorphic: one material, pushed out or pressed in. A field keeps an edge you can see. ---- */
+[data-theme="neumorphic"] { --out: 4px 4px 8px rgb(163 177 198 / .6), -2px -2px 6px rgb(255 255 255 / .9); --in: inset 2px 2px 4px rgb(163 177 198 / .6), inset -2px -2px 4px rgb(255 255 255 / .9); }
+[data-theme="neumorphic"] :is(.btn, .iac-btn):not(.ghost, .plain, .iac-btn-deny, .accent, .primary, .iac-btn-approve, :disabled), [data-theme="neumorphic"] :is(.sb-views, .preview-toggle, .seg) button:is(.active, [aria-pressed="true"], [aria-selected="true"]),
+[data-theme="neumorphic"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card, #app #chat-inner .code-card, #app .bubble.user, #sidebar .sb-theme, #app .strip-stack .strip-front.strip-open > .strip-body) { border-color: transparent; background: var(--ground); box-shadow: var(--out); }
+[data-theme="neumorphic"] #sidebar .sb-theme { border-radius: var(--r8); }
+[data-theme="neumorphic"] #app.sidebar-collapsed #sidebar .sb-theme { box-shadow: none; }
+[data-theme="neumorphic"] :is(.btn:is(.accent, .primary), .iac-btn-approve):not(:disabled) { box-shadow: var(--out); }
+[data-theme="neumorphic"] :is(.sb-views, .preview-toggle, .seg), [data-theme="neumorphic"] :is(#sidebar #btn-search-sessions, #sidebar .chatrow.wb-row.active, #settings-drawer .settings-pages button.is-current, #app .wb-tab.active, #settings-drawer .form-row > :is(select, input[type="text"], input[type="number"], input[type="password"])), [data-theme="neumorphic"] body.wb-composer #app .composer-wrap > .composer { background: var(--ground); box-shadow: var(--in); }
+
+/* ---- Amaranth: a marker beside what is chosen ---- */
+[data-theme="amaranth"] :is(#sidebar .chatrow.wb-row.active, #settings-drawer .settings-pages button.is-current) { border-radius: var(--r4); box-shadow: inset 2px 0 var(--accent-ink); }
+[data-theme="amaranth"] #app .wb-tab.active { border-radius: var(--r4); box-shadow: inset 0 -2px var(--accent-ink); }
+
+/* ---- Aperture: a straight right edge on what you said, one short line under what is open ---- */
+[data-theme^="aperture"] #app .bubble.user { border-radius: var(--r16) 0 var(--r16) var(--r16); box-shadow: inset 0 0 0 1px var(--line), inset -3px 0 var(--accent); }
+[data-theme^="aperture"] #app .wb-tab.active { position: relative; border-radius: 0; background: none; }
+[data-theme^="aperture"] #app .wb-tab.active::after { content: ""; position: absolute; left: 12px; bottom: 0; width: 24px; height: 2px; background: var(--accent); }
+
+/* ---- Atelier: a gold thread at the top of a list ---- */
+[data-theme="atelier"] :is(#app .welcome-v2 .wv-list, #settings-drawer .settings-section-content, #settings-drawer .settings-savebar, .so-rows, #app #chat-inner .turn-changes .tc-files, #sidebar .sb-bottom) { border-top-color: var(--accent); }
+
+/* ---- Soft: stitched lines, cloth laid on cloth ---- */
+[data-theme="soft"] :is(#app > #sidebar, #app .topbar, #sidebar .sb-bottom, .wb-statusbar, .preview-head, #app .md-table :is(th, td), #app .welcome-v2 :is(.wv-list, .wv-row), .so-rows, .so-row, #settings-drawer :is(.settings-tools, .settings-section-content, .form-row, .settings-savebar), #app #chat-inner .turn-changes :is(.tc-files, .tc-file)) { border-style: dashed; }
+[data-theme="soft"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card, #app #chat-inner .code-card, #app .strip-stack .strip-front.strip-open > .strip-body) { border: 1px dashed var(--edge); background: var(--float); }
+[data-theme="soft"] body.wb-composer #app .composer-wrap > .composer { background: var(--float); }
+
+/* ---- Pastel: round where the others are square ---- */
+[data-theme="pastel"] :is(.wb-mdot, .wb-sb-led, .mcp-dot, .btn-perms-dot, .dot, .backend-dot, .sb-sec-count, .so-dots i, #app #chat-inner #plan-panel .plan-dots > i) { border-radius: var(--round); }
+[data-theme="pastel"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card, #app #chat-inner .code-card, #app .strip-stack .strip-front.strip-open > .strip-body) { border-radius: var(--r16); background: var(--float); }
+[data-theme="pastel"] :is(#sidebar :is(.chatrow.wb-row, .workspace-nav-action, .sb-link, .sb-usage, .wb-group-head), #settings-drawer .settings-pages button, .wb-menu-item, .mm-item) { border-radius: var(--r16); }
+
+/* ---- Cartograph: the plan is a route ---- */
+[data-theme="cartograph"] #app .bubble.user { border-radius: var(--r16) var(--r4) var(--r16) var(--r16); }
+[data-theme="cartograph"] #app #chat-inner #plan-panel:not(.d-plan-minimized) .plan-step:not(:last-child)::after { content: ""; position: absolute; left: 7px; top: 27px; height: 10px; border-left: 2px dotted var(--edge); }
+[data-theme="cartograph"] #app #chat-inner #plan-panel:not(.d-plan-minimized) .plan-steps > .work-note:not(:last-child) { background: linear-gradient(var(--edge) 2px, transparent 0) 7px 4px / 2px 4px repeat-y; }
+[data-theme="cartograph"] :is(.btn, .iac-btn, .iconbtn, .sb-views, .preview-toggle, .seg, #app .wb-tab, #sidebar :is(.chatrow.wb-row, .workspace-nav-action, .sb-link, .sb-usage, .wb-group-head), #settings-drawer .settings-pages button, #settings-drawer .form-row > :is(select, input)) { border-radius: var(--r4); }
+[data-theme="cartograph"] #settings-drawer .form-row > input[type="checkbox"] { border-radius: var(--round); }
+
+/* ---- Folio: pages, with two corners turned ---- */
+[data-theme="folio"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card, #app #chat-inner .code-card, #app .strip-stack .strip-front.strip-open > .strip-body, .modal, .workflow-dialog), [data-theme="folio"] body.wb-composer #app .composer-wrap > .composer { border-radius: var(--r4) var(--r16) var(--r4) var(--r16); }
+[data-theme="folio"] :is(.btn, .iac-btn) { border-radius: var(--r4) var(--r8) var(--r4) var(--r8); }
+[data-theme="folio"] #app .bubble.user { border-radius: var(--r16) var(--r16) var(--r4) var(--r16); }
+[data-theme="folio"] :is(#sidebar .chatrow.wb-row.active, #settings-drawer .settings-pages button.is-current) { border-radius: var(--r4) var(--r16) var(--r16) var(--r4); box-shadow: inset 2px 0 var(--accent); }
+[data-theme="folio"] :is(#app #chat-inner #plan-panel, #app #chat-inner .inline-approval-card), [data-theme="folio"] body.wb-composer #app .composer-wrap > .composer { background: var(--float); }
+
+/* a finished plan is one plain line, whatever a theme makes its card of */
+[data-theme] #app #chat-inner #plan-panel.plan-complete { border: 0; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }

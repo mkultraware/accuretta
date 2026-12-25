@@ -162,7 +162,7 @@ def tool_switch_execution_target(args: dict) -> dict:
             return {
                 "error": "A paired Mac alias is only unambiguous when exactly one ready Mac exists.",
                 "available_targets": [
-                    {"id": "host", "label": "Inference PC"},
+                    {"id": "host", "label": "This PC"},
                     *[{"id": str(row.get("id") or ""), "label": str(row.get("label") or "Paired Mac")}
                       for row in remotes],
                 ],
@@ -175,7 +175,7 @@ def tool_switch_execution_target(args: dict) -> dict:
             return {
                 "error": f"Unknown or unavailable execution target: {requested}",
                 "available_targets": [
-                    {"id": "host", "label": "Inference PC"},
+                    {"id": "host", "label": "This PC"},
                     *[{"id": str(row.get("id") or ""), "label": str(row.get("label") or "Paired Mac")}
                       for row in remotes],
                 ],
@@ -184,8 +184,8 @@ def tool_switch_execution_target(args: dict) -> dict:
     previous = _selected_execution_target(chat_id)
     if previous != resolved and not _user_explicitly_requested_execution_target(resolved, machine):
         previous_machine = _remote_machine(previous) if previous != "host" else None
-        previous_label = str((previous_machine or {}).get("label") or "Inference PC")
-        next_label = str((machine or {}).get("label") or "Inference PC")
+        previous_label = str((previous_machine or {}).get("label") or "This PC")
+        next_label = str((machine or {}).get("label") or "This PC")
         approval = request_approval(
             title="Switch command target",
             command=f"{previous_label} -> {next_label}",
@@ -204,7 +204,7 @@ def tool_switch_execution_target(args: dict) -> dict:
             }
     current = dict(_client_context_by_chat.get(chat_id) or {})
     current["execution_target"] = resolved
-    current["target_label"] = str(machine.get("label") or "Paired Mac") if machine else "Inference PC"
+    current["target_label"] = str(machine.get("label") or "Paired Mac") if machine else "This PC"
     _client_context_by_chat[chat_id] = current
     if resolved != "host":
         _unlock_bundle(chat_id, "remote")

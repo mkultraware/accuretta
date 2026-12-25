@@ -81,13 +81,13 @@ class PhonePageTests(unittest.TestCase):
     PHONE = read("web/css/phone.css")
 
     def test_the_start_screen_shows_notices(self):
-        self.assertIn("body.m-now #app .composer-wrap > .composer-projects:not(:has(.strip-front.notifications)) { display: none", self.PHONE)
-        self.assertIn(".composer-wrap:has(> .composer-projects .strip-front.notifications) { z-index: 3; }", self.PHONE)
+        # an empty chat hides the strip above the box, except while it has something to say
+        self.assertIn(".composer-wrap > .composer-projects:not(.inbox-on) { display: none; }", self.PHONE)
 
     def test_your_own_words_use_the_pages_colour(self):
-        rule = self.PHONE.split(".bubble.user :is(p, li, strong, em, span, a, code, pre)")[1].split("}")[0]
-        self.assertIn("color: inherit !important", rule)
-        self.assertIn("-webkit-text-fill-color: currentColor !important", rule)
+        rule = read("web/css/design.css").split("#app .bubble.user :is(p, strong, em, span, li, h1, h2, h3)")[1].split("}")[0]
+        self.assertIn("color: var(--mine-ink)", rule)
+        self.assertIn("-webkit-text-fill-color: currentColor", rule)
 
     def test_a_long_name_gives_way_to_the_buttons_beside_it(self):
         desk = read("web/css/workbench.css")

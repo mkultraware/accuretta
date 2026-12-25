@@ -13,8 +13,8 @@ from _sandbox import sandbox_user_files
 
 
 SAGE = r"D:\MODELS\Sage-A1.5-Q4_K_M.gguf"
-QWEN = r"D:\MODELS\Qwen3.6-27B-UD-Q3_K_XL.gguf"
-QWEN_SAMPLING = {"temperature": 0.5, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
+UNKNOWN = r"D:\MODELS\Homemade-27B-Q3_K_XL.gguf"      # nothing recommended is known
+YOUR_SAMPLING = {"temperature": 0.5, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
                  "repeat_penalty": 1.1, "presence_penalty": 0, "frequency_penalty": 0}
 
 
@@ -25,7 +25,7 @@ class _Store(unittest.TestCase):
         store_patch = bridge_patch("MODELS_CONFIG_FILE", tmp / "models_config.json")
         store_patch.start()
         self.addCleanup(store_patch.stop)
-        bridge.SETTINGS_FILE.write_text(json.dumps({**QWEN_SAMPLING, "model_path": QWEN}), encoding="utf-8")
+        bridge.SETTINGS_FILE.write_text(json.dumps({**YOUR_SAMPLING, "model_path": UNKNOWN}), encoding="utf-8")
 
     def sampling(self):
         s = bridge.get_settings()
@@ -48,19 +48,19 @@ class SamplingSwapTests(_Store):
         self.assertEqual(self.sampling()["temperature"], 1.0)
         self.assertEqual(self.sampling()["presence_penalty"], 1.5)
         self.assertEqual(self.sampling()["top_k"], 20)
-        self.assertEqual(bridge.get_settings()["sampling_baseline"], QWEN_SAMPLING)
-        self.assertEqual(bridge._apply_model_sampling(QWEN), "baseline")
-        self.assertEqual(self.sampling(), QWEN_SAMPLING)
+        self.assertEqual(bridge.get_settings()["sampling_baseline"], YOUR_SAMPLING)
+        self.assertEqual(bridge._apply_model_sampling(UNKNOWN), "baseline")
+        self.assertEqual(self.sampling(), YOUR_SAMPLING)
         self.assertNotIn("sampling_baseline", bridge.get_settings())
 
     def test_switching_between_profiled_models_keeps_first_baseline(self):
         bridge._apply_model_sampling(SAGE)
         bridge._apply_model_sampling(SAGE.replace("Q4_K_M", "Q8_0"))
-        self.assertEqual(bridge.get_settings()["sampling_baseline"], QWEN_SAMPLING)
+        self.assertEqual(bridge.get_settings()["sampling_baseline"], YOUR_SAMPLING)
 
     def test_no_profile_and_no_baseline_changes_nothing(self):
-        self.assertEqual(bridge._apply_model_sampling(QWEN), "")
-        self.assertEqual(self.sampling(), QWEN_SAMPLING)
+        self.assertEqual(bridge._apply_model_sampling(UNKNOWN), "")
+        self.assertEqual(self.sampling(), YOUR_SAMPLING)
 
     def test_edit_while_sage_loaded_is_remembered_for_sage_only(self):
         bridge._apply_model_sampling(SAGE)
@@ -70,9 +70,9 @@ class SamplingSwapTests(_Store):
         # The settings form posts every slider; only temperature changed.
         bridge.update_settings({**self.sampling(), "temperature": 0.8})
         self.assertEqual(bridge._models_config()[SAGE]["sampling"], {"temperature": 0.8})
-        self.assertEqual(bridge.get_settings()["sampling_baseline"], QWEN_SAMPLING)
-        bridge._apply_model_sampling(QWEN)
-        self.assertEqual(self.sampling(), QWEN_SAMPLING)
+        self.assertEqual(bridge.get_settings()["sampling_baseline"], YOUR_SAMPLING)
+        bridge._apply_model_sampling(UNKNOWN)
+        self.assertEqual(self.sampling(), YOUR_SAMPLING)
         bridge._apply_model_sampling(SAGE)
         self.assertEqual(self.sampling()["temperature"], 0.8)
         self.assertEqual(self.sampling()["presence_penalty"], 1.5)
@@ -130,7 +130,7 @@ class VerificationTests(unittest.TestCase):
 
     def test_plain_qwen_template_is_not_detected(self):
         with self._meta("{%- if enable_thinking is defined and enable_thinking is false %}"):
-            self.assertFalse(bridge._template_supports_verification(QWEN, props={}))
+            self.assertFalse(bridge._template_supports_verification(UNKNOWN, props={}))
 
     def test_wanted_follows_mode_and_effort(self):
         with self._meta(SAGE_TEMPLATE), bridge_patch("_llama_props_data", return_value={}):
@@ -140,7 +140,7 @@ class VerificationTests(unittest.TestCase):
             self.assertFalse(bridge._verification_wanted({"verification_mode": "off"}, "high", SAGE))
         bridge._VERIFY_CAP_CACHE.clear()
         with self._meta("plain"), bridge_patch("_llama_props_data", return_value={}):
-            self.assertFalse(bridge._verification_wanted({"verification_mode": "on"}, "high", QWEN))
+            self.assertFalse(bridge._verification_wanted({"verification_mode": "on"}, "high", UNKNOWN))
 
 
 class ToolGatingTests(_Store):

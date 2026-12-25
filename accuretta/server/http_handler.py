@@ -61,7 +61,10 @@ from accuretta.agent.rt_program_reader import _rt_read_program
 from accuretta.agent.skill_load import tool_load_skill
 from accuretta.agent.skills import _skills_catalog
 from accuretta.agent.system_prompt import SYSTEM_CONTEXT_FILE
+from accuretta.agent.project_rules import project_rules
+from accuretta.agent.steady_head import hold_prompt_head
 from accuretta.agent.system_prompt import _client_context_prompt
+from accuretta.agent.system_prompt import active_project_prompt
 from accuretta.agent.system_prompt import build_system_prompt
 from accuretta.agent.system_prompt import ensure_system_context
 from accuretta.agent.system_prompt import rescan_system_context
@@ -164,7 +167,9 @@ from accuretta.server.chat_purge import purge_deleted_chat
 from accuretta.server.model_load import load_model
 from accuretta.server.model_load import load_status
 from accuretta.server.phone_push import add_phone
+from accuretta.server.phone_push import note_given
 from accuretta.server.phone_push import note_page
+from accuretta.server.phone_push import note_step
 from accuretta.server.phone_push import push_info
 from accuretta.server.phone_push import remove_phone
 from accuretta.server.phone_push import send_test
@@ -172,6 +177,7 @@ from accuretta.server.setup_run import setup_progress
 from accuretta.server.setup_run import start_setup
 from accuretta.server.setup_run import stop_setup
 from accuretta.runtime.gpu_detect import detect_vram_gb
+from accuretta.runtime import kv_disk
 from accuretta.runtime.llama_bin import llama_knows_arch
 from accuretta.runtime.llama_bin import llama_lacks
 from accuretta.runtime.llama_update import llama_update_status
@@ -221,6 +227,7 @@ from accuretta.runtime.sandbox_setup import sandbox_selftest
 from accuretta.runtime.sandbox_setup import start_sandbox_setup
 from accuretta.runtime.sandbox_state import SANDBOX_STATE_FILE
 from accuretta.runtime.sandbox_state import wsl_probe
+from accuretta.runtime.settings_update import sampling_info
 from accuretta.runtime.settings_update import update_settings
 from accuretta.runtime.setup_scan import setup_scan
 from accuretta.runtime.setup_state import mark_setup
@@ -403,6 +410,7 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-task-progress.js",
     "web/ui/ui-change-rollup.js",
     "web/ui/ui-streaming-fade.js",
+    "web/ui/ui-steady.js",
     "web/ui/ui-work-note.js",
     "web/ui/ui-finish-batch.js",
     "web/ui/ui-reveal-pacing.js",
@@ -460,11 +468,11 @@ STATIC_WHITELIST = {
     *UI_SECTION_FILES,
     "web/js/bridge-client.js", "web/js/preview-runtime.js",
     "index.html", "web/js/app.js", "web/js/appearance.js", "web/css/app.css",
-    "web/css/workspace-shell.css", "web/css/colors_and_type.css", "web/js/glyph-field.js",
+    "web/css/workspace-shell.css", "web/css/colors_and_type.css",
     "web/js/research-ui.js", "web/css/research-ui.css", "web/js/dropdown-menus.js",
     "web/js/agent-orb.js",
     "web/css/ui-refresh.css", "web/css/ui-pass.css",
-    "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/opal.css",
+    "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/design.css", "web/css/looks.css",
     "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js", "web/css/phone.css",
     "web/css/setup.css", "web/css/step-card.css", "web/css/security.css",
     "web/js/push-worker.js",
@@ -815,8 +823,8 @@ class Handler(BaseHTTPRequestHandler):
             "index.html", "web/js/app.js", "web/js/appearance.js", "web/css/app.css",
             "web/css/workspace-shell.css", "web/css/colors_and_type.css",
             "web/js/research-ui.js", "web/css/research-ui.css", "web/js/dropdown-menus.js",
-            "web/js/glyph-field.js", "web/js/agent-orb.js", "web/css/ui-refresh.css", "web/css/ui-pass.css",
-            "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/opal.css",
+            "web/js/agent-orb.js", "web/css/ui-refresh.css", "web/css/ui-pass.css",
+            "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/design.css", "web/css/looks.css",
             "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js", "web/css/phone.css",
             "web/css/setup.css", "web/css/step-card.css", "web/css/security.css",
             "accuretta-notch.html", "web/js/notch-wire.js", "web/js/notch-markdown.js",
@@ -1140,7 +1148,8 @@ class Handler(BaseHTTPRequestHandler):
             name = urllib.parse.unquote(p[len("/api/model-info/"):])
             return self._send_json(200, recommended_settings(name))
         if p == "/api/settings":
-            return self._send_json(200, get_settings())
+            cur = get_settings()
+            return self._send_json(200, {**cur, "sampling_info": sampling_info(cur)})
         if p == "/api/phone-push":
             return self._send_json(200, push_info())
         if p == "/api/client-context":
@@ -1698,7 +1707,7 @@ class Handler(BaseHTTPRequestHandler):
             if not client_id or len(client_id) > 64:
                 return self._send_json(400, {"error": "presence id required"})
             _presence_notify.note_web(client_id, body.get("focused") is True)
-            note_page(client_id, body.get("focused") is True, self._from_this_pc())
+            note_page(body.get("focused") is True, self._from_this_pc())
             snapshot = _presence_notify.presence()
             snapshot["ok"] = True
             return self._send_json(200, snapshot)
@@ -1708,6 +1717,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200 if result["ok"] else 400, result)
         if p == "/api/phone-push/off":
             return self._send_json(200, remove_phone(body.get("endpoint")))
+        if p == "/api/phone-push/step":
+            return self._send_json(200, note_step(body.get("step"), body.get("detail"), failed=body.get("failed") is True))
         if p == "/api/phone-push/test":
             return self._send_json(200, send_test(body.get("endpoint")))
         if p == "/api/ui/open-chat":
@@ -1737,7 +1748,7 @@ class Handler(BaseHTTPRequestHandler):
                 # live-apply the overlay toggle without a bridge restart
                 notch_sync()
             broadcast_event({"type": "settings:update"})
-            return self._send_json(200, cur)
+            return self._send_json(200, {**cur, "sampling_info": sampling_info(cur)})
         if p == "/api/remote/serve/enable":
             result = enable_tailscale_serve()
             return self._send_json(200 if result.get("ok") else 500, result)
@@ -2175,6 +2186,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, chats["chats"][cid])
             return self._send_json(404, {"error": "not found"})
         if p == "/api/approvals/decide":
+            asked = next((a for a in list_approvals() if a.get("id") == body.get("id")), None)
+            if asked and asked.get("chat_id"):
+                note_given(str(asked["chat_id"]), self._from_this_pc())
             ok = decide_approval(body.get("id") or "", body.get("decision") or "deny",
                                  always=bool(body.get("always")))
             return self._send_json(200 if ok else 404, {"ok": ok})
@@ -2257,6 +2271,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Thinking off and a 45 s wait; if the model can't answer in time the
                 # summary comes from the chat itself, so Save & Close always closes
                 # (see shutdown_summary).
+                try:
+                    kv_disk.save_before_close()   # the summary takes the chat's place in the model
+                except Exception:
+                    pass
                 summary, tags, _ = summarize_session(body.get("messages") or [], get_settings(), llama_post)
                 if summary:
                     try:
@@ -2309,6 +2327,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(400, {"error": "Invalid task update"})
             if images and not _llama.is_vision_capable():
                 return self._send_json(400, {"error": "The current model cannot read images. Send text or a file instead."})
+            note_given(cid, self._from_this_pc())
             status = _steering.submit(cid, {"id": message_id, "text": text, "images": images})
             return self._send_json(409 if status == "inactive" else 429 if status == "full" else 200,
                                    {"status": status})
@@ -2618,6 +2637,7 @@ class Handler(BaseHTTPRequestHandler):
         reasoning_effort = _normalize_effort_choice(_effort)
         client_ctx = _handler_client_context(self, body.get("client_context"))
         _client_context_by_chat[chat_id] = client_ctx
+        note_given(chat_id, self._from_this_pc())
         if client_ctx.get("execution_target") != "host":
             _unlock_bundle(chat_id, "remote")
         # Bare "/goal" (or "/goal off") with no task: a latch toggle, not a
@@ -2778,6 +2798,11 @@ class Handler(BaseHTTPRequestHandler):
                 _note_user_words(chat_id, user_text)
             _update_task_anchor(chat, user_text)
         client_ctx["_user_text"] = user_text
+        # The date and device block this chat started with stay in its system
+        # prompt; a later day or another device is told in this message, so the
+        # chat before it is not read again (steady_head).
+        prompt_head = hold_prompt_head(chat, _client_context_prompt(client_ctx),
+                                       active_project_prompt(chat), project_rules(chat))
         chat["updated"] = int(time.time())
         save_json(CHATS_FILE, chats)
 
@@ -2895,8 +2920,12 @@ class Handler(BaseHTTPRequestHandler):
         # earlier in the session.
         _set_current_chat(chat_id)
         system_prompt = build_system_prompt(include_tools=use_tools, chat_mode=mode,
-                                            include_tool_list=not native_tools)
-        system_prompt += "\n\n" + _client_context_prompt(client_ctx)
+                                            include_tool_list=not native_tools,
+                                            date_text=prompt_head["date"],
+                                            project_text=prompt_head["project"],
+                                            rules_text=prompt_head["rules"])
+        if prompt_head["device"]:
+            system_prompt += "\n\n" + prompt_head["device"]
         if not research_id:
             system_prompt += _security_investigation_prompt(chat)
         if research_id:

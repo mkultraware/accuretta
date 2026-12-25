@@ -28,7 +28,8 @@ def call(name, args, finish="tool_calls", text=""):
 
 
 def run_turn(script, *, settings=None, use_tools=True):
-    """Drive run_chat_turn with one scripted reply per request: a call() or a text."""
+    """Drive run_chat_turn with one scripted reply per request: a call(), a text, or a
+    list of the server's own deltas."""
     requests, events, ran, broken = [], [], [], []
 
     class Response:
@@ -41,6 +42,10 @@ def run_turn(script, *, settings=None, use_tools=True):
                 for i in range(0, len(step), 40):
                     yield ("data: " + json.dumps({"choices": [{"delta": {"content": step[i:i + 40]}}]})).encode()
                 finish = "stop"
+            elif isinstance(step, list):
+                for delta in step:
+                    yield ("data: " + json.dumps({"choices": [{"delta": delta}]})).encode()
+                finish = "tool_calls"
             else:
                 for i in range(0, max(1, len(step["args"])), 400):
                     fn = {"arguments": step["args"][i:i + 400]}

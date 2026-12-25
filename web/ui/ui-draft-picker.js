@@ -148,6 +148,41 @@ window.Acc.sections["draft-picker"] = ({
     }
   }
 
+  // Where the model's sampling settings come from, and what was shown for them: a save
+  // sends only the ones changed here, so a window left open over a model switch can't
+  // give the new model the old one's values.
+  const SAMPLING_FIELDS = {
+    temperature: ["#set-temp", "temperature", 0.5], top_p: ["#set-topp", "top-p", 0.9],
+    top_k: ["#set-topk", "top-k", 40], min_p: ["#set-minp", "min-p", 0.05],
+    repeat_penalty: ["#set-repeat", "repetition penalty", 1.1],
+    presence_penalty: ["#set-presence", "presence penalty", 0],
+    frequency_penalty: ["#set-frequency", "frequency penalty", 0],
+  };
+  let shownSampling = {};
+  function fillSampling(s) {
+    shownSampling = {};
+    for (const [key, [id, , usual]] of Object.entries(SAMPLING_FIELDS)) {
+      const input = $(id);
+      if (!input) continue;
+      input.value = s[key] ?? usual;
+      shownSampling[key] = Number(input.value);
+    }
+    const line = $("#sampling-source"), back = $("#btn-sampling-recommended");
+    if (!line || !back) return;
+    const info = s.sampling_info || {}, edited = (info.edited || []).map(k => SAMPLING_FIELDS[k]?.[1]).filter(Boolean);
+    const model = String(info.model || "").replace(/(-\d{5}-of-\d{5})?\.gguf$/i, "");
+    const known = Object.keys(info.recommended || {}).length > 0;
+    line.textContent = !model ? "Load a model to see what its maker recommends."
+      : !known ? `The maker's values for ${model} aren't known, so the ones below are used.`
+      : edited.length ? `You changed ${new Intl.ListFormat("en").format(edited)} for ${model}.`
+      : `In use for ${model}.`;
+    back.hidden = !known || !edited.length;
+    back.onclick = async () => {
+      fillSampling(await saveSettings({ ...info.recommended }));
+      controlFeedback(back, "In use");
+    };
+  }
+
   function populateSettingsForm() {
     $("#set-offline-mode").checked = !!state.settings.offline_mode;
     $("#offline-status").textContent = !!state.settings.offline_mode !== !!state.settings.offline_active
@@ -165,7 +200,7 @@ window.Acc.sections["draft-picker"] = ({
       const list = state.modelsList || [];
       const loaded = state.loadedModel || s.model_path || "";
       if (!list.length) {
-        const msg = state.modelsError || "pick a models folder above";
+        const msg = state.modelsError || "Choose a models folder above";
         modelSel.innerHTML = `<option value="">(${esc(msg)})</option>`;
       } else {
         for (const m of list) {
@@ -182,14 +217,14 @@ window.Acc.sections["draft-picker"] = ({
     const hint = $("#set-model-hint");
     if (hint) {
       if (state._reloading) {
-        hint.textContent = "reloading — new flags applying to llama-server…";
+        hint.textContent = "Reloading — new flags applying to llama-server…";
       } else if (state.llamaRunning && state.loadedModel) {
         const name = state.loadedModel.split(/[\\/]/).pop();
-        hint.textContent = `loaded: ${name}`;
+        hint.textContent = `Loaded: ${name}`;
       } else if (state.modelsDir) {
         hint.textContent = `${(state.modelsList || []).length} model(s) in ${state.modelsDir}`;
       } else {
-        hint.textContent = "selecting a model loads it into llama-server.";
+        hint.textContent = "Selecting a model loads it into llama-server.";
       }
     }
     const visionSel = $("#set-vision");
@@ -261,13 +296,7 @@ window.Acc.sections["draft-picker"] = ({
     if (draftModel) draftModel.value = s.spec_draft_model || "";
     syncSpecDraftSelection();
     refreshSpecDrafts();
-    fill("#set-temp", s.temperature);
-    fill("#set-topp", s.top_p);
-    fill("#set-topk", s.top_k ?? 40);
-    fill("#set-minp", s.min_p ?? 0.05);
-    fill("#set-repeat", s.repeat_penalty ?? 1.1);
-    fill("#set-presence", s.presence_penalty ?? 0);
-    fill("#set-frequency", s.frequency_penalty ?? 0);
+    fillSampling(s);
     $("#sw-thinking")?.classList.toggle("on", s.enable_thinking !== false);
     fill("#set-think-budget", s.thinking_budget ?? 2048);
     syncThinkingBudgetControl();
@@ -331,14 +360,14 @@ window.Acc.sections["draft-picker"] = ({
         if (!r.have_uiautomation) missing.push("uiautomation");
         if (!r.have_pygetwindow) missing.push("pygetwindow");
         badge.textContent = r.blind_control_ready
-          ? `blind control ready · ${r.vision_ready ? "vision active" : "vision optional"}`
-          : `blind control unavailable${missing.length ? ` · pip install ${missing.join(" ")}` : ""}`;
-        badge.style.color = r.blind_control_ready ? "var(--mint-3)" : "var(--danger)";
+          ? `Ready without vision, ${r.vision_ready ? "vision is on too" : "vision is optional"}`
+          : `Not ready${missing.length ? `, install ${missing.join(" and ")} with pip` : ""}`;
+        badge.style.color = r.blind_control_ready ? "var(--quiet)" : "var(--bad)";
       }
       const ps = $("#desktop-panic-state");
       if (ps) {
-        ps.textContent = r.panic ? "PANIC — all actions blocked" : "ready";
-        ps.style.color = r.panic ? "var(--danger)" : "var(--fg-faint)";
+        ps.textContent = r.panic ? "Stopped, every action is blocked" : "Ready";
+        ps.style.color = r.panic ? "var(--bad)" : "var(--quiet)";
       }
     } catch {}
   }
@@ -496,12 +525,13 @@ window.Acc.sections["draft-picker"] = ({
     for (const keys of Object.values(LOAD_CONTROL_KEYS)) {
       for (const k of keys) if (!touchedKeys.has(k)) delete payload[k];
     }
+    for (const k of Object.keys(shownSampling)) if (payload[k] === shownSampling[k]) delete payload[k];
     const prev = state.settings || {};
     const changedLoadKeys = LOAD_TIME_KEYS.filter(k =>
       k in payload && String(prev[k] ?? "") !== String(payload[k] ?? ""));
     const reloadPath = payload.model_path || prev.model_path || "";
 
-    await saveSettings(payload);
+    fillSampling(await saveSettings(payload));
     touchedLoadControls.clear();
     applyTheme(payload.theme || "light");
     if (String(prev.reasoning_capability_override || "auto") !== payload.reasoning_capability_override) {
@@ -510,21 +540,21 @@ window.Acc.sections["draft-picker"] = ({
 
     if (changedLoadKeys.length && reloadPath) {
       const tid = "reload-llama";
-      toast(`reloading model (${changedLoadKeys.join(", ")})…`, "info", 60000, tid);
+      toast(`Reloading model (${changedLoadKeys.join(", ")})…`, "info", 60000, tid);
       // Flip every "loaded" indicator to "reloading" while the server spawns (a 16
       // GB model can take minutes).
       state._reloading = true;
       const rname = String(reloadPath).split(/[\\/]/).pop();
       const hint = $("#set-model-hint");
-      if (hint) hint.textContent = `reloading ${rname} (${changedLoadKeys.join(", ")})…`;
+      if (hint) hint.textContent = `Reloading ${rname} (${changedLoadKeys.join(", ")})…`;
       renderStatus();
       renderModelPill();
       try {
         await requestModelLoad(reloadPath);
-        toast("model reloaded with new settings", "ok", 2500, tid);
+        toast("Model reloaded with new settings", "ok", 2500, tid);
       } catch (e) {
-        toast("reload failed: " + (e.message || e), "error", 6000, tid);
-        if (hint) hint.textContent = `reload failed — ${rname}`;
+        toast("Reload failed: " + (e.message || e), "error", 6000, tid);
+        if (hint) hint.textContent = `Reload failed — ${rname}`;
       } finally {
         state._reloading = false;
         renderStatus();
@@ -574,7 +604,7 @@ window.Acc.sections["draft-picker"] = ({
   }
   function fillAppearanceColors() {
     const css = getComputedStyle(document.documentElement);
-    for (const [key, token] of [['background', '--bg'], ['surface', '--bg-raised'], ['accent', '--accent']]) {
+    for (const [key, token] of [['background', '--ground'], ['surface', '--side'], ['accent', '--accent']]) {
       const input = $('#set-color-' + key);
       if (input) {
         const probe = document.createElement('span');
@@ -593,9 +623,50 @@ window.Acc.sections["draft-picker"] = ({
     const preview = $('#appearance-preview');
     const tokens = window.AccurettaAppearance.tokens(colors);
     Object.entries(tokens).forEach(([key, value]) => preview.style.setProperty(key, value));
-    preview.style.setProperty('--surface-ink', window.AccurettaAppearance.ink(colors.surface));
     preview.dataset.dirty = 'true';
     $('#appearance-color-hint').textContent = 'Preview only until saved. Text adapts automatically.';
+  }
+  // Settings > Appearance: every theme as a small picture of the app in its own
+  // colors. The hidden select stays the control the rest of the code reads.
+  const lookBar = (x, y, w, h, token, rx = 0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="var(--${token})"/>`;
+  const lookPicture = (theme) => `<svg data-theme="${theme}" viewBox="0 0 112 72" aria-hidden="true">`
+    + lookBar(0, 0, 112, 72, "ground") + lookBar(0, 0, 32, 72, "side")
+    + lookBar(6, 8, 20, 3, "ink") + lookBar(6, 18, 14, 3, "quiet") + lookBar(6, 26, 17, 3, "quiet") + lookBar(6, 34, 12, 3, "quiet")
+    + lookBar(72, 8, 32, 10, "mine", 4) + lookBar(40, 26, 52, 3, "ink") + lookBar(40, 33, 44, 3, "ink") + lookBar(40, 40, 26, 3, "quiet")
+    + `<rect x="40.5" y="52.5" width="63" height="13" rx="4" fill="var(--float)" stroke="var(--edge)"/>${lookBar(93, 55, 8, 8, "accent", 2)}</svg>`;
+  function renderThemeLooks() {
+    const host = $("#theme-looks");
+    const select = $("#set-theme");
+    if (!host || !select) return;
+    const current = normalizeTheme(document.documentElement.dataset.theme || "light");
+    if (!host.childElementCount) {
+      host.innerHTML = [...select.options].map(o =>
+        `<button type="button" class="look" role="radio" data-look="${esc(o.value)}">${lookPicture(o.value)}<span>${esc(o.textContent)}</span></button>`).join("");
+      host.addEventListener("click", (e) => {
+        const look = e.target.closest("[data-look]");
+        if (!look) return;
+        select.value = look.dataset.look;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      host.addEventListener("keydown", (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const looks = [...host.children];
+        const next = looks[(looks.indexOf(document.activeElement) + step + looks.length) % looks.length];
+        next.focus();
+        next.click();
+      });
+    }
+    for (const look of host.children) {
+      const on = look.dataset.look === current;
+      look.setAttribute("aria-checked", String(on));
+      look.tabIndex = on ? 0 : -1;
+      const own = state.settings?.custom_palettes?.[look.dataset.look];
+      const picture = look.querySelector("svg");
+      picture.removeAttribute("style");
+      if (own) Object.entries(window.AccurettaAppearance.tokens(own)).forEach(([key, value]) => picture.style.setProperty(key, value));
+    }
   }
   function normalizeTheme(theme) {
     return THEME_MIGRATIONS[theme] || theme;
@@ -632,6 +703,9 @@ window.Acc.sections["draft-picker"] = ({
     const sideIcon = document.getElementById("btn-theme-side-icon");
     if (sideIcon) sideIcon.className = iconClass;
     if ($("#usage-page")?.classList.contains("open")) drawUsageMark(false);
+    const select = $("#set-theme");
+    if (select) select.value = theme;
+    renderThemeLooks();
   }
 
   function activateTerminalTab(tabId) {

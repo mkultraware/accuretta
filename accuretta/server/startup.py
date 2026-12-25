@@ -202,6 +202,12 @@ def _main_owned(httpd):
     # answers on LLAMA_HOST (a user-launched server is left alone).
     s_initial = get_settings()
     last_model = (s_initial.get("model_path") or "").strip()
+    if last_model:
+        # What the model's maker recommends, as a load from the menu applies it: an update
+        # that knows more models otherwise only took effect after switching models.
+        # Idempotent; the user's own edits for this model win.
+        _apply_model_sampling(last_model)
+        s_initial = get_settings()
     if llama_ping(timeout=1.0):
         print(f"  llama-server: already running at {LLAMA} (using existing instance)")
         try:
@@ -214,11 +220,6 @@ def _main_owned(httpd):
             pass
     elif last_model and safe_exists(last_model):
         model_name = os.path.basename(last_model)
-        # The model's sampling preset, as a load from the menu applies it: an
-        # update that adds a preset for the model already loaded (Inkling,
-        # 2026-11-22) otherwise only took effect after switching models.
-        # Idempotent; the user's own edits for this model win.
-        _apply_model_sampling(last_model)
         # Startup boots the saved settings without the load-time tune: if the
         # vision projector moved since the context was sized (a settings edit
         # with no reload, say), re-fit the context first so it doesn't spill.

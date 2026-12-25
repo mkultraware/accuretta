@@ -5,7 +5,7 @@ window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["github-activity"] = ({
   $, API_RATE_NOTE, CLOUD_PRICING, _LOGO_PURPLE_D, _LOGO_SLAB_D, api, autoResize, copyText, esc,
-  loadChats, openSettings, openSettingsAt, renderCostWidget, renderUsageProfile, selectChat, send,
+  loadChats, openSettingsAt, renderCostWidget, renderUsageProfile, selectChat, send,
   state, toast,
 }) => {
   let ghRepos = [];
@@ -60,19 +60,16 @@ window.Acc.sections["github-activity"] = ({
     try {
       data = await api("/api/github/activity");
     } catch (e) {
-      body.innerHTML = `<div class="gh-error"><i class="ph ph-warning-circle"></i><p>could not reach the bridge: ${esc(e.message || e)}</p></div>`;
+      body.innerHTML = `<div class="gh-error"><p>Could not reach the bridge: ${esc(e.message || e)}</p></div>`;
       return;
     }
     if (!data || !data.connected) {
-      const msg = (data && data.error) ? esc(String(data.error)) : "not connected";
+      const why = String(data?.error || "").trim();
+      const msg = !why || why === "not connected" ? "Connect a token above to see your activity here." : esc(why);
       body.innerHTML = `
         <div class="gh-error">
-          <i class="ph ph-plugs-connected"></i>
-          <p>GitHub is ${msg}. Connect a fine-grained PAT in Settings → GitHub integration.</p>
-          <button class="btn accent sm" id="gh-open-settings"><i class="ph ph-gear-six"></i>Open Settings</button>
+          <p>${msg}</p>
         </div>`;
-      const btn = $("#gh-open-settings");
-      if (btn) btn.addEventListener("click", () => { ghActivityClose(); openSettings(); });
       return;
     }
     const loginEl = $("#gh-activity-login");
@@ -95,7 +92,7 @@ window.Acc.sections["github-activity"] = ({
         <div class="gh-graph" id="gh-graph"></div>
         <div class="gh-legend"><span>Less</span><span class="gh-legend-cells"><i class="gh-cell lv0"></i><i class="gh-cell lv1"></i><i class="gh-cell lv2"></i><i class="gh-cell lv3"></i><i class="gh-cell lv4"></i></span><span>More</span></div>
         ${total === 0 || nonzeroDays < 7 ? `
-        <div class="gh-empty-hint"><i class="ph ph-git-commit"></i><span>no counted contributions yet — GitHub only counts commits that reach the <b>default branch</b> (or a merged PR) and are authored by an email <b>verified on your account</b>. unmerged branch work, forks, and unrecognized author emails don't count — add your commit email at github.com/settings/emails and the dots will light up.</span></div>` : ""}
+        <div class="gh-empty-hint"><i class="ph ph-git-commit"></i><span>No counted contributions yet. GitHub only counts commits that reach the <b>default branch</b> (or a merged PR) and are authored by an email <b>verified on your account</b>. unmerged branch work, forks, and unrecognized author emails don't count — add your commit email at github.com/settings/emails and the dots will light up.</span></div>` : ""}
       </div>
       <div class="gh-repos-titlebar">
         <div class="gh-repos-head">Recent repositories</div>
@@ -195,7 +192,7 @@ window.Acc.sections["github-activity"] = ({
           <span class="gh-repo-name" title="${esc(r.name)}">${esc(r.name)}</span>
           <span class="gh-repo-stars" title="stargazers"><i class="ph ph-star"></i>${Number(r.stars || 0).toLocaleString()}</span>
         </div>
-        <button class="btn sm accent" data-gh-work="${esc(r.name)}" data-gh-owner="${esc(r.owner || "")}" title="Create a new branch on GitHub and check it out in the workspace"><i class="ph ph-git-branch"></i>Work on this repo</button>
+        <button class="btn sm" data-gh-work="${esc(r.name)}" data-gh-owner="${esc(r.owner || "")}" title="Create a new branch on GitHub and check it out in the workspace"><i class="ph ph-git-branch"></i>Work on this repo</button>
       </div>`).join("") : `<div class="gh-repo-empty"><i class="ph ph-folder-simple"></i><span>No repositories available to this token yet.</span></div>`;
     const more = ghRepoHasNext ? `
       <div class="gh-load-more-wrap">
@@ -226,7 +223,7 @@ window.Acc.sections["github-activity"] = ({
       ghRepoCursor = String((data.page_info && data.page_info.cursor) || "");
       ghRepoHasNext = !!(data.page_info && data.page_info.has_next);
     } catch (e) {
-      toast("could not load more repositories: " + (e.message || e), "err", 4200);
+      toast("Could not load more repositories: " + (e.message || e), "err", 4200);
     } finally {
       ghRepoLoading = false;
       renderGhRepos();
@@ -517,9 +514,9 @@ window.Acc.sections["github-activity"] = ({
       // branch session is visible immediately (kept open on failure).
       ghActivityClose();
       await openBranchSession(r, name);
-      toast(`branch \`${name}\` created and checked out${r.cloned ? " — cloned into the workspace" : ""} — new session opened`, "ok", 3500);
+      toast(`Branch \`${name}\` created and checked out${r.cloned ? " — cloned into the workspace" : ""} — new session opened`, "ok", 3500);
     } catch (e) {
-      toast("branch creation failed: " + (e.message || e), "err", 4500);
+      toast("Branch creation failed: " + (e.message || e), "err", 4500);
     } finally {
       if (btn) { btn.disabled = false; btn.classList.remove("gh-action-loading"); btn.innerHTML = oldHtml; }
     }
