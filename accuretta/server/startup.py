@@ -11,6 +11,7 @@ import shutil
 import threading
 import time
 import webbrowser
+from accuretta.agent import head_start
 from accuretta.agent.discord_chat import _discord_start
 from accuretta.agent.mcp_servers import _load_mcp_servers
 from accuretta.agent.system_prompt import SYSTEM_CONTEXT_FILE
@@ -19,6 +20,7 @@ from accuretta.agent.turn_journal import _recover_turn_journals
 from accuretta.core.endpoints import LLAMA
 from accuretta.core.endpoints import PORT
 from accuretta.core.errors import _error_store
+from accuretta.core.memories import move_session_summaries
 from accuretta.core.paths import ROOT
 from accuretta.core.paths import SETTINGS_FILE
 from accuretta.core.persistence import save_json
@@ -153,6 +155,13 @@ def _main_owned(httpd):
     except Exception as e:
         print(f"  deleted chats: could not clear leftovers: {e}")
 
+    try:
+        _moved = move_session_summaries()
+        if _moved:
+            print(f"  memory: moved {_moved} session summaries out of the saved notes")
+    except Exception as e:
+        print(f"  memory: could not move old session summaries: {e}")
+
     # Evidence must survive a restart long enough to verify the report that cites
     # it: kept 30 days by default; 0 wipes it on boot.
     _ev_ret = _prune_red_team_evidence(get_settings())
@@ -226,6 +235,9 @@ def _main_owned(httpd):
         _retune_if_projector_moved(last_model)
         print(f"  spawning llama-server with {model_name} ...")
         res = _llama.start(last_model, wait=True, wait_seconds=120)
+        # From here to the first message the model has nothing to do: it reads what
+        # every chat starts with. (Also when it is still loading: it waits for that.)
+        head_start.after_load()
         if res.get("ok"):
             print(f"  llama-server: ready (pid {res.get('pid')})")
             _start_vision_fallback_if_needed(s_initial)

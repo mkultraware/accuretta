@@ -85,7 +85,7 @@ window.Acc.sections["shell-tab"] = ({
     // llama.cpp prints "model loaded" once the weights are in memory, before KV
     // cache init and slot setup; paint it amber and say what is still pending.
     if (/\bmodel loaded\b/i.test(line) && !/(server is listening|all slots)/i.test(line)) {
-      return `<span class="bl-line bl-warn">${safe} <span class="bl-key">— weights in; server still initializing (KV cache / slots)…</span></span>`;
+      return `<span class="bl-line bl-warn">${safe} <span class="bl-key">— model loaded, initializing server…</span></span>`;
     }
     if (/(server is listening|all slots (are )?idle|slot released|starting the main loop)/i.test(line)
         || (/\b(GET|POST|HEAD|PUT|DELETE)\b/.test(line) && /\b(200|201|204)\b/.test(line)))

@@ -147,7 +147,7 @@ window.Acc.sections["mobile-preview"] = ({
         : `${fullName} — click to change model`;
     } else if (state.models && state.models.length) {
       nameEl.textContent = "Select model";
-      pill.title = "Click to pick a model";
+      pill.title = "Click to select a model";
     } else {
       nameEl.textContent = "No models";
       pill.title = state.modelsError || "Choose a models folder in Settings";
@@ -391,7 +391,7 @@ window.Acc.sections["mobile-preview"] = ({
     input.disabled = native;
     row.classList.toggle("is-overridden", native);
     if (native) {
-      hint.textContent = "This model decides for itself how long to think. The number is for models without effort levels of their own.";
+      hint.textContent = "This model manages its own thinking length. The budget applies to models without effort levels.";
     } else {
       hint.textContent = "Used for Default effort and models that expose a numeric reasoning budget.";
     }

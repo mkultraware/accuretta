@@ -35,22 +35,22 @@
   })();
 </script>
 <script src="/web/js/appearance.js?v=4"></script>
-<link rel="stylesheet" href="/web/css/app.css?v=127">
+<link rel="stylesheet" href="/web/css/app.css?v=129">
   <link rel="stylesheet" href="/web/css/ui-refresh.css?v=10">
   <link rel="stylesheet" href="/web/css/workspace-shell.css?v=14">
 <link rel="stylesheet" href="/web/css/research-ui.css?v=5">
 <link rel="stylesheet" href="/web/css/ui-pass.css?v=18">
-<link rel="stylesheet" href="/web/css/workbench.css?v=73">
+<link rel="stylesheet" href="/web/css/workbench.css?v=75">
 <link rel="stylesheet" href="/web/css/setup.css?v=3">
 <link rel="stylesheet" href="/web/css/step-card.css?v=3">
 <link rel="stylesheet" href="/web/css/security.css?v=5">
 <link rel="stylesheet" href="/assets/vendor/web/icons.css">
 <!-- The design itself, what changes when there is less room, and what each theme
      changes besides colour. These load last. -->
-<link rel="stylesheet" href="/web/css/design.css?v=13">
-<link rel="stylesheet" href="/web/css/phone.css?v=14">
+<link rel="stylesheet" href="/web/css/design.css?v=22">
+<link rel="stylesheet" href="/web/css/phone.css?v=17">
 <link rel="stylesheet" href="/web/css/showcase.css?v=6">
-<link rel="stylesheet" href="/web/css/looks.css?v=3">
+<link rel="stylesheet" href="/web/css/looks.css?v=5">
 <script src="/assets/vendor/html2canvas/dist/html2canvas.min.js" defer></script>
 <script src="/assets/vendor/jszip/dist/jszip.min.js" defer></script>
 <script src="/assets/vendor/qrcode-generator/qrcode.js" defer></script>
@@ -82,11 +82,11 @@
           </g>
         </svg>
         <span class="brand-title">Accuretta</span>
-        <span class="v" id="brand-v">v2.0.9</span>
+        <span class="v" id="brand-v">v2.1.0</span>
         <span class="grow"></span>
         <button class="iconbtn" id="btn-toggle-sidebar" title="Collapse sidebar"><i class="ph ph-sidebar-simple"></i></button>
       </div>
-      <span class="brand-subtitle">Your model. Your machine.</span>
+      <span class="brand-subtitle">Local AI workspace</span>
     </div>
 
     <nav class="workspace-nav" aria-label="Session navigation">
@@ -219,7 +219,7 @@
           <span class="em" id="chat-title">new session</span>
           <span class="sep">·</span>
           <span id="chat-meta">local</span>
-          <button type="button" class="m-chat-status status-ctx" id="m-chat-status" title="What fills the context"><span id="m-chat-status-text"></span></button>
+          <button type="button" class="m-chat-status status-ctx" id="m-chat-status" title="Context usage"><span id="m-chat-status-text"></span></button>
         </span>
       </div>
       <div class="actions">
@@ -233,7 +233,7 @@
         <button class="iconbtn" id="btn-toggle-plan" title="Plan" aria-pressed="false"><i class="ph ph-list-checks"></i></button>
         <button class="iconbtn" id="btn-palette" title="Switch session (⌘K / Ctrl+K)"><i class="ph ph-magnifying-glass"></i></button>
         <button class="iconbtn" id="btn-theme" title="Theme"><i class="ph ph-moon"></i></button>
-        <button class="iconbtn" id="btn-toggle-preview" title="Show or hide the second pane" aria-label="Show or hide the second pane"><i class="ph ph-columns"></i></button>
+        <button class="iconbtn" id="btn-toggle-preview" title="Toggle preview pane" aria-label="Toggle preview pane"><i class="ph ph-columns"></i></button>
         <div class="topbar-more-wrap">
           <button class="iconbtn topbar-more" id="btn-topbar-more" title="More" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="topbar-more-menu"><i class="ph ph-dots-three"></i></button>
           <div class="topbar-more-menu" id="topbar-more-menu" role="menu" aria-label="More">
@@ -306,16 +306,16 @@
                 </div>
               </div>
             </div>
-            <button class="chip" id="btn-attach-image" title="Attach image — the vision model reads it and hands a description to the main model"><i class="ph ph-image"></i>Image</button>
+            <button class="chip" id="btn-attach-image" title="Attach image — the vision model describes it for the main model"><i class="ph ph-image"></i>Image</button>
             <button class="chip" id="btn-attach-file" title="Upload files from this browser into the PC workspace"><i class="ph ph-paperclip"></i>File</button>
             <div class="perms-control" id="composer-perms-control">
-              <button class="chip" id="btn-perms" title="Permissions — what the agent may do on its own" aria-haspopup="menu" aria-expanded="false" aria-controls="perms-popover"><i class="ph ph-shield-check" aria-hidden="true"></i><span class="perms-chip-label">Access</span><span class="btn-perms-dot" aria-hidden="true"></span></button>
+              <button class="chip" id="btn-perms" title="Permissions" aria-haspopup="menu" aria-expanded="false" aria-controls="perms-popover"><i class="ph ph-shield-check" aria-hidden="true"></i><span class="perms-chip-label">Access</span><span class="btn-perms-dot" aria-hidden="true"></span></button>
               <div class="perms-popover" id="perms-popover" role="menu" aria-label="Permissions">
                 <div class="perms-popover-head"><span>Permissions</span><button type="button" class="perms-learn" id="perms-learn-more" title="What each level allows">Learn more</button></div>
                 <div class="perms-menu" id="perms-menu">
-                  <button type="button" class="perms-option" role="menuitemradio" aria-checked="false" data-perm-mode="soft" title="Routine project work and non-destructive commands run on their own. Risky actions still ask."><i class="ph ph-gauge" aria-hidden="true"></i><span class="perms-text"><span class="perms-name">Soft</span><span class="perms-desc">Asks only before risky actions</span></span><i class="ph ph-check perms-check" aria-hidden="true"></i></button>
-                  <button type="button" class="perms-option" role="menuitemradio" aria-checked="false" data-perm-mode="medium" title="Workspace file writes save on their own; everything else asks first."><i class="ph ph-note-pencil" aria-hidden="true"></i><span class="perms-text"><span class="perms-name">Medium</span><span class="perms-desc">Asks for everything but file writes</span></span><i class="ph ph-check perms-check" aria-hidden="true"></i></button>
-                  <button type="button" class="perms-option" role="menuitemradio" aria-checked="false" data-perm-mode="hard" title="Every action asks for approval before it runs."><i class="ph ph-shield-check" aria-hidden="true"></i><span class="perms-text"><span class="perms-name">Hard</span><span class="perms-desc">Asks before every action</span></span><i class="ph ph-check perms-check" aria-hidden="true"></i></button>
+                  <button type="button" class="perms-option" role="menuitemradio" aria-checked="false" data-perm-mode="soft" title="Routine project work and non-destructive commands run without approval. Risky actions require approval."><i class="ph ph-gauge" aria-hidden="true"></i><span class="perms-text"><span class="perms-name">Soft</span><span class="perms-desc">Asks only before risky actions</span></span><i class="ph ph-check perms-check" aria-hidden="true"></i></button>
+                  <button type="button" class="perms-option" role="menuitemradio" aria-checked="false" data-perm-mode="medium" title="Workspace file edits run without approval. All other actions require approval."><i class="ph ph-note-pencil" aria-hidden="true"></i><span class="perms-text"><span class="perms-name">Medium</span><span class="perms-desc">Asks for everything but file writes</span></span><i class="ph ph-check perms-check" aria-hidden="true"></i></button>
+                  <button type="button" class="perms-option" role="menuitemradio" aria-checked="false" data-perm-mode="hard" title="Every action requires approval."><i class="ph ph-shield-check" aria-hidden="true"></i><span class="perms-text"><span class="perms-name">Hard</span><span class="perms-desc">Asks before every action</span></span><i class="ph ph-check perms-check" aria-hidden="true"></i></button>
                 </div>
               </div>
             </div>
@@ -328,7 +328,7 @@
                 <button class="chip" id="toggle-tailwind" title="Inject the Tailwind Play CDN into generated HTML and ask the model to use Tailwind classes"><i class="ph ph-wind"></i>Tailwind CDN</button>
                 <button class="chip" id="toggle-multifile" title="Have the model emit a small folder structure (index.html, style.css, script.js, assets/) — preview inlines it, Export Project zips the files separately"><i class="ph ph-folder-simple"></i>Multi-file</button>
                 <div class="overflow-section-label">Network</div>
-                <button class="chip" id="quick-netscan-mothership" title="Inserts a prompt asking the model to scan THIS machine's active TCP/UDP connections and recent DNS, then flag anything weird"><i class="ph ph-radio"></i>Netscan inference device</button>
+                <button class="chip" id="quick-netscan-mothership" title="Inserts a prompt asking the model to scan THIS machine's active TCP/UDP connections and recent DNS, and flag unusual activity"><i class="ph ph-radio"></i>Netscan inference device</button>
                 <div class="overflow-section-label">Red team</div>
                 <button class="chip" id="quick-passive-osint" title="Public-source intelligence only. Queries search, registry, DNS, certificate-transparency and archive providers without connecting directly to the target."><i class="ph ph-binoculars"></i>Passive OSINT</button>
                 <button class="chip" id="quick-recon-target" title="Authorized target reconnaissance using scoped DNS, TLS, HTTP and port checks."><i class="ph ph-crosshair"></i>Target Recon</button>
@@ -337,8 +337,8 @@
                 <button class="chip" id="quick-access-control" title="Authorized access-control check. Replays requests as two test accounts and signed out to find pages or data one account can reach but should not. Beta: new, and so far only tried against a practice site."><i class="ph ph-user-switch"></i>Access Control<span class="beta-badge">beta</span></button>
                 <button class="chip" id="quick-bug-bounty" title="Authorized bug bounty hunt. Paste the program page and Accuretta fills in its scope and rules, then tests only what the program allows and proves each bug with the smallest proof it accepts."><i class="ph ph-bug"></i>Bug Bounty<span class="beta-badge">beta</span></button>
                 <div class="overflow-section-label">Blue team</div>
-                <button class="chip" id="quick-health-check" title="Read-only host triage: logon/service/scheduled-task event log review (last 24h) plus a persistence sweep, then a summary of anything worth a look. Nothing is changed."><i class="ph ph-shield-check"></i>Health check (read-only)</button>
-                <button class="chip" id="quick-persistence-hunt" title="Read-only sweep of startup keys, startup folders, scheduled tasks, services and WMI event subscriptions — flags anything hiding to survive a reboot. Nothing is changed."><i class="ph ph-shield-warning"></i>Persistence hunt (read-only)</button>
+                <button class="chip" id="quick-health-check" title="Read-only host triage: logon/service/scheduled-task event log review (last 24h) plus a persistence sweep, then a summary of notable items. Read-only."><i class="ph ph-shield-check"></i>Health check (read-only)</button>
+                <button class="chip" id="quick-persistence-hunt" title="Read-only sweep of startup keys, startup folders, scheduled tasks, services and WMI event subscriptions. Lists programs that start with Windows. Read-only."><i class="ph ph-shield-warning"></i>Persistence hunt (read-only)</button>
 
               </div>
             </div>
@@ -383,6 +383,7 @@
               </div>
               <button class="model-pill" id="model-pill" title="Click to change model"><span class="model-pill-name">select model</span><i class="ph ph-caret-down model-pill-caret"></i></button>
               <div class="model-pill-menu" id="model-pill-menu" role="listbox" aria-label="Pick a model"></div>
+              <button type="button" id="btn-mic" hidden><i class="ph ph-microphone" aria-hidden="true"></i><span class="mic-bars" aria-hidden="true"><b></b><b></b><b></b><b></b></span></button>
               <button class="btn accent hidden" id="btn-stop" title="Stop streaming"><i class="ph-fill ph-stop"></i></button>
               <button class="btn accent" id="btn-send" title="Send (Enter)"><i class="ph-bold ph-arrow-up"></i></button>
             </div>
@@ -489,8 +490,8 @@
       <div id="preview-top-pane">
         <div class="preview-empty" id="preview-empty">
           <svg class="preview-empty-a" id="preview-empty-a" aria-hidden="true"></svg>
-          <div class="h">Nothing to show yet</div>
-          <div class="s">Ask for a page and it opens here.</div>
+          <div class="h">No preview</div>
+          <div class="s">Pages the agent creates are shown here.</div>
         </div>
         <div class="preview-stage hidden" id="preview-stage">
           <iframe class="preview-frame hidden" id="preview-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
@@ -594,32 +595,32 @@
       <p class="so-when" id="so-when"></p>
       <div class="so-list" id="so-list"></div>
       <p class="so-model" id="so-model" hidden></p>
-      <button type="button" class="so-more" id="btn-security-analyze" hidden>Sum it up with a model</button>
+      <button type="button" class="so-more" id="btn-security-analyze" hidden>Generate summary</button>
       <div class="so-rows" id="so-rows" hidden>
-        <div class="so-row"><button type="button" class="so-head" id="so-known-head" aria-expanded="false" aria-controls="so-known"><span class="so-name">Known and fine</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-known"></div></div></div></div>
-        <div class="so-row"><button type="button" class="so-head" id="so-day-head" aria-expanded="false" aria-controls="so-day"><span class="so-name">Last 24 hours</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-day"></div></div></div></div>
-        <div class="so-row"><button type="button" class="so-head" id="so-watch-head" aria-expanded="false" aria-controls="so-watch"><span class="so-name">Watching</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-watch"></div></div></div></div>
-        <div class="so-row"><button type="button" class="so-head" id="so-checked-head" aria-expanded="false" aria-controls="so-checked"><span class="so-name">What was checked</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-checked"></div></div></div></div>
+        <div class="so-row"><button type="button" class="so-head" id="so-known-head" aria-expanded="false" aria-controls="so-known"><span class="so-name">No action needed</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-known"></div></div></div></div>
+        <div class="so-row"><button type="button" class="so-head" id="so-day-head" aria-expanded="false" aria-controls="so-day"><span class="so-name">Recent events</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-day"></div></div></div></div>
+        <div class="so-row"><button type="button" class="so-head" id="so-watch-head" aria-expanded="false" aria-controls="so-watch"><span class="so-name">Watched programs</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-watch"></div></div></div></div>
+        <div class="so-row"><button type="button" class="so-head" id="so-checked-head" aria-expanded="false" aria-controls="so-checked"><span class="so-name">Scan coverage</span><span class="so-sum"></span><i class="ph ph-caret-down" aria-hidden="true"></i></button><div class="so-fold"><div><div class="so-body" id="so-checked"></div></div></div></div>
       </div>
-      <p class="so-foot">A scan only reads. What it finds is kept on this PC.</p>
+      <p class="so-foot">Scans are read-only. Results are stored on this PC.</p>
     </div>
   </div>
   <div class="so-note" id="so-note" role="status" aria-live="polite"></div>
   <div class="so-ask" id="security-watch" hidden>
     <aside class="so-card" role="dialog" aria-modal="true" aria-labelledby="security-watch-title">
-      <h2 id="security-watch-title">Watch a program</h2>
-      <p>Pick one that is running. Accuretta looks while it is open, which can slow other work a little.</p>
+      <h2 id="security-watch-title">Add watched program</h2>
+      <p>Select a running program. Monitoring runs while Accuretta is open and may slightly affect performance.</p>
       <input type="search" id="security-watch-search" placeholder="Search" aria-label="Search running programs" autocomplete="off" spellcheck="false">
       <div class="so-pick" id="security-watch-list" role="radiogroup" aria-label="Running programs"></div>
       <fieldset class="so-when-to">
-        <legend>Tell me when</legend>
-        <label><input type="checkbox" id="watch-running" checked>it runs at all</label>
-        <label><input type="checkbox" id="watch-network">it uses the network</label>
-        <label><input type="checkbox" id="watch-listener">it starts accepting connections</label>
-        <label><input type="checkbox" id="watch-unsigned">no known company signed it</label>
-        <label><input type="checkbox" id="watch-hours">it runs outside <input type="number" id="watch-from" min="0" max="23" value="7" aria-label="From hour"> to <input type="number" id="watch-to" min="0" max="23" value="23" aria-label="Until hour"></label>
+        <legend>Alert when the program is</legend>
+        <label><input type="checkbox" id="watch-running" checked>Running</label>
+        <label><input type="checkbox" id="watch-network">Using the network</label>
+        <label><input type="checkbox" id="watch-listener">Listening for connections</label>
+        <label><input type="checkbox" id="watch-unsigned">Unsigned</label>
+        <label><input type="checkbox" id="watch-hours">Running outside <input type="number" id="watch-from" min="0" max="23" value="7" aria-label="From hour"> to <input type="number" id="watch-to" min="0" max="23" value="23" aria-label="Until hour"></label>
       </fieldset>
-      <div class="so-end"><button type="button" data-close>Cancel</button><button type="button" class="is-main" id="security-watch-confirm" disabled>Watch it</button></div>
+      <div class="so-end"><button type="button" data-close>Cancel</button><button type="button" class="is-main" id="security-watch-confirm" disabled>Add</button></div>
     </aside>
   </div>
 </section>
@@ -632,12 +633,11 @@
     <button class="iconbtn" id="btn-close-shutdown" aria-label="Close"><i class="ph ph-x"></i></button>
   </div>
   <div class="modal-body">
-    <p>The model stops and the graphics memory is freed. A short summary of this session can be saved first.</p>
+    <p>This stops the model and frees GPU memory. Your chats are saved.</p>
 
     <div id="shutdown-actions">
       <p id="shutdown-state" role="status"></p>
-      <button class="btn" id="btn-shutdown-no-save">Close without saving</button>
-      <button class="btn accent" id="btn-shutdown-save">Save and shut down</button>
+      <button class="btn accent" id="btn-shutdown">Shut down</button>
     </div>
   </div>
 </aside>
@@ -667,7 +667,7 @@
         <p class="recon-field-hint">The loaded model reads the program and fills in the fields below. Hosts are only kept if the program names them. Check every field before you run.</p>
         <div id="recon-program-flags" class="recon-notice hidden">
           <i class="ph ph-warning"></i>
-          <div><strong>Check these before running</strong><ul id="recon-program-flag-list"></ul></div>
+          <div><strong>Review before running</strong><ul id="recon-program-flag-list"></ul></div>
         </div>
       </div>
 
@@ -702,11 +702,11 @@
 
       <label class="recon-label" for="recon-owned-urls" data-recon-access-only>Pages only account A should see <span class="recon-opt">optional</span></label>
       <textarea id="recon-owned-urls" class="recon-input" data-recon-access-only rows="2" maxlength="4096" placeholder="https://example.com/orders/1042 — one URL per line" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-      <p class="recon-field-hint" data-recon-access-only>Known starting points, such as one of account A's orders, invoices or profile pages. Leave blank to let the run find them.</p>
+      <p class="recon-field-hint" data-recon-access-only>Known starting points, such as one of account A's orders, invoices or profile pages. Leave blank to detect them automatically.</p>
 
       <label for="recon-scope-in" class="recon-label" data-recon-active-only>Scope <span class="recon-opt">optional</span></label>
       <input type="text" id="recon-scope-in" class="recon-input" data-recon-active-only placeholder="In scope: hosts, IPs or CIDRs, separated by commas" autocomplete="off" spellcheck="false">
-      <input type="text" id="recon-scope-out" aria-label="Out of scope" class="recon-input" data-recon-active-only placeholder="Out of scope: hosts to leave alone" autocomplete="off" spellcheck="false">
+      <input type="text" id="recon-scope-out" aria-label="Out of scope" class="recon-input" data-recon-active-only placeholder="Out of scope: excluded hosts" autocomplete="off" spellcheck="false">
       <p class="recon-field-hint" data-recon-active-only>Leave In scope blank to use the target above. If you fill it in, list every permitted host. Anything not listed is blocked automatically; Out of scope is for explicit exceptions.</p>
 
       <label class="recon-label" for="recon-user-agent" data-recon-active-only data-recon-suite-only>User agent <span class="recon-opt">optional</span></label>
@@ -738,15 +738,15 @@
       <div class="recon-chips" id="recon-objective-chips" data-recon-active-only data-recon-suite-only data-recon-no-access data-recon-no-bounty>
         <button type="button" class="recon-chip" data-val="Map the attack surface and report findings.">Recon only</button>
         <button type="button" class="recon-chip" data-val="Assess and verify exploitable risk.">Full assessment</button>
-        <button type="button" class="recon-chip" data-val="Test a specific vulnerability class.">Specific vuln</button>
+        <button type="button" class="recon-chip" data-val="Test a specific vulnerability class.">Specific vulnerability</button>
         <button type="button" class="recon-chip" data-val="Prove a data-access / exfil path.">Prove data access</button>
       </div>
-      <input type="text" id="recon-objective-text" class="recon-input" data-recon-suite-only data-recon-no-access data-recon-no-bounty placeholder="What does done look like?" autocomplete="off">
+      <input type="text" id="recon-objective-text" class="recon-input" data-recon-suite-only data-recon-no-access data-recon-no-bounty placeholder="Success criteria" autocomplete="off">
 
       <label for="recon-constraint-text" class="recon-label" data-recon-active-only data-recon-suite-only>Constraints <span class="recon-opt">optional</span></label>
       <div class="recon-chips" id="recon-constraint-chips" data-recon-active-only data-recon-suite-only>
         <button type="button" class="recon-chip" data-group="noise" data-val="stay quiet / low-footprint">Quiet</button>
-        <button type="button" class="recon-chip" data-group="noise" data-val="loud is OK">Loud OK</button>
+        <button type="button" class="recon-chip" data-group="noise" data-val="loud is OK">High-traffic scans allowed</button>
         <button type="button" class="recon-chip" data-group="env" data-val="production, extra care">Prod</button>
         <button type="button" class="recon-chip" data-group="env" data-val="staging / non-prod">Staging</button>
         <button type="button" class="recon-chip" data-group="time" data-val="quick pass">Quick</button>
@@ -759,7 +759,7 @@
         <span class="custom-checkbox"></span>
         <span>Keep a log of this run</span>
       </label>
-      <p class="recon-field-hint">Logs (evidence receipts, captured responses, screenshots and the request ledger) are better for remembering what happened when you write the report later, and the model may use them to check its own findings and cite proof. Unticked, they still exist while the engagement runs, then are deleted when it ends. Generated reports are kept either way.</p>
+      <p class="recon-field-hint">Logs (evidence receipts, captured responses, screenshots and the request ledger) are used for writing the report and verifying findings. When off, logs are deleted when the engagement ends. Reports are always kept.</p>
 
       <label for="recon-notes-text" class="recon-label" id="recon-notes-label">Additional notes to agent <span class="recon-opt">optional</span></label>
       <textarea id="recon-notes-text" class="recon-input" rows="3" placeholder="Anything the fields above don't capture: endpoints to prioritize, test credentials you're providing, rules of engagement, out-of-band details…" autocomplete="off" spellcheck="false"></textarea>
@@ -767,7 +767,7 @@
 
       <div id="recon-blank-notice" class="recon-notice hidden" data-recon-active-only data-recon-suite-only>
         <i class="ph ph-info"></i>
-        <span>Blank In scope is limited to the target above. Blank objective or constraints let the run choose broader coverage within that allowed target and may take longer.</span>
+        <span>Blank In scope is limited to the target above. Without an objective or constraints, the run covers more of the target and may take longer.</span>
       </div>
 
       <div class="recon-actions">
@@ -783,7 +783,7 @@
   <header class="faq-page-head">
     <button class="faq-back" id="btn-close-faq" type="button" aria-label="Back to chat"><i class="ph ph-arrow-left"></i><span>Back</span></button>
     <div>
-      <span class="faq-eyebrow">Field guide</span>
+      <span class="faq-eyebrow">Help</span>
       <h1 id="faq-title">FAQ</h1>
     </div>
     <a class="faq-author" href="https://x.com/mkultraware" target="_blank" rel="noopener noreferrer" aria-label="Follow mkultraware on X">
@@ -823,8 +823,8 @@
       <main class="faq-document">
         <section class="faq-intro">
           <div>
-            <h2>Your model. Your machine.</h2>
-            <p>Short, honest answers about local models, approvals, memory and tools, including the parts that can still bite.</p>
+            <h2>Frequently asked questions</h2>
+            <p>Answers about local models, approvals, memory, tools and known limitations.</p>
             <p class="faq-source">Accuretta is free software under the GNU AGPL-3.0. Source code: <a href="https://github.com/mkultraware/accuretta" target="_blank" rel="noopener noreferrer">github.com/mkultraware/accuretta</a>. Modified versions must offer their own source code to their users.</p>
           </div>
           <label class="faq-search">
@@ -837,7 +837,7 @@
         <div class="faq-results-note" id="faq-results-note" aria-live="polite"></div>
 
         <section class="faq-group" id="faq-basics" data-faq-section>
-          <header><span>01</span><div><h3>Basics</h3><p>What Accuretta is and where things live.</p></div></header>
+          <header><span>01</span><div><h3>Basics</h3><p>What Accuretta is and where data is stored.</p></div></header>
           <div class="faq-list">
             <details class="faq-item" open>
               <summary><span>What is Accuretta?</span><i class="ph ph-plus"></i></summary>
@@ -855,7 +855,7 @@
         </section>
 
         <section class="faq-group" id="faq-models" data-faq-section>
-          <header><span>02</span><div><h3>Models</h3><p>The model is the brain. Accuretta supplies the hands.</p></div></header>
+          <header><span>02</span><div><h3>Models</h3><p>Model requirements, vision, VRAM and context length.</p></div></header>
           <div class="faq-list">
             <details class="faq-item">
               <summary><span>Can any GGUF model use tools?</span><i class="ph ph-plus"></i></summary>
@@ -863,11 +863,11 @@
             </details>
             <details class="faq-item">
               <summary><span>Can the model see images?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Only with vision support and a matching <code>mmproj</code> projector loaded. The chat can always show an attachment, but a text-only model can't see its pixels. In Settings the projector can be <strong>Off</strong>, <strong>Auto</strong> (finds a match next to the model) or <strong>Manual</strong>. A mismatched projector fails or produces nonsense.</p></div>
+              <div><p>Only with vision support and a matching <code>mmproj</code> projector loaded. The chat can always show an attachment, but a text-only model can't see its pixels. In Settings the projector can be <strong>Off</strong>, <strong>Auto</strong> (finds a match next to the model) or <strong>Manual</strong>. A mismatched projector fails to load or gives incorrect results.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>How do I fit a large model into my VRAM?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Use Settings → Auto-tune with a realistic VRAM budget. Accuretta reads the model's metadata and proposes context size, GPU layers, cache precision, batching and CPU expert offload for MoE models. Treat it as a strong starting point, then check real speed and memory on your machine.</p></div>
+              <div><p>Use Settings → Auto-tune with a realistic VRAM budget. Accuretta reads the model's metadata and proposes context size, GPU layers, cache precision, batching and CPU expert offload for MoE models. Use the result as a starting point, then check actual speed and memory use.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>What happens past a model's native context length?</span><i class="ph ph-plus"></i></summary>
@@ -877,25 +877,25 @@
         </section>
 
         <section class="faq-group" id="faq-memory" data-faq-section>
-          <header><span>03</span><div><h3>Long sessions</h3><p>How long tasks stay useful without filling the context window.</p></div></header>
+          <header><span>03</span><div><h3>Long sessions</h3><p>Context usage, compaction and memory.</p></div></header>
           <div class="faq-list">
             <details class="faq-item">
               <summary><span>What does the context ring show?</span><i class="ph ph-plus"></i></summary>
-              <div><p>An estimate of how much of the loaded model's context the current prompt uses. It leans conservative on purpose. Hover it for a breakdown: system prompt, tool specs, your turns, the model's turns and tool results.</p></div>
+              <div><p>An estimate of how much of the loaded model's context the current prompt uses. The estimate is conservative. Hover over it for a breakdown: system prompt, tool specs, your turns, the model's turns and tool results.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>What happens when a chat gets too long?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Accuretta compacts older turns into a structured summary, even in the middle of a long task. Your original request, your mid-task updates and exact details such as paths, URLs, IDs and hashes carry forward, and the full chat stays stored. The first reply after a compaction can be slower while the server rebuilds its cache. Compaction gives the model a cleaner memory; it doesn't make it smarter or raise its context limit.</p></div>
+              <div><p>Accuretta compacts older turns into a structured summary, even in the middle of a long task. Your original request, your mid-task updates and exact details such as paths, URLs, IDs and hashes carry forward, and the full chat stays stored. The first reply after a compaction can be slower while the server rebuilds its cache. Compaction frees context but does not raise the model's context limit.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>What are long-term memory and pinned notes?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Long-term memories are small notes kept across chats, like a preference or a project fact. Review and delete them in Settings. Pinned notes belong to one chat: the model pins key decisions and fixes so they're never compacted away.</p></div>
+              <div><p>Long-term memories are small notes kept across chats, like a preference or a project fact. Every new chat starts with them, and similar notes are merged. Review and delete them in Settings. The model can also search your earlier chats. Pinned notes belong to one chat: the model pins key decisions and fixes so they are kept after compaction.</p></div>
             </details>
           </div>
         </section>
 
         <section class="faq-group" id="faq-workflow" data-faq-section>
-          <header><span>04</span><div><h3>Working with the agent</h3><p>Steering, reviewing and finding things.</p></div></header>
+          <header><span>04</span><div><h3>Working with the agent</h3><p>Steering, reviewing changes and search.</p></div></header>
           <div class="faq-list">
             <details class="faq-item">
               <summary><span>Can I correct the model while it works?</span><i class="ph ph-plus"></i></summary>
@@ -903,7 +903,7 @@
             </details>
             <details class="faq-item">
               <summary><span>What does Review changes show?</span><i class="ph ph-plus"></i></summary>
-              <div><p>The text differences for files changed during the task. Supported files open in a preview or source view; binary files offer Show in folder. Undo needs a restorable snapshot and asks first. The verification summary lists only checks that actually ran.</p></div>
+              <div><p>The text differences for files changed during the task. Supported files open in a preview or source view; binary files offer Show in folder. Undo needs a restorable snapshot and asks first. The verification summary lists the checks that ran.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>How do I find an old message or a tool error?</span><i class="ph ph-plus"></i></summary>
@@ -935,7 +935,7 @@
         </section>
 
         <section class="faq-group" id="faq-tools" data-faq-section>
-          <header><span>05</span><div><h3>Tools &amp; connections</h3><p>Extra tools, playbooks and the security check.</p></div></header>
+          <header><span>05</span><div><h3>Tools &amp; connections</h3><p>MCP servers, playbooks and the Security overview.</p></div></header>
           <div class="faq-list">
             <details class="faq-item">
               <summary><span>How do I add MCP servers?</span><i class="ph ph-plus"></i></summary>
@@ -943,25 +943,25 @@
             </details>
             <details class="faq-item">
               <summary><span>What are Playbooks?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Ready-made guided jobs in the composer's <strong>+</strong> menu: a network scan of this machine, red-team jobs (Passive OSINT, Target Recon, Frontend Secrets, Red Team, Access Control) and read-only blue-team checks (Health check, Persistence hunt). Red-team playbooks need Red team tools turned on in Settings, and each engagement passes an authorization gate with a target and scope that the tools then enforce. Use them only on systems you own or are authorized to test.</p></div>
+              <div><p>Ready-made guided jobs in the composer's <strong>+</strong> menu: a network scan of this machine, red-team jobs (Passive OSINT, Target Recon, Frontend Secrets, Red Team, Access Control) and read-only blue-team checks (Health check, Persistence hunt). Red-team playbooks need Red team tools turned on in Settings, and each engagement requires you to confirm authorization and define a target and scope, which the tools enforce. Use them only on systems you own or are authorized to test.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>What does Security Overview do?</span><i class="ph ph-plus"></i></summary>
-              <div><p>A read-only check of this Windows machine: recent System, Application and Security events, network activity, common startup and persistence locations, and Accuretta's own recent actions. Fixed rules decide what enters the review queue. When the local model is free it writes the summary and explanations in a separate call that sees no chats, memories or tools; otherwise a rules-based summary is used. It's a point-in-time check, not antivirus: keep Windows Security or your own endpoint protection on.</p></div>
+              <div><p>A read-only check of this Windows machine: recent System, Application and Security events, network activity, common startup and persistence locations, and Accuretta's own recent actions. Detection is rule-based. The local model can write the summary in a separate call without access to chats, memories or tools. It does not replace antivirus software: keep Windows Security or your own endpoint protection on.</p></div>
             </details>
             <details class="faq-item">
-              <summary><span>What do Investigate and Whitelist do?</span><i class="ph ph-plus"></i></summary>
-              <div><p><strong>Investigate</strong> opens a fresh chat with a small evidence snapshot from that alert and waits for you; it doesn't start checking on its own. <strong>Whitelist</strong> hides routine repeats of an app or identity you recognize. Clearly different behavior brings it back, and it never marks a file as safe or adds an antivirus exception. Remove entries from the Whitelist panel at any time.</p></div>
+              <summary><span>What do Investigate and Allow do?</span><i class="ph ph-plus"></i></summary>
+              <div><p><strong>Investigate</strong> opens a chat with the details of the item. The agent checks the program, its signature, related events and Defender records, then reports what it found. You can ask follow-up questions, or ask about any item in a normal chat. The investigation is read-only. <strong>Allow</strong> hides repeated alerts for an app you recognize. It does not mark a file as safe or add an antivirus exception, and different behavior triggers a new alert. Remove allowed items under No action needed.</p></div>
             </details>
           </div>
         </section>
 
         <section class="faq-group" id="faq-safety" data-faq-section>
-          <header><span>06</span><div><h3>Safety &amp; privacy</h3><p>Local-first still needs a steering wheel and brakes.</p></div></header>
+          <header><span>06</span><div><h3>Safety &amp; privacy</h3><p>Approval modes, network access and telemetry.</p></div></header>
           <div class="faq-list">
             <details class="faq-item" id="faq-access-levels">
               <summary><span>What do Soft, Medium and Hard mean?</span><i class="ph ph-plus"></i></summary>
-              <div><p><strong>Soft</strong> runs routine project work without stopping: workspace edits, commands and tests, cleaning up files inside a project folder, opening a preview image or document, and cloning or staging with Git. It still asks before deleting or writing anything outside your workspace folders, removing a whole project, committing or pushing, launching or killing programs, and any command it can't fully read. <strong>Medium</strong> only trusts normal edits inside the workspace. <strong>Hard</strong> asks for every action. Desktop control, protected or remote changes and anything influenced by recent web content keep stricter checks in every mode, and some destructive actions are refused outright. A keyboard shortcut can approve ordinary requests only; protected actions always need hold-to-approve.</p></div>
+              <div><p><strong>Soft</strong> runs routine project work without approval: workspace edits, commands and tests, cleaning up files inside a project folder, opening a preview image or document, and cloning or staging with Git. It requires approval for deleting or writing anything outside your workspace folders, removing a whole project, committing or pushing, launching or killing programs, and any command it can't fully analyze. <strong>Medium</strong> allows edits inside the workspace; other actions require approval. <strong>Hard</strong> requires approval for every action. Desktop control, protected or remote changes and anything influenced by recent web content keep stricter checks in every mode, and some destructive actions are refused outright. A keyboard shortcut can approve ordinary requests only; protected actions always need hold-to-approve.</p></div>
             </details>
             <details class="faq-item">
               <summary><span>Does anything leave my computer?</span><i class="ph ph-plus"></i></summary>
@@ -979,7 +979,7 @@
         </section>
 
         <section class="faq-group" id="faq-trouble" data-faq-section>
-          <header><span>07</span><div><h3>Troubleshooting</h3><p>Common failures, translated from machine grunting.</p></div></header>
+          <header><span>07</span><div><h3>Troubleshooting</h3><p>Common errors and how to fix them.</p></div></header>
           <div class="faq-list">
             <details class="faq-item">
               <summary><span>Why is there no visible answer?</span><i class="ph ph-plus"></i></summary>
@@ -991,7 +991,7 @@
             </details>
             <details class="faq-item">
               <summary><span>Why did a tool fail when the chat still works?</span><i class="ph ph-plus"></i></summary>
-              <div><p>Permissions, a missing program, network trouble, invalid arguments or a rejected approval can each fail one action without anything else breaking. Read the short error, fix the cause and retry that action. The activity panel keeps earlier errors visible after the model moves on; more work afterwards doesn't prove the first problem was fixed.</p></div>
+              <div><p>Permissions, a missing program, network trouble, invalid arguments or a rejected approval can each fail one action without anything else breaking. Read the error, fix the cause and retry the action. The activity panel keeps earlier errors visible.</p></div>
             </details>
           </div>
         </section>
@@ -999,11 +999,11 @@
         <div class="faq-empty" id="faq-empty" hidden>
           <i class="ph ph-binoculars"></i>
           <strong>No matching answers</strong>
-          <span>Try fewer or different words.</span>
+          <span>Try different keywords.</span>
         </div>
 
         <footer class="faq-footer">
-          <span>Still stuck?</span>
+          <span>Need more help?</span>
           <a href="https://x.com/mkultraware" target="_blank" rel="noopener noreferrer">Ask @mkultraware <i class="ph ph-arrow-up-right"></i></a>
         </footer>
       </main>
@@ -1073,7 +1073,7 @@
       <span class="hint" id="set-model-hint">Selecting a model loads it into llama-server.</span>
     </div>
     <div class="form-row" id="get-a-model-row">
-      <label>Get a model <i class="ph ph-info" title="The strongest open model for each kind of PC, checked to run in Accuretta, with its drafter and picture reader where it has them. Each one downloads into its own folder in your models folder, checked against its published checksum; picking it in Chat model loads it."></i></label>
+      <label>Get a model <i class="ph ph-info" title="Recommended open models by hardware, tested with Accuretta, including a draft model and vision projector where available. Each model downloads to its own folder in your models folder and is verified against its published checksum. Select it in Chat model to load it."></i></label>
       <div class="gam-list" id="get-a-model-list"></div>
       <div class="field-group">
         <button type="button" class="btn sm" id="btn-get-a-model-search"><i class="ph ph-magnifying-glass"></i><span>Search for more</span></button>
@@ -1089,7 +1089,7 @@
       <span class="hint" id="llama-update-hint" role="status" aria-live="polite"></span>
     </div>
     <div class="form-row" id="maya-install-row" hidden>
-      <label>Maya engine <i class="ph ph-info" title="Maya runs Inkling 2 Mini about 2.5 times faster than llama.cpp. It needs an NVIDIA RTX 30-series card or newer with about 20 GB of graphics memory. Installing downloads a ready-made copy, checks it and sets it up."></i></label>
+      <label>Maya engine <i class="ph ph-info" title="Maya runs Inkling 2 Mini about 2.5 times faster than llama.cpp. It needs an NVIDIA RTX 30-series card or newer with about 20 GB of graphics memory. Installing downloads and verifies a prebuilt package."></i></label>
       <div class="field-group">
         <span id="maya-state" class="grow">…</span>
         <button class="btn sm" id="btn-maya-install" title="Install or update the Maya engine"><i class="ph ph-download-simple"></i><span>Install</span></button>
@@ -1129,7 +1129,7 @@
     <div class="form-row">
       <label for="set-ctx">Context window <small class="flag">num_ctx</small> <i class="ph ph-info" title="How many tokens the model can 'remember' at once. Each token ≈ 0.75 words. Larger = longer conversations but more VRAM usage."></i></label>
       <input type="number" id="set-ctx" min="512" step="256">
-      <span class="hint" id="ctx-hint">Tokens the model sees. Bigger = more VRAM, slower.</span>
+      <span class="hint" id="ctx-hint">Maximum tokens per conversation. Larger values use more VRAM and are slower.</span>
     </div>
     <div class="form-row">
       <label for="set-gpu">GPU layers <small class="flag">num_gpu</small> <i class="ph ph-info" title="How many model layers run on GPU vs CPU. -1 or 99 = all GPU (fastest). 0 = all CPU."></i></label>
@@ -1149,7 +1149,7 @@
     <div class="form-row">
       <label for="set-predict">Max reply tokens <small class="flag">num_predict</small></label>
       <input type="number" id="set-predict" step="1">
-      <span class="hint">-1 = no limit: the model writes until it is done.</span>
+      <span class="hint">-1 = no limit.</span>
     </div>
     <div class="form-row">
       <label for="set-kv">KV cache quant <small class="flag">kv_cache_type</small> <i class="ph ph-info" title="q4_0 saves ~50% VRAM vs q8_0 with tiny quality loss. f16 is best quality but uses full VRAM. Changing this restarts llama-server."></i></label>
@@ -1176,12 +1176,12 @@
       <span class="hint">0.25 default.</span>
     </div>
     <div class="form-row">
-      <label for="set-ram-reserve">RAM reserve GB <small class="flag">safety_reserve_gb</small> <i class="ph ph-info" title="System RAM kept free for Windows when CPU-offloading experts/layers — prevents the memory thrash that bluescreens. Applies to system RAM only, never the VRAM budget."></i></label>
+      <label for="set-ram-reserve">RAM reserve GB <small class="flag">safety_reserve_gb</small> <i class="ph ph-info" title="System RAM kept free for Windows when CPU-offloading experts/layers — prevents system instability from low memory. Applies to system RAM only, never the VRAM budget."></i></label>
       <input type="number" id="set-ram-reserve" step="0.25" min="0" max="8">
-      <span class="hint">1.0 default — Windows 11 anti-bluescreen floor.</span>
+      <span class="hint">Default: 1.0. Lower values can make Windows unstable.</span>
     </div>
 
-    <div class="form-group">Auto-tune <span class="hint">Pick your VRAM and get sensible defaults.</span></div>
+    <div class="form-group">Auto-tune <span class="hint">Suggests settings for the selected VRAM budget.</span></div>
     <div class="form-row">
       <label for="set-vram-tier">VRAM budget <i class="ph ph-info" title="How much GPU memory to plan around. Auto-detected via nvidia-smi when possible. The auto-tuner checks its plan against llama.cpp's own memory estimate (llama-fit-params) and spends what's left on context."></i></label>
       <select id="set-vram-tier">
@@ -1202,7 +1202,7 @@
     <div class="form-row">
       <label for="set-min-tok-s">Minimum speed · tok/s <i class="ph ph-info" title="The slowest generation speed you'll accept. Auto-tune picks the largest context (and MoE offload) whose predicted speed at your usual chat size (learned from your history) stays at or above this. It never lowers the model's quantization; if the floor can't be reached on this GPU, the notes say so."></i></label>
       <input type="number" id="set-min-tok-s" step="5" min="1" max="500">
-      <span class="hint">45 default · learned from your real reply speeds.</span>
+      <span class="hint">Default: 45. Based on measured reply speeds.</span>
     </div>
     <div class="form-row">
       <label for="set-autotune-kv">Context memory <small class="flag">KV cache</small> <i class="ph ph-info" title="How precisely the context is stored on the GPU. Auto-tune fits the largest context that works with the types you pick here. q8_0 is close to lossless; q4_0 roughly doubles the context for a small quality cost; f16 is exact but halves it. Mixing different K and V types runs on llama.cpp's slower attention path."></i></label>
@@ -1229,7 +1229,7 @@
       <div class="hint autotune-notes" id="autotune-notes"></div>
     </div>
 
-    <div class="form-group">Model health <span class="hint">Learns from your own use and suggests settings.</span></div>
+    <div class="form-group">Model health <span class="hint">Suggests settings based on usage.</span></div>
     <div class="model-health-card" id="model-health-card" data-state="loading">
       <div class="model-health-head">
         <div class="model-health-mark"><i class="ph ph-pulse"></i></div>
@@ -1246,9 +1246,9 @@
         <div class="model-health-metric"><span>Context use</span><strong>&mdash;</strong></div>
       </div>
       <div id="model-health-compare"></div>
-      <div class="model-health-advice" id="model-health-advice">Keep using the model normally. Accuretta will surface recurring operational problems here.</div>
+      <div class="model-health-advice" id="model-health-advice">No recurring problems detected.</div>
       <div class="model-health-recommendation" id="model-health-recommendation" hidden></div>
-      <div class="model-health-privacy"><i class="ph ph-lock-key"></i><span id="model-health-privacy">Local numbers only. No prompts, replies, commands, files, screenshots, or tool output.</span></div>
+      <div class="model-health-privacy"><i class="ph ph-lock-key"></i><span id="model-health-privacy">Stores local performance metrics only. Prompts, replies, commands, files, screenshots and tool output are not recorded.</span></div>
       <div class="form-row inline model-health-toggle-row">
         <label>Learn from normal usage</label>
         <div class="sw" id="sw-passive-model-telemetry" role="switch" aria-checked="true" tabindex="0"></div>
@@ -1257,7 +1257,7 @@
 
     <div class="form-group">Advanced llama-server <span class="hint">Overrides Auto-tune. Needs a model reload.</span></div>
     <div class="form-row">
-      <label for="set-ncmoe">CPU MoE experts <small class="flag">--n-cpu-moe</small> <i class="ph ph-info" title="Keep N MoE expert tensors on CPU instead of GPU. The killer flag for fitting big MoE models (Qwen3 35B-A3B, GLM 4.7) on small VRAM. 0 = all on GPU. Try 20 to 30 for 35B class on a 12GB card."></i></label>
+      <label for="set-ncmoe">CPU MoE experts <small class="flag">--n-cpu-moe</small> <i class="ph ph-info" title="Keep N MoE expert tensors on CPU instead of GPU. Use it to fit large MoE models (Qwen3 35B-A3B, GLM 4.7) on GPUs with limited VRAM. 0 = all on GPU. Try 20 to 30 for 35B class on a 12GB card."></i></label>
       <input type="number" id="set-ncmoe" min="0" step="1">
       <span class="hint">0 = all experts on GPU. Raise it until the model fits VRAM. Example: 25 for a 35B-A3B on 12 GB.</span>
     </div>
@@ -1309,7 +1309,7 @@
     <div class="form-row">
       <label for="set-extra-args">Extra flags <i class="ph ph-info" title="Free-form extra arguments appended verbatim to the llama-server command. Whitespace separated. Use for things like --alias my-model, --rope-scaling linear, --rope-freq-scale 0.5."></i></label>
       <input class="mono" type="text" id="set-extra-args" placeholder="--alias my-model --rope-scaling linear">
-      <span class="hint">Power-user escape hatch. Anything llama-server accepts.</span>
+      <span class="hint">Advanced. Accepts any llama-server argument.</span>
     </div>
 
     <div class="form-group">Sampling <span class="hint">Used from the next message.</span></div>
@@ -1319,7 +1319,7 @@
       <span class="hint" id="sampling-source"></span>
     </div>
     <div class="form-row">
-      <label for="set-temp">Temperature <i class="ph ph-info" title="Randomness of next-token pick. 0 = deterministic, 0.7 = balanced, 1.5+ = wild."></i></label>
+      <label for="set-temp">Temperature <i class="ph ph-info" title="Randomness of next-token pick. 0 = deterministic, 0.7 = balanced, 1.5+ = highly random."></i></label>
       <input type="number" id="set-temp" step="0.05" min="0" max="2">
     </div>
     <div class="form-row">
@@ -1337,7 +1337,7 @@
     <div class="form-row">
       <label for="set-repeat">Repetition penalty <i class="ph ph-info" title="Discourages the model from repeating recent tokens. 1 = off (model loops). 1.05–1.15 is the safe range. >1.2 hurts coherence."></i></label>
       <input type="number" id="set-repeat" step="0.01" min="1" max="2">
-      <span class="hint">If you see the model looping ("I'll also include… I'll also include…"), bump to 1.1.</span>
+      <span class="hint">If the model repeats itself, increase to 1.1.</span>
     </div>
     <div class="form-row">
       <label for="set-presence">Presence penalty <i class="ph ph-info" title="Flat penalty for any token that has appeared. Encourages topic diversity. 0 = off."></i></label>
@@ -1366,7 +1366,7 @@
         <option value="budget">Force thinking budget</option>
         <option value="native_effort">Force native effort levels</option>
       </select>
-      <span class="hint">Auto is recommended. Overrides are an escape hatch for new or unusual local model templates.</span>
+      <span class="hint">Auto is recommended. Use an override only if a model's template is not detected correctly.</span>
     </div>
     <div class="form-row">
       <label for="set-verification-mode">Verification mode <i class="ph ph-info" title="For models whose chat template supports it (Sage-A1.5): the model pauses inside its reasoning to review what it has established and what failed, then revises its approach. Costs extra thinking tokens. Ignored by other models."></i></label>
@@ -1377,7 +1377,7 @@
       </select>
     </div>
 
-    <div class="form-group">Sub-agents <span class="hint">For models trained to hand out work, such as Sage-A1.5.</span></div>
+    <div class="form-group">Sub-agents <span class="hint">For models trained to delegate tasks, such as Sage-A1.5.</span></div>
     <div class="form-row">
       <label for="set-subagent-tasks">Tasks per dispatch <i class="ph ph-info" title="Most sub-agents the model may dispatch in one spawn_subagent call. Larger batches are rejected so the model splits them."></i></label>
       <input type="number" id="set-subagent-tasks" step="1" min="1" max="8">
@@ -1419,21 +1419,21 @@
       </select>
     </div>
     <div class="form-row appearance-custom">
-      <label>Your own colors</label>
-      <p class="hint">Saved for each theme on its own. Text adjusts by itself so it stays readable.</p>
+      <label>Custom colors</label>
+      <p class="hint">Saved per theme. Text color adjusts automatically for contrast.</p>
       <div class="appearance-colors">
         <label for="set-color-background">Background <input type="color" id="set-color-background"></label>
         <label for="set-color-surface">Surfaces <input type="color" id="set-color-surface"></label>
         <label for="set-color-accent">Accent <input type="color" id="set-color-accent"></label>
       </div>
-      <div id="appearance-preview" class="appearance-preview"><span>How text looks on your background</span><span class="appearance-preview-card">and on your surfaces <b>Button</b></span></div>
-      <p class="hint" id="appearance-color-hint" aria-live="polite">Preview only until saved.</p>
-      <div class="appearance-actions"><button type="button" class="btn sm" id="btn-save-colors">Save colors</button><button type="button" class="btn sm" id="btn-reset-colors">Use the original colors</button></div>
+      <div id="appearance-preview" class="appearance-preview"><span>Text preview</span><span class="appearance-preview-card">and on your surfaces <b>Button</b></span></div>
+      <p class="hint" id="appearance-color-hint" aria-live="polite">Changes are previewed until saved.</p>
+      <div class="appearance-actions"><button type="button" class="btn sm" id="btn-save-colors">Save colors</button><button type="button" class="btn sm" id="btn-reset-colors">Restore default colors</button></div>
     </div>
     <div class="form-row desk-only">
       <label>First-run setup</label>
       <button class="btn sm" id="btn-run-setup-wizard" type="button">Open setup</button>
-      <span class="hint">Pick the engine and a model again.</span>
+      <span class="hint">Change the inference engine and model.</span>
     </div>
 
     <div class="form-group">Notifications</div>
@@ -1456,14 +1456,14 @@
     </div>
 
     <div class="form-row desk-only">
-      <span class="hint">A small always-on-top island at the top of the screen. Shows what the agent is doing, gates approvals, and takes prompts while this window is minimized. Press <b>Ctrl+Alt+N</b> (<b>⌃⌥N</b> on a Mac) to bring it down or tuck it away.</span>
+      <span class="hint">An always-on-top overlay at the top of the screen. Shows agent activity and approval requests, and accepts prompts while this window is minimized. Press <b>Ctrl+Alt+N</b> (<b>⌃⌥N</b> on a Mac) to show or hide it.</span>
     </div>
     <div class="form-row inline desk-only">
       <label>Notch overlay <span class="hint">(Windows · macOS)</span> <span class="beta-badge">beta</span></label>
       <div class="sw" id="sw-notch-enabled"></div>
     </div>
     <div class="form-row desk-only">
-      <span class="hint">Beta: this surface is new and still getting polished — approvals, reply rendering and animations may have rough edges. Switch it off if anything odd happens; the full window stays unaffected.</span>
+      <span class="hint">Beta. Approvals, reply rendering and animations may have issues. Turning it off does not affect the main window.</span>
     </div>
 
     <div class="form-group">Keyboard shortcuts</div>
@@ -1472,7 +1472,7 @@
     </div>
     <div class="form-row">
       <label for="set-keycap-hints"><input type="checkbox" id="set-keycap-hints"> Show a key hint when a shortcut runs</label>
-      <span class="hint">A small keycap toast at the bottom of the window. Stored on this device.</span>
+      <span class="hint">Shown at the bottom of the window. Saved on this device.</span>
     </div>
     <div class="form-row shortcut-settings-row">
       <div class="shortcut-list" id="shortcut-list"></div>
@@ -1485,7 +1485,7 @@
       <button class="btn sm" id="btn-sysctx-rescan" type="button" title="Re-scan this machine"><i class="ph ph-arrow-clockwise"></i>Rescan</button>
     </div>
     <div class="form-row">
-      <span class="hint">This markdown is injected into every chat as <code>ACCURETTA.md</code> so the model knows where your Desktop, Documents, Screenshots, drives etc. are. Edit freely — it is re-read every turn.</span>
+      <span class="hint">This markdown is injected into every chat as <code>ACCURETTA.md</code> and tells the model where your Desktop, Documents, Screenshots and drives are. Changes apply from the next message.</span>
     </div>
     <div class="form-row">
       <label for="set-sysctx">File <code id="sysctx-path" class="hint"></code></label>
@@ -1499,7 +1499,7 @@
       <span>Approvals</span>
     </div>
     <div class="form-row">
-      <span class="hint">Choose when Accuretta pauses to ask before taking an action.</span>
+      <span class="hint">Choose which actions require your approval.</span>
     </div>
     <div class="form-row">
       <label>Approval mode</label>
@@ -1522,7 +1522,7 @@
       <span>Red team tools</span>
     </div>
     <div class="form-row">
-      <span class="hint">Makes the recon / pentest suite available and enables the Red team buttons. The tools enter a chat only after that chat passes the authorization gate with a target and scope; the bridge then enforces that scope on every call. Off by default so ordinary work carries none of the extra schemas. <b>Only use it against systems you own or are authorized to test.</b></span>
+      <span class="hint">Makes the recon / pentest suite available and enables the Red team buttons. The tools enter a chat only after that chat passes the authorization gate with a target and scope; the bridge then enforces that scope on every call. Off by default to reduce context usage. <b>Only use it against systems you own or are authorized to test.</b></span>
     </div>
     <div class="form-row inline">
       <label>Enable red team tools</label>
@@ -1566,7 +1566,7 @@
       <span>Analysis tools</span>
     </div>
     <div class="form-row">
-      <span class="hint">Adds the reverse-engineering / forensics suite — APK, binary, firmware &amp; forensics scanners (scan_apk, decompile_apk, ghidra_analyze, binary_inspect, disasm_at, binwalk_scan, yara_scan, parse_evtx, analyze_pcap, scan_secrets, etc.) — to the model's toolset. Off by default so normal coding turns don't carry the extra tool schemas.</span>
+      <span class="hint">Adds the reverse-engineering / forensics suite — APK, binary, firmware &amp; forensics scanners (scan_apk, decompile_apk, ghidra_analyze, binary_inspect, disasm_at, binwalk_scan, yara_scan, parse_evtx, analyze_pcap, scan_secrets, etc.) — to the model's toolset. Off by default to reduce context usage.</span>
     </div>
     <div class="form-row inline">
       <label>Enable analysis tools</label>
@@ -1670,7 +1670,7 @@
       <span>Discord remote bridge</span>
     </div>
     <div class="form-row">
-      <span class="hint">DM Accuretta from your phone with push notifications (gets around iOS suspending the app), and approve risky actions by reacting. Outbound only, no port forwarding, your PC stays closed. It obeys only your Discord user ID. Requires <code>pip install discord.py</code> and a restart.<br><br><b>Setup:</b> discord.com/developers &rarr; New Application &rarr; Bot &rarr; copy the token below &rarr; turn on "Message Content Intent" &rarr; DM the bot. For your ID: turn on Developer Mode in Discord, right-click your name, Copy User ID.</span>
+      <span class="hint">DM Accuretta from your phone with push notifications (iOS suspends the app in the background), and approve actions by reacting. Uses outbound connections only; no port forwarding is needed. Only your Discord user ID is accepted. Requires <code>pip install discord.py</code> and a restart.<br><br><b>Setup:</b> discord.com/developers &rarr; New Application &rarr; Bot &rarr; copy the token below &rarr; turn on "Message Content Intent" &rarr; DM the bot. For your ID: turn on Developer Mode in Discord, right-click your name, Copy User ID.</span>
     </div>
     <div class="form-row inline">
       <label>Enable Discord bridge</label>
@@ -1689,7 +1689,7 @@
       <span>Scheduled security overview</span>
     </div>
     <div class="form-row">
-      <span class="hint">Runs the read-only security scan in the background while Accuretta is open, so suspicious activity reaches you without opening the page. Alerts at or above the threshold pop up next to the security button (and reach you on Discord when you're away, if the bridge is on).</span>
+      <span class="hint">Runs the read-only security scan in the background while Accuretta is open, and alerts you to suspicious activity. Alerts at or above the threshold pop up next to the security button (and reach you on Discord when you're away, if the bridge is on).</span>
     </div>
     <div class="form-row inline">
       <label>Run scheduled scans</label>
@@ -1704,7 +1704,7 @@
       <select id="set-security-threshold">
         <option value="low">Low — everything</option>
         <option value="medium">Medium (recommended)</option>
-        <option value="high">High — only serious</option>
+        <option value="high">High</option>
       </select>
     </div>
     <div class="form-row inline">
@@ -1734,7 +1734,7 @@
       <span id="email-conn-status" class="hint">Not set up</span>
     </div>
     <div class="form-row">
-      <div class="hint">Lets you ask for an email ("email Sam that I'll be five minutes late") or have your inbox read. Every email is shown to you as a draft first and is sent only after you say so. The account and its password are stored on this PC only and are never shown to the model.</div>
+      <div class="hint">Lets the agent read your inbox and draft emails, for example "email Sam that I'll be five minutes late". Emails are sent only after you approve the draft. Account details and the password are stored on this PC and are not shared with the model.</div>
     </div>
     <div class="form-row inline">
       <label for="set-email-name">Your name</label>
@@ -1746,7 +1746,7 @@
     </div>
     <div class="form-row inline">
       <label for="set-email-password">Password</label>
-      <span class="hint">Some hosts (Gmail, iCloud, Outlook) want an app password here, not your normal one.</span>
+      <span class="hint">Gmail, iCloud and Outlook require an app password.</span>
       <input type="password" id="set-email-password" placeholder="mailbox password" maxlength="512" autocomplete="new-password" spellcheck="false">
     </div>
     <div class="form-row inline">
@@ -1778,16 +1778,16 @@
     <div class="form-row">
       <label for="set-email-style">Writing style</label>
       <textarea id="set-email-style" rows="3" maxlength="2000" placeholder="Short, plain and direct. No emojis."></textarea>
-      <span class="hint">How emails should sound when the model writes them for you.</span>
+      <span class="hint">Instructions for the tone and style of drafted emails.</span>
     </div>
     <div class="form-row">
       <label for="set-email-contacts">Contacts</label>
       <textarea id="set-email-contacts" rows="4" placeholder="Sam Rivera &lt;sam@example.com&gt;" spellcheck="false"></textarea>
-      <span class="hint">One person per line, so you can say a name instead of an address. People you email are added here as you go.</span>
+      <span class="hint">One contact per line. The agent uses these to look up addresses by name. New recipients are added automatically.</span>
     </div>
     <div class="form-row email-test-row">
       <button class="btn sm" id="btn-email-test" type="button"><i class="ph ph-plugs-connected"></i>Test connection</button>
-      <span id="email-test-result" class="hint" aria-live="polite">Signs in to both servers. Sends nothing.</span>
+      <span id="email-test-result" class="hint" aria-live="polite">Signs in to both servers without sending an email.</span>
     </div>
 
     <div class="form-group">
@@ -1796,7 +1796,7 @@
       <span id="desktop-deps-badge" class="hint"></span>
     </div>
     <div class="form-row">
-      <span class="hint">Blind control uses Windows accessibility data, so ordinary apps work without an mmproj or GPU vision. Screenshots are an optional fallback. Every action needs your approval; use the panic button to stop everything instantly.</span>
+      <span class="hint">Blind control uses Windows accessibility data, so ordinary apps work without an mmproj or GPU vision. Screenshots are an optional fallback. Every action needs your approval; use the panic button to stop all automation immediately.</span>
     </div>
     <div class="form-row inline">
       <label>Enable desktop automation</label>
@@ -1805,7 +1805,7 @@
     <div class="form-row">
       <label for="set-desktop-allowlist">App allowlist — one per line (exe name or absolute path)</label>
       <textarea class="mono" id="set-desktop-allowlist" rows="5" placeholder="notepad&#10;chrome&#10;C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe"></textarea>
-      <span class="hint">These open without asking (Hard mode still asks). Anything else asks first, as starting it from a command would. Matches any exe/path that contains a line from this list (case-insensitive). Restart not required.</span>
+      <span class="hint">These open without asking (Hard mode still asks). All other apps require approval. Matches any exe/path that contains a line from this list (case-insensitive). Restart not required.</span>
     </div>
     <div class="form-row inline">
       <label for="set-desktop-rate">Max actions per minute</label>
@@ -1825,14 +1825,15 @@
       <button class="btn danger sm" id="btn-mem-clear" type="button" title="Forget every long-term memory"><i class="ph ph-trash"></i>Clear</button>
     </div>
     <div class="form-row">
-      <span class="hint">Standing preferences stay active in every chat. Saved facts are searched when needed. Your existing notes are searchable facts.</span>
+      <span class="hint">New chats start with these notes. Earlier chats are searched when needed.</span>
     </div>
     <div class="form-row"><span class="hint" id="mem-profile-status" role="status"></span></div>
+    <div class="form-row inline" id="mem-summaries" hidden><span class="hint"></span><button class="btn ghost sm" id="btn-mem-summaries" type="button">Delete</button></div>
     <div class="form-row">
       <div class="mem-list" id="mem-list"></div>
     </div>
     <div class="form-row inline mem-add-row">
-      <select id="mem-add-kind" aria-label="New memory type"><option value="fact">Searchable fact</option><option value="preference">Standing preference</option></select>
+      <select id="mem-add-kind" aria-label="New memory type"><option value="fact">Fact</option><option value="preference">Preference</option></select>
       <input type="text" id="mem-add-text" maxlength="2000" aria-label="New memory" placeholder="What should Accuretta remember?">
       <button class="btn sm" id="btn-mem-add"><i class="ph ph-plus"></i>Add</button>
     </div>
@@ -1869,7 +1870,7 @@
     <div class="su-left">
       <svg class="su-small-mark" viewBox="0 0 348 282" aria-hidden="true"><path d="M164 6 L226 6 Q240 6 233.7 18.5 L111.3 261.5 Q105 274 91 274 L24 274 Q10 274 16.5 261.6 L143.5 18.4 Q150 6 164 6 Z"/><path d="M225 135 L260 135 Q272 135 277.2 145.8 L332.8 261.2 Q338 272 326 272 L269 272 Q257 272 253.3 260.6 L216.7 146.4 Q213 135 225 135 Z"/></svg>
       <h1 id="su-h1" aria-live="polite">Set up Accuretta</h1>
-      <p class="su-lede" id="su-lede">Looking at this PC…</p>
+      <p class="su-lede" id="su-lede">Checking your hardware…</p>
       <div class="su-rows" id="su-rows">
         <section class="su-row" id="su-engine" aria-label="Engine">
           <div class="su-name">Engine</div>
@@ -1908,104 +1909,106 @@
 </div>
 
 <script src="/assets/vendor/highlight.js/highlight.min.js"></script>
-<script src="/web/js/research-ui.js?v=4"></script>
+<script src="/web/js/research-ui.js?v=5"></script>
 <script src="/web/js/dropdown-menus.js?v=1"></script>
-<script src="/web/js/agent-orb.js?v=6"></script>
+<script src="/web/js/agent-orb.js?v=7"></script>
 <script src="/web/js/showcase-field.js?v=3" defer></script>
 <script src="/web/js/dot-matrix.js?v=9"></script>
-<script src="/web/js/sound-cues.js?v=1"></script>
+<script src="/web/js/sound-cues.js?v=2"></script>
 <script src="/web/ui/ui-terminal-jump.js?v=1"></script>
-<script src="/web/ui/ui-mcp-quick-look.js?v=2"></script>
+<script src="/web/ui/ui-mcp-quick-look.js?v=3"></script>
 <script src="/web/ui/ui-sidebar.js?v=3"></script>
-<script src="/web/ui/ui-composer-controls.js?v=3"></script>
+<script src="/web/ui/ui-composer-controls.js?v=4"></script>
 <script src="/web/ui/ui-explorer-tools.js?v=1"></script>
 <script src="/web/ui/ui-status-bar.js?v=2"></script>
 <script src="/web/ui/ui-composer-context.js?v=2"></script>
 <script src="/web/ui/ui-wb-git.js?v=1"></script>
-<script src="/web/ui/ui-wb-viewer.js?v=2"></script>
+<script src="/web/ui/ui-wb-viewer.js?v=3"></script>
 <script src="/web/ui/ui-file-index.js?v=1"></script>
 <script src="/web/ui/ui-file-refs.js?v=1"></script>
 <script src="/web/ui/ui-replies.js?v=4"></script>
 <script src="/web/ui/ui-sidebar-groups.js?v=1"></script>
-<script src="/web/ui/ui-session-tabs.js?v=2"></script>
+<script src="/web/ui/ui-session-tabs.js?v=3"></script>
 <script src="/web/ui/ui-wb-actions.js?v=2"></script>
-<script src="/web/ui/ui-shortcuts.js?v=2"></script>
+<script src="/web/ui/ui-shortcuts.js?v=3"></script>
 <script src="/web/ui/ui-small-formatters.js?v=2"></script>
 <script src="/web/ui/ui-workbench.js?v=1"></script>
 <script src="/web/ui/ui-mention-menu.js?v=1"></script>
 <script src="/web/ui/ui-event-wiring.js?v=1"></script>
 <script src="/web/ui/ui-mobile-tabs.js?v=2"></script>
 <script src="/web/ui/ui-model-menu.js?v=4"></script>
-<script src="/web/ui/ui-mobile-preview.js?v=5"></script>
-<script src="/web/ui/ui-usage-stats.js?v=1"></script>
-<script src="/web/ui/ui-savings-card.js?v=1"></script>
+<script src="/web/ui/ui-mobile-preview.js?v=6"></script>
+<script src="/web/ui/ui-usage-stats.js?v=2"></script>
+<script src="/web/ui/ui-savings-card.js?v=2"></script>
 <script src="/web/ui/ui-savings-widget.js?v=1"></script>
-<script src="/web/ui/ui-shell-tab.js?v=5"></script>
-<script src="/web/ui/ui-draft-picker.js?v=4"></script>
-<script src="/web/ui/ui-cmd-history.js?v=2"></script>
+<script src="/web/ui/ui-shell-tab.js?v=6"></script>
+<script src="/web/ui/ui-draft-picker.js?v=5"></script>
+<script src="/web/ui/ui-cmd-history.js?v=3"></script>
 <script src="/web/ui/ui-sandbox.js?v=2"></script>
-<script src="/web/ui/ui-file-tree.js?v=12"></script>
-<script src="/web/ui/ui-preview-tools.js?v=1"></script>
+<script src="/web/ui/ui-file-tree.js?v=14"></script>
+<script src="/web/ui/ui-preview-tools.js?v=2"></script>
 <script src="/web/ui/ui-console-forwarder.js?v=1"></script>
 <script src="/web/ui/ui-multi-file.js?v=1"></script>
 <script src="/web/ui/ui-versions.js?v=2"></script>
 <script src="/web/ui/ui-dot-scenes.js?v=1"></script>
 <script src="/web/ui/ui-dot-board.js?v=1"></script>
-<script src="/web/ui/ui-security-overview.js?v=7"></script>
-<script src="/web/ui/ui-task-progress.js?v=7"></script>
-<script src="/web/ui/ui-change-rollup.js?v=5"></script>
+<script src="/web/ui/ui-security-overview.js?v=9"></script>
+<script src="/web/ui/ui-task-progress.js?v=8"></script>
+<script src="/web/ui/ui-change-rollup.js?v=6"></script>
 <script src="/web/ui/ui-steady.js?v=2"></script>
+<script src="/web/ui/ui-bubble-fit.js?v=3"></script>
 <script src="/web/ui/ui-work-note.js?v=5"></script>
-<script src="/web/ui/ui-streaming-fade.js?v=15"></script>
+<script src="/web/ui/ui-streaming-fade.js?v=16"></script>
 <script src="/web/ui/ui-finish-batch.js?v=2"></script>
 <script src="/web/ui/ui-reveal-pacing.js?v=3"></script>
 <script src="/web/ui/ui-paint-pipeline.js?v=1"></script>
-<script src="/web/ui/ui-step-card.js?v=1"></script>
-<script src="/web/ui/ui-osint-card.js?v=2"></script>
-<script src="/web/ui/ui-mcp-connect.js?v=3"></script>
-<script src="/web/ui/ui-recon-exploit.js?v=2"></script>
-<script src="/web/ui/ui-exposure-rail.js?v=2"></script>
-<script src="/web/ui/ui-assessment-progress.js?v=2"></script>
-<script src="/web/ui/ui-send-stream.js?v=9"></script>
-<script src="/web/ui/ui-attachments.js?v=1"></script>
-<script src="/web/ui/ui-desktop-kill-switch.js?v=2"></script>
-<script src="/web/ui/ui-chat.js?v=5"></script>
-<script src="/web/ui/ui-data-loading.js?v=3"></script>
+<script src="/web/ui/ui-step-card.js?v=2"></script>
+<script src="/web/ui/ui-osint-card.js?v=3"></script>
+<script src="/web/ui/ui-mcp-connect.js?v=4"></script>
+<script src="/web/ui/ui-recon-exploit.js?v=3"></script>
+<script src="/web/ui/ui-exposure-rail.js?v=3"></script>
+<script src="/web/ui/ui-assessment-progress.js?v=3"></script>
+<script src="/web/ui/ui-send-stream.js?v=10"></script>
+<script src="/web/ui/ui-attachments.js?v=2"></script>
+<script src="/web/ui/ui-desktop-kill-switch.js?v=4"></script>
+<script src="/web/ui/ui-chat.js?v=8"></script>
+<script src="/web/ui/ui-data-loading.js?v=4"></script>
 <script src="/web/ui/ui-bootstrap.js?v=3"></script>
-<script src="/web/ui/ui-hover-popover.js?v=1"></script>
-<script src="/web/ui/ui-autolinker.js?v=1"></script>
+<script src="/web/ui/ui-hover-popover.js?v=2"></script>
+<script src="/web/ui/ui-autolinker.js?v=2"></script>
 <script src="/web/ui/ui-markdown.js?v=1"></script>
 <script src="/web/ui/ui-stream-helpers.js?v=3"></script>
 <script src="/web/ui/ui-email-cards.js?v=2"></script>
 <script src="/web/ui/ui-diff-render.js?v=1"></script>
 <script src="/web/ui/ui-highlighter.js?v=1"></script>
-<script src="/web/ui/ui-tool-card.js?v=8"></script>
+<script src="/web/ui/ui-tool-card.js?v=10"></script>
 <script src="/web/ui/ui-tool-labels.js?v=1"></script>
-<script src="/web/ui/ui-tool-icons.js?v=2"></script>
+<script src="/web/ui/ui-tool-icons.js?v=3"></script>
 <script src="/web/ui/ui-presence.js?v=2"></script>
-<script src="/web/ui/ui-render-helpers.js?v=5"></script>
-<script src="/web/ui/ui-llama-update.js?v=2"></script>
-<script src="/web/ui/ui-maya-install.js?v=2"></script>
-<script src="/web/ui/ui-get-a-model.js?v=5"></script>
-<script src="/web/ui/ui-setup.js?v=1"></script>
-<script src="/web/ui/ui-lock-notes.js?v=3"></script>
+<script src="/web/ui/ui-render-helpers.js?v=8"></script>
+<script src="/web/ui/ui-llama-update.js?v=3"></script>
+<script src="/web/ui/ui-maya-install.js?v=3"></script>
+<script src="/web/ui/ui-get-a-model.js?v=6"></script>
+<script src="/web/ui/ui-setup.js?v=2"></script>
+<script src="/web/ui/ui-lock-notes.js?v=4"></script>
 <script src="/web/ui/ui-effort-stream.js?v=3"></script>
-<script src="/web/ui/ui-ctx-breakdown.js?v=1"></script>
-<script src="/web/ui/ui-live-events.js?v=10"></script>
-<script src="/web/ui/ui-notifications.js?v=3"></script>
-<script src="/web/ui/ui-utilities.js?v=7"></script>
-<script src="/web/ui/ui-state.js?v=3"></script>
+<script src="/web/ui/ui-ctx-breakdown.js?v=2"></script>
+<script src="/web/ui/ui-live-events.js?v=13"></script>
+<script src="/web/ui/ui-notifications.js?v=5"></script>
+<script src="/web/ui/ui-utilities.js?v=8"></script>
+<script src="/web/ui/ui-state.js?v=4"></script>
 <script src="/web/ui/ui-viewport-presets.js?v=1"></script>
-<script src="/web/ui/ui-mcp-servers.js?v=2"></script>
+<script src="/web/ui/ui-mcp-servers.js?v=3"></script>
 <script src="/web/ui/ui-backend-log.js?v=1"></script>
-<script src="/web/ui/ui-memories-panel.js?v=2"></script>
-<script src="/web/ui/ui-vram-tune.js?v=2"></script>
-<script src="/web/ui/ui-settings.js?v=4"></script>
+<script src="/web/ui/ui-memories-panel.js?v=3"></script>
+<script src="/web/ui/ui-vram-tune.js?v=3"></script>
+<script src="/web/ui/ui-settings.js?v=5"></script>
 <script src="/web/ui/ui-file-actions.js?v=3"></script>
-<script src="/web/ui/ui-github-activity.js?v=2"></script>
-<script src="/web/ui/ui-command-palette.js?v=14"></script>
+<script src="/web/ui/ui-github-activity.js?v=4"></script>
+<script src="/web/ui/ui-command-palette.js?v=17"></script>
 <script src="/web/ui/ui-cost-widget-init.js?v=1"></script>
 <script src="/web/ui/ui-turn-changes.js?v=3"></script>
-<script src="/web/js/app.js?v=2026122402"></script>
+<script src="/web/ui/ui-speech.js?v=3"></script>
+<script src="/web/js/app.js?v=2026122805"></script>
 </body>
 </html>

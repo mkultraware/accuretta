@@ -73,8 +73,8 @@ class FollowLoadTests(unittest.TestCase):
         self.assertEqual(self.follow([{"path": "m.gguf", "state": "failed", "error": "out of memory"}])[0], "error: out of memory")
 
     def test_a_request_that_never_arrived_says_so(self):
-        self.assertIn("no answer from the PC", self.follow([{}])[0])
-        self.assertIn("no answer from the PC", self.follow(["offline"] * 25)[0])
+        self.assertIn("No response from the PC", self.follow([{}])[0])
+        self.assertIn("No response from the PC", self.follow(["offline"] * 25)[0])
 
 
 class PhonePageTests(unittest.TestCase):

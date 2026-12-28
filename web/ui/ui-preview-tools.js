@@ -80,8 +80,8 @@ window.Acc.sections["preview-tools"] = ({
     if (ta) {
       const existing = ta.value.trim();
       if (!/review this ui/i.test(existing)) {
-        ta.value = existing ? `${existing}\n\nReview this UI — note what feels off and suggest concrete fixes.`
-                            : "Review this UI — note what feels off and suggest concrete fixes.";
+        ta.value = existing ? `${existing}\n\nReview this UI. List problems and suggest specific fixes.`
+                            : "Review this UI. List problems and suggest specific fixes.";
       }
       autoResize(ta);
       ta.focus();
@@ -91,7 +91,7 @@ window.Acc.sections["preview-tools"] = ({
 
   async function saveSnapshot() {
     if (!state.currentHtml) {
-      toast("Nothing in the preview yet.", "warn", 2200);
+      toast("The preview is empty.", "warn", 2200);
       return;
     }
     const base = currentProjectBase();
@@ -114,7 +114,7 @@ window.Acc.sections["preview-tools"] = ({
   // it.
   async function saveToWorkspace() {
     if (!state.currentHtml) {
-      toast("Nothing in the preview yet.", "warn", 2200);
+      toast("The preview is empty.", "warn", 2200);
       return;
     }
     // 1. Get the current workspace folders.
@@ -186,7 +186,7 @@ window.Acc.sections["preview-tools"] = ({
 
   async function exportProjectZip() {
     if (!state.currentHtml) {
-      toast("Nothing in the preview yet.", "warn", 2200);
+      toast("The preview is empty.", "warn", 2200);
       return;
     }
     const base = currentProjectBase();

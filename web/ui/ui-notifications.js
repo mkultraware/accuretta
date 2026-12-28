@@ -28,7 +28,12 @@ window.Acc.sections["notifications"] = ({ isMobile, state }) => {
   function playApprovalSound() { if (!notchSoundsApprovals()) playCue("gate"); }
   function playCompletionSound() { playCue("done"); }
   function playFailureSound() { playCue("error"); }
-  document.addEventListener("pointerdown", () => window.AccurettaSound?.unlock(), { once: true, capture: true });
+  // A phone gives the sound system back when it's minimized, so it is unlocked at the next tap
+  // again. The microphone's own tap opens the microphone instead.
+  document.addEventListener("pointerdown", (e) => {
+    if (soundOn() && !e.target?.closest?.("#btn-mic")) window.AccurettaSound?.unlock();
+  }, { capture: true });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && isMobile()) window.AccurettaSound?.release(); });
 
   // The browser's own pop-up, for a page in the background. A phone has no such pop-up
   // (Safari doesn't even have the name): there it's the switch in ui-lock-notes.js.
@@ -46,7 +51,7 @@ window.Acc.sections["notifications"] = ({ isMobile, state }) => {
 
   function notifyApproval(approval) {
     playApprovalSound();   // always audible (when enabled) — approvals are the point
-    popUp(`Needs your OK: ${chatName(approval?.chat_id)}`, approval?.title || "The model asks before it goes on.");
+    popUp(`Approval required: ${chatName(approval?.chat_id)}`, approval?.title || "An action is waiting for your approval.");
   }
 
   const COMPLETION_SOUND_MIN_MS = 40000;
@@ -56,13 +61,13 @@ window.Acc.sections["notifications"] = ({ isMobile, state }) => {
   function notifyCompletion(durMs) {
     if ((durMs || 0) < COMPLETION_SOUND_MIN_MS) return;
     playCompletionSound();
-    popUp(`Finished: ${chatName()}`, "The answer is in the chat.");
+    popUp(`Finished: ${chatName()}`, "The reply is ready.");
   }
 
   function notifyFailure(message, durMs) {
     if ((durMs || 0) < COMPLETION_SOUND_MIN_MS) return;
     playFailureSound();
-    popUp(`Stopped with an error: ${chatName()}`, message || "What is done so far is kept.");
+    popUp(`Stopped with an error: ${chatName()}`, message || "Completed work has been saved.");
   }
   return { resetSoundSlot, playCue, notifyApproval, notifyCompletion, notifyFailure };
 };

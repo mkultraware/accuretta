@@ -15,7 +15,7 @@ window.Acc.sections["command-palette"] = ({
   splitCascade, splitThinking, state, stoppedTurnMarkup, streamChat, streamPaceFinish,
   stripMentionRefs, toast, wbChatGroup, wbClock, wbCollapsedGroups, wbDecorateFileRefs, wbDuration,
   wbFileIndex, wbLoadFileIndex, wbMcpOpen, wbModelShort, wbNorm, wbPaletteCommands, wbPaletteFiles, wbReplyLine,
-  wbRenderTabs, wbSaveCollapsedGroups, wbShortTime, wbSyncCollapseAll,
+  wbRenderTabs, wbSaveCollapsedGroups, wbShortTime, wbSign, wbSyncCollapseAll, wbSyncSigns,
 }) => {
   function openPalette(mode) {
     // "files" = Ctrl+P quick open; anything else (including the click event
@@ -131,10 +131,10 @@ window.Acc.sections["command-palette"] = ({
       { kind: "cmd", icon: "ph-gear-six", label: "Settings", action: () => { closePalette(); openSettings(); } },
       { kind: "cmd", icon: "ph-plugs", label: "MCP servers", action: () => { closePalette(); wbMcpOpen(); } },
       { kind: "cmd", icon: "ph-brain", label: "Long-term memory", action: () => { closePalette(); openSettings(); setTimeout(() => revealSettingsControl("#btn-mem-refresh"), 80); } },
-      { kind: "cmd", icon: "ph-arrow-counter-clockwise", label: "Write the last reply again", action: () => { closePalette(); regenerateLast(); } },
+      { kind: "cmd", icon: "ph-arrow-counter-clockwise", label: "Regenerate last reply", action: () => { closePalette(); regenerateLast(); } },
       { kind: "cmd", icon: "ph-moon", label: "Next theme", action: async () => { closePalette(); const next = nextTheme(state.settings.theme || "light"); await saveSettings({ theme: next }); applyTheme(next); } },
-      { kind: "cmd", icon: "ph-browser", label: "Show or hide the second pane", action: () => { closePalette(); app.classList.toggle("preview-collapsed"); } },
-      { kind: "cmd", icon: "ph-camera", label: "Take a picture of the preview", action: () => { closePalette(); screenshotPreview(); } },
+      { kind: "cmd", icon: "ph-browser", label: "Toggle preview pane", action: () => { closePalette(); app.classList.toggle("preview-collapsed"); } },
+      { kind: "cmd", icon: "ph-camera", label: "Screenshot preview", action: () => { closePalette(); screenshotPreview(); } },
       { kind: "cmd", icon: "ph-package", label: "Export the project", action: () => { closePalette(); exportProjectZip(); } },
       { kind: "cmd", icon: "ph-floppy-disk", label: "Save snapshot", action: () => { closePalette(); saveSnapshot(); } },
       ...wbPaletteCommands(),
@@ -367,6 +367,7 @@ window.Acc.sections["command-palette"] = ({
         : "No conversations yet.";
       wrap.appendChild(empty);
     }
+    wbSyncSigns(wrap);
     wbRenderTabs();
     wbSyncCollapseAll();
     sbRenderFilesView();
@@ -376,13 +377,42 @@ window.Acc.sections["command-palette"] = ({
   function chatTitle(c) { return c?.title && c.title !== "new session" ? c.title : "New session"; }
   // One line per session: the title, and a single status slot on the right
   // (live state, plan progress, or the age when nothing is going on).
+  // Holding a name on a touch screen asks to delete the session: a finger can't uncover the
+  // button a mouse gets. Moving (a scroll) or a second finger is no holding.
+  const HOLD_MS = 500, HOLD_SLIP = 10;
+  function deleteOnHold(row, id) {
+    row.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1 || e.target.closest(".del")) return;
+      const { clientX, clientY } = e.touches[0], finger = e.target;
+      let asked = false;
+      const move = (e) => {
+        const at = e.touches[0];
+        if (!asked && (e.touches.length > 1 || Math.hypot(at.clientX - clientX, at.clientY - clientY) > HOLD_SLIP)) end();
+      };
+      const lift = (e) => { if (asked) e.preventDefault(); end(); };     // no tap on what is there now
+      const end = () => {
+        clearTimeout(timer);
+        row.classList.remove("holding");
+        finger.removeEventListener("touchmove", move);
+        finger.removeEventListener("touchend", lift);
+        finger.removeEventListener("touchcancel", end);
+      };
+      const timer = setTimeout(() => { asked = true; row.classList.remove("holding"); deleteChat(id); }, HOLD_MS);
+      row.classList.add("holding");
+      // On the element itself: the list may be drawn anew meanwhile, and only it still hears the finger.
+      finger.addEventListener("touchmove", move, { passive: true });
+      finger.addEventListener("touchend", lift);
+      finger.addEventListener("touchcancel", end);
+    }, { passive: true });
+    row.addEventListener("contextmenu", (e) => { if (e.pointerType === "touch") e.preventDefault(); });
+  }
   function wbChatRow(id, c, grouped) {
     const row = document.createElement("div");
     const isActive = id === state.chatId;
     row.className = "chatrow wb-row" + (isActive ? " active" : "");
     const needsYou = [...state.approvals.values()].some(a => a.chat_id === id && a.status === "pending");
     const sessionState = needsYou ? "needs-you" : state.liveTurn?.chatId === id && state.streaming ? "working" : (c.task_state || "ready");
-    const sessionLabels = { "needs-you": "Needs you", working: "Working", finished: "", interrupted: "Interrupted", stopped: "Stopped", failed: "Failed", ready: "" };
+    const sessionLabels = { "needs-you": "Approval required", working: "Working", finished: "", interrupted: "Interrupted", stopped: "Stopped", failed: "Failed", ready: "" };
     row.dataset.taskState = sessionState;
     const isGitHubChat = c.origin === "github" || !!c.github_worktree;
     const isProjectChat = c.origin === "project" || !!c.project_workspace;
@@ -392,9 +422,10 @@ window.Acc.sections["command-palette"] = ({
       ? String(c.github_worktree?.repo || c.github_worktree?.name || "").trim()
       : isProjectChat ? String(c.project_workspace?.name || c.project_workspace?.repo || "").trim() : "";
     const label = sessionLabels[sessionState];
+    const sign = wbSign(id, needsYou ? "needs-you" : sessionState === "working" ? "live" : "");
     let meta;
     if (sessionState === "working") {
-      meta = `<span class="wb-row-meta" data-state="working" aria-label="working"><i class="ph ph-circle-notch wb-spin" aria-hidden="true"></i></span>`;
+      meta = `<span class="wb-row-meta" data-state="working" aria-label="working">${sign.html}</span>`;
     } else if (label) {
       meta = `<span class="wb-row-meta" data-state="${esc(sessionState)}">${esc(label)}</span>`;
     } else if (Array.isArray(c.plan) && c.plan.length) {
@@ -403,6 +434,8 @@ window.Acc.sections["command-palette"] = ({
     } else {
       meta = `<span class="wb-row-meta">${esc(wbShortTime(c.updated))}</span>`;
     }
+    // The square leaves first, then what belongs in its place comes in.
+    if (sign.ending) meta = `<span class="wb-row-end">${sign.html}${meta.replace("<span ", `<span data-at="${sign.at}" `)}</span>`;
     row.title = [chatTitle(c), !grouped && projectName ? projectName : "",
       c.last_model ? wbModelShort(c.last_model) : "", relTime(c.updated)].filter(Boolean).join(" · ");
     row.innerHTML = `
@@ -412,12 +445,14 @@ window.Acc.sections["command-palette"] = ({
       <button class="del" title="Delete"><i class="ph ph-trash"></i></button>`;
     row.addEventListener("click", (e) => {
       if (e.target.closest(".del")) return;
+      state.stayOnList = false;
       selectChat(id);
     });
     row.querySelector(".del").addEventListener("click", (e) => {
       e.stopPropagation();
       deleteChat(id);
     });
+    deleteOnHold(row, id);
     return row;
   }
 
@@ -451,7 +486,7 @@ window.Acc.sections["command-palette"] = ({
     if (start > 0) {
       const history = document.createElement("div");
       history.className = "history-window";
-      history.innerHTML = `<button type="button" class="btn sm history-window-more"><i class="ph ph-clock-counter-clockwise"></i>Load ${Math.min(state.messageWindowSize, start)} earlier messages</button><span>${start} older messages are sleeping, not deleted</span>`;
+      history.innerHTML = `<button type="button" class="btn sm history-window-more"><i class="ph ph-clock-counter-clockwise"></i>Load ${Math.min(state.messageWindowSize, start)} earlier messages</button><span>${start} older messages not loaded</span>`;
       history.querySelector("button").addEventListener("click", () => {
         const scroller = $(".chat-scroll");
         const beforeHeight = scroller ? scroller.scrollHeight : 0;
@@ -546,8 +581,8 @@ window.Acc.sections["command-palette"] = ({
     const picked = name && !/^(select model|no models)$/i.test(name);
     const up = !!(state.llamaRunning || state.loadedModel);
     const project = line.dataset.project;
-    const words = [!picked ? "Pick a model below to start." : loading ? `${name} is loading.` : up ? `${name} is ready.` : `${name} starts with your first message.`,
-      project ? `It works in the folder ${project}.` : ""].filter(Boolean).join(" ");
+    const words = [!picked ? "Select a model to start." : loading ? `${name} is loading.` : up ? `${name} is ready.` : `${name} loads with your first message.`,
+      project ? `Project folder: ${project}.` : ""].filter(Boolean).join(" ");
     if (line.textContent !== words) line.textContent = words;
   }
   window.Acc.syncWelcomeLine = syncWelcomeLine;
@@ -630,7 +665,7 @@ window.Acc.sections["command-palette"] = ({
           THINK_CLOSE_RE.test((m.content || "").replace(/\s+$/, "").slice(-200))) {
         visible = "> The model closed its reply inside its **thinking block**. Full text follows.\n\n" + thinking;
       } else if (!content.trim() && thinking) {
-        visible = "> The model stopped during reasoning before producing a final answer. Nothing was written. Use Retry to run the turn again.";
+        visible = "> The model stopped during reasoning before producing a final answer. No reply was saved. Use Retry to run the turn again.";
       } else {
         visible = content;
       }
@@ -808,7 +843,7 @@ window.Acc.sections["command-palette"] = ({
   async function regenerateLast() {
     if (state.streaming) return;
     if (!state.messages.some(m => m.role === "assistant")) {
-      toast("Nothing to regenerate yet.", "warn", 2200);
+      toast("No reply to regenerate.", "warn", 2200);
       return;
     }
     // Keep the previous reply for the Compare affordance before dropping it.
@@ -933,7 +968,7 @@ window.Acc.sections["command-palette"] = ({
     const text = (ta?.value || "").trim();
     if (!text) return false;
     if (!state.settings.model) {
-      toast("Pick a model in Settings first.", "warn", 3200, "no-model");
+      toast("Select a model in Settings first.", "warn", 3200, "no-model");
       openSettings();
       return false;
     }
@@ -942,7 +977,7 @@ window.Acc.sections["command-palette"] = ({
     // Files attached while editing are ignored — the replaced turn keeps its
     // original attachments, and a mid-edit upload would silently vanish.
     if (state.pendingFiles?.length) {
-      toast("Files can't be attached while editing — send the edit first, then attach files.", "warn", 4200);
+      toast("Files can't be attached while editing a message.", "warn", 4200);
     }
     if ((opts.mode || state.mode) === "research") {
       toast("Editing is disabled in Deep Research mode.", "warn", 3600);

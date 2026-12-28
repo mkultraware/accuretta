@@ -398,7 +398,7 @@ window.Acc.sections["streaming-fade"] = ({
       bubble._incRender = null;
       bubble.innerHTML = "";
       bubble.classList.add("hidden");
-      updateThinkLine(row, true, "Considering your update…");
+      updateThinkLine(row, true, "Reading your update…");
       return;
     }
     if (evt.type === "steering_deferred") {

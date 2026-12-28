@@ -327,7 +327,7 @@ class RunTests(_Setup):
         with bridge_patch("_offline_active", True):
             code, answer = setup_run.start_setup({"model": self.entry["id"]})
             self.assertEqual(code, 409)
-            self.assertIn("Offline", answer["error"])
+            self.assertIn("offline", answer["error"])
         self.assertEqual(setup_run.RUN["status"], "idle")
         self.assertTrue(setup_state.setup_needed())
 

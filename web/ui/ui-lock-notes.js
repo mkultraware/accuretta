@@ -36,8 +36,8 @@ window.Acc.sections["lock-notes"] = ({ $, api, loadClientContext, openRequestedC
   }
 
   const WHY_NOT = {
-    offline: "Offline mode is on, so nothing can be sent to this phone.",
-    package: "The PC is missing a Python package. Run there: pip install cryptography",
+    offline: "Notifications are unavailable in offline mode.",
+    package: "A Python package is missing on the PC. Run: pip install cryptography",
   };
 
   function render() {
@@ -51,19 +51,19 @@ window.Acc.sections["lock-notes"] = ({ $, api, loadClientContext, openRequestedC
     sw.setAttribute("aria-checked", String(on));
     text.textContent = said || {
       address: apple && onIcon()
-        ? `This icon opens Accuretta's old address, and iPhones don't allow notifications there. Open ${secure || "the secure address"} in Safari and add that one to the Home Screen.`
+        ? `This Home Screen icon uses an address without HTTPS, which iOS does not support for notifications. Open ${secure || "the HTTPS address"} in Safari and add it to the Home Screen.`
         : secure
-        ? first + "Phones only allow this at Accuretta's secure address."
-        : first + "Phones only allow this at a secure address. Turn it on here; only your own Tailscale devices can open it.",
-      icon: "Step 2 of 2. In Safari, tap Share (on newer iPhones it's behind the three dots next to the address), then Add to Home Screen. "
-        + "Leave Open as Web App on. Then open Accuretta from the new icon: it brings you back here to turn this on.",
-      old: apple ? "This needs iOS 16.4 or newer." : "This browser can't show notifications.",
+        ? first + "Notifications require the HTTPS address."
+        : first + "Notifications require an HTTPS address. Only devices on your tailnet can open it.",
+      icon: "Step 2 of 2. In Safari, tap Share (under the three dots on newer iPhones), then Add to Home Screen. "
+        + "Keep Open as Web App on, then open Accuretta from the new icon to finish.",
+      old: apple ? "Requires iOS 16.4 or later." : "This browser does not support notifications.",
       denied: `Notifications are blocked for Accuretta. Allow them in the ${apple ? "iPhone's Settings, under Notifications" : "phone's settings"}.`,
-    }[need] || "Tells you when the agent needs your OK, and when a task longer than 40 seconds ends. Quiet while Accuretta is open in front of you, and while you're at the PC for tasks you started there. "
-      + `Sent through ${apple ? "Apple" : "your phone's maker"}, encrypted so only this phone can read it.`;
+    }[need] || "Notifies you when an action needs approval and when a task longer than 40 seconds finishes. Muted while Accuretta is open on this phone, or while you are active on the PC. "
+      + `Delivered through ${apple ? "Apple" : "your phone's push service"} with end-to-end encryption.`;
     step.hidden = !(need === "address" || on);
     step.disabled = busy;
-    step.textContent = need !== "address" ? "Send a test" : secure ? "Open the secure address" : "Turn on the secure address";
+    step.textContent = need !== "address" ? "Send test notification" : secure ? "Open HTTPS address" : "Enable HTTPS address";
   }
 
   const say = message => { said = message; render(); };
@@ -72,10 +72,10 @@ window.Acc.sections["lock-notes"] = ({ $, api, loadClientContext, openRequestedC
 
   // The PC's key and the part that shows the messages. Started while the phone asks its question.
   async function prepare() {
-    const info = await within(15, api("/api/phone-push"), "The PC didn't answer. Check that Tailscale is on, then try again.");
+    const info = await within(15, api("/api/phone-push"), "No response from the PC. Check that Tailscale is connected, then try again.");
     if (!info.ready) throw new Error(WHY_NOT[info.why] || "The PC can't send notifications.");
-    await within(15, navigator.serviceWorker.register(WORKER, { scope: "/" }), "The phone couldn't load the notification part. Try again.");
-    const worker = await within(15, navigator.serviceWorker.ready, "The notification part didn't start. Close Accuretta on the phone, open it again and retry.");
+    await within(15, navigator.serviceWorker.register(WORKER, { scope: "/" }), "Couldn't load the notification service. Try again.");
+    const worker = await within(15, navigator.serviceWorker.ready, "The notification service didn't start. Close and reopen Accuretta, then try again.");
     return { worker, key: keyBytes(info.key) };
   }
 
@@ -85,9 +85,9 @@ window.Acc.sections["lock-notes"] = ({ $, api, loadClientContext, openRequestedC
     const had = sub?.options?.applicationServerKey;
     if (had && String(new Uint8Array(had)) !== String(key)) { await sub.unsubscribe(); sub = null; }   // another PC's
     sub = sub || await within(30, worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
-      `${apple ? "Apple" : "The phone's notification service"} didn't accept the sign-up. Check the phone's internet connection and try again.`);
+      `${apple ? "Apple" : "The push service"} rejected the registration. Check your internet connection and try again.`);
     const saved = await post("on", { subscription: sub.toJSON() });
-    if (!saved.ok) throw new Error(WHY_NOT[saved.error] || saved.error || "The PC couldn't save this phone.");
+    if (!saved.ok) throw new Error(WHY_NOT[saved.error] || saved.error || "Couldn't register this phone.");
     localStorage.setItem(KEY, "1");
   }
 
@@ -121,7 +121,7 @@ window.Acc.sections["lock-notes"] = ({ $, api, loadClientContext, openRequestedC
     const answer = await asked;
     note("asked", `${answer} ${phoneName()}`);
     if (answer === "granted") return signUp(ready);
-    if (answer === "default") said = "The phone didn't get an answer. Tap the switch again and choose Allow.";
+    if (answer === "default") said = "Permission was not granted. Tap the switch again and select Allow.";
   });
 
   const step = () => run(async () => {
@@ -130,14 +130,14 @@ window.Acc.sections["lock-notes"] = ({ $, api, loadClientContext, openRequestedC
       if (url) { await within(2, note("open the secure address", phoneName()), "").catch(() => {}); location.href = url + "/?open=notifications"; return; }
       const done = await api("/api/remote/serve/enable", { method: "POST", body: "{}" });
       if (done.consent_url) { location.href = done.consent_url; return; }
-      if (!done.url) throw new Error(done.error || "Tailscale couldn't turn it on.");
+      if (!done.url) throw new Error(done.error || "Couldn't enable the HTTPS address.");
       await loadClientContext().catch(() => {});
       return;
     }
     const { worker } = await prepare();
     const sub = await worker.pushManager.getSubscription();
     if (!sub) await signUp();
-    say("Lock the phone now. It arrives in 5 seconds.");
+    say("Lock your phone. The notification arrives in 5 seconds.");
     const sent = await post("test", { endpoint: (sub || await worker.pushManager.getSubscription()).endpoint });
     said = sent.ok ? "Sent." : sent.error;
   });

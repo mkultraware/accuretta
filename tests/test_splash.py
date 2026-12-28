@@ -86,11 +86,11 @@ class ShutdownLineTests(unittest.TestCase):
         self.assertRegex(DESIGN, r'#shutdown-state:not\(\[data-state="failed"\]\) \{ position: absolute;')
         self.assertRegex(DESIGN, r"#shutdown-actions \{ position: relative; \}")
 
-    def test_a_failed_save_gives_the_buttons_back(self):
+    def test_a_failed_shutdown_gives_the_button_back(self):
         code = frontend_source()
         code = code[code.index("function shutdownState("):][:1900]
         self.assertIn('btn.disabled = line.dataset.state !== "failed"', code)
-        self.assertLess(code.index("could not be saved"), code.index("window.__allowClose = true"))
+        self.assertLess(code.index("Couldn't shut down"), code.index("window.__allowClose = true"))
 
 
 class SidebarNameTests(unittest.TestCase):

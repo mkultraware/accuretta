@@ -100,6 +100,7 @@ _TOOL_RESULT_CAPS = {
     "persistence_hunt": 24000,   # full inventory can be a few hundred entries
 
     "network_snapshot": 32000,
+    "security_overview": 24000,  # one entry's records plus the closer look, up to 8 programs
     # Native-vision descriptions (mmproj + selected GGUF): the model's own
     # detailed read of an image/page render. 12K keeps a full design read.
     "web_view_image": 12000,

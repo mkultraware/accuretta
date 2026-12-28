@@ -227,7 +227,7 @@ window.Acc.sections["file-tree"] = ({
     const wrap = $("#ws-list");
     wrap.innerHTML = "";
     if (!state.workspace.folders.length) {
-      wrap.innerHTML = `<div class="ws-empty">No folder yet. Add one and the model can read and change the files in it.</div>`;
+      wrap.innerHTML = `<div class="ws-empty">No folder added. Add a folder to let the agent read and edit its files.</div>`;
       return;
     }
     for (const f of state.workspace.folders) {
@@ -729,22 +729,22 @@ window.Acc.sections["file-tree"] = ({
 
   // What the model asks, as a question in plain words. Other titles stay as they are.
   const ASK_TITLES = [
-    [/^(host code execution|command on windows host)$/i, "Run this on your PC?"],
+    [/^(host code execution|command on windows host)$/i, "Run command on this PC?"],
     [/^write file$/i, "Write this file?"],
-    [/^append to file$/i, "Add to this file?"],
-    [/^edit file$/i, "Change this file?"],
-    [/^ast replace$/i, "Change this code?"],
-    [/^delete$/i, "Delete this?"],
+    [/^append to file$/i, "Append to this file?"],
+    [/^edit file$/i, "Edit this file?"],
+    [/^ast replace$/i, "Edit this code?"],
+    [/^delete$/i, "Delete this item?"],
     [/^launch program$/i, "Start this program?"],
-    [/^run project tests on windows host$/i, "Run the tests on your PC?"],
-    [/^start persistent process on windows host$/i, "Start this and keep it running?"],
-    [/^send input to persistent windows host process$/i, "Type this into the running program?"],
-    [/^(execute code|command) in wsl guest$/i, "Run this in the sandbox?"],
-    [/^registry edit \(user hive\)$/i, "Change the Windows registry?"],
-    [/^registry edit \(system hive.*\)$/i, "Change the system part of the Windows registry?"],
+    [/^run project tests on windows host$/i, "Run tests on this PC?"],
+    [/^start persistent process on windows host$/i, "Start a background process?"],
+    [/^send input to persistent windows host process$/i, "Send input to the running process?"],
+    [/^(execute code|command) in wsl guest$/i, "Run command in the sandbox?"],
+    [/^registry edit \(user hive\)$/i, "Edit the Windows registry?"],
+    [/^registry edit \(system hive.*\)$/i, "Edit the system registry?"],
     [/^save skill$/i, "Save this skill?"],
-    [/^extract archive$/i, "Unpack this archive?"],
-    [/^run on (.+)$/i, "Run this on $1?"],
+    [/^extract archive$/i, "Extract this archive?"],
+    [/^run on (.+)$/i, "Run command on $1?"],
     [/^copy file to (.+)$/i, "Copy this file to $1?"],
     [/^copy file from (.+)$/i, "Copy this file from $1?"],
   ];
@@ -758,7 +758,7 @@ window.Acc.sections["file-tree"] = ({
   function askTitle(approval) {
     const title = String(approval?.title || "").trim();
     const hit = ASK_TITLES.find(([pattern]) => pattern.test(title));
-    return hit ? title.replace(hit[0], hit[1]) : title || "Is this OK?";
+    return hit ? title.replace(hit[0], hit[1]) : title || "Allow this action?";
   }
 
   function reflectApprovalInLiveTurn(approval, decision = "pending") {
@@ -778,7 +778,7 @@ window.Acc.sections["file-tree"] = ({
         const action = kind === "edit_file" ? `Edit ${shortPath(path)}`
           : kind === "write_file" ? `Write ${shortPath(path)}`
             : (approval.title || "requested action");
-        label.textContent = `Waiting for you: ${action}`;
+        label.textContent = `Approval required: ${action}`;
       } else if (decision === "deny") {
         label.classList.remove("shimmer");
         label.textContent = `Not allowed: ${approval.title || "action"}`;
@@ -867,12 +867,12 @@ window.Acc.sections["file-tree"] = ({
   function _inlineApprovalStageHtml(a, queuedCount = 0) {
     const d = a.details || {};
     const reasons = Array.isArray(d.soft_reasons) ? d.soft_reasons.map(String) : [];
-    const note = d.critical ? String(d.critical_note || "Protected operation - press and HOLD to confirm.") : "";
+    const note = d.critical ? String(d.critical_note || "Protected action. Press and hold to confirm.") : "";
     const why = reasons.filter(r => !note.includes(r));   // the note may already say it
     const said = why.length > 1 ? `${why.slice(0, -1).join(", ")} and ${why[why.length - 1]}` : why[0];
     const subject = _approvalSubjectHtml(a);
-    const desc = [said ? `Asks because it ${said}.` : "",
-      d.kind === "delete" && d.dir ? "This deletes the whole folder and everything in it." : ""].filter(Boolean).join(" ")
+    const desc = [said ? `Reason: ${said}.` : "",
+      d.kind === "delete" && d.dir ? "This deletes the folder and all of its contents." : ""].filter(Boolean).join(" ")
       || (subject || note ? "" : "Review and confirm before this action runs.");
     const facts = renderPermissionsChecklist(a, true).trim();
     const always = d.allow_always && !d.critical
@@ -1130,7 +1130,7 @@ window.Acc.sections["file-tree"] = ({
           <div class="permissions-checklist">
             ${checklistHtml}
           </div>
-          ${a.details && a.details.critical ? `<div class="permissions-critical"><i class="ph ph-warning-octagon"></i> ${esc(a.details.critical_note || "Protected operation - this can change Windows itself. It never auto-approves: press and HOLD to confirm.")}</div>` : ``}
+          ${a.details && a.details.critical ? `<div class="permissions-critical"><i class="ph ph-warning-octagon"></i> ${esc(a.details.critical_note || "Protected action. This can change Windows itself. Press and hold to confirm.")}</div>` : ``}
           ${a.details && a.details.allow_always ? `<div class="permissions-options">
             <label class="permission-option-label">
               <input type="checkbox" id="perm-remember-session">
@@ -1276,7 +1276,8 @@ window.Acc.sections["file-tree"] = ({
     const strip = inbox.closest(".composer-projects");
     const more = inbox.querySelector(".strip-more");
     const lines = new Map();   // progress card -> its line in the strip
-    const opened = new Set();  // queue and progress cards opened from the strip
+    const opened = new Set();  // progress cards opened from the strip
+    let updatesHidden = false; // your waiting updates show until you press Hide
     let managed = new Set();
     let trayOpen = false;
     let aside = null;          // what was open when an approval in the chat needed the room
@@ -1328,7 +1329,7 @@ window.Acc.sections["file-tree"] = ({
       if (el.classList.contains("bubble-editing-banner")) return { el, rank: 2, line: el };
       if (head) return { el, rank: 3, line: head, body, open: !el.classList.contains("collapsed") };
       if (el.id === "message-queue") {
-        return { el, rank: 4, line: el.querySelector(":scope > .message-queue-head"), body: el.querySelector(":scope > .message-queue-list"), open: opened.has(el) };
+        return { el, rank: 4, line: el.querySelector(":scope > .message-queue-head"), open: !updatesHidden };
       }
       if (el.id === "composer-goal") return { el, rank: 5, line: el };
       return { el, rank: 3, card: true, open: opened.has(el) };
@@ -1379,7 +1380,7 @@ window.Acc.sections["file-tree"] = ({
         lines.delete(card);
         opened.delete(card);
       }
-      if (!next.has(document.getElementById("message-queue"))) opened.delete(document.getElementById("message-queue"));
+      if (!next.has(document.getElementById("message-queue"))) updatesHidden = false;
       managed = next;
 
       const on = items.length > 0;
@@ -1438,7 +1439,7 @@ window.Acc.sections["file-tree"] = ({
       trayOpen = !trayOpen;
       sync();
     });
-    // Show (a progress card) and View (queued updates) open details. A row
+    // Show (a progress card) and View (your updates) open details. A row
     // picked from the list takes the line with its details open (an
     // approval's head click has already opened its own), and the list closes.
     stack.addEventListener("click", (e) => {
@@ -1448,7 +1449,8 @@ window.Acc.sections["file-tree"] = ({
       const fromList = trayOpen && e.target.closest(".strip-queued");
       if (target) {
         aside = null;
-        if (fromList || !opened.has(target)) opened.add(target);
+        if (queueHead) updatesHidden = !fromList && !updatesHidden;
+        else if (fromList || !opened.has(target)) opened.add(target);
         else opened.delete(target);
       }
       if (fromList) {

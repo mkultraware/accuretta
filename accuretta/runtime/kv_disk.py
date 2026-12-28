@@ -39,6 +39,8 @@ from pathlib import Path
 from typing import Callable
 
 from accuretta.core.paths import DATA
+from accuretta.runtime import read_ahead
+from accuretta.runtime.system_ram import _system_ram_info
 
 
 KV_DIR = DATA / "kv_cache"
@@ -48,6 +50,7 @@ IDLE_SAVE_S = 45.0           # quiet time after a turn before its chat is saved
 BUDGET_MAX = 48 * 2**30      # never more than this on disk
 BUDGET_SHARE = 0.2           # ...or this share of the disk space free for it
 DISK_RESERVE = 10 * 2**30    # never leave the disk with less than this free
+RAM_CACHE_MIB = 8192         # llama-server's own cache of chats it sets aside, unless told otherwise
 _HOLDS_CHAT = 0.9            # a slot with less than this share of the chat holds something else
 _SLOT_TIMEOUT_S = 300.0
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -77,6 +80,7 @@ class _State:
         self.base = ""
         self.fp: dict = {}
         self.ctx = 0
+        self.ram_cache = 0                   # bytes llama-server may keep of chats it sets aside
         self.props_read = False
         self.served: set[str] = set()       # chats this server process has seen
         self.owner = ""                      # the chat whose turn last used the slot
@@ -136,11 +140,27 @@ def fingerprint(cmd: list, model_path: str) -> dict:
     return {"model": model, "flags": hashlib.sha256(json.dumps(kept).encode()).hexdigest()[:16]}
 
 
+def ram_cache_bytes(caps: dict, cmd: list) -> int:
+    """How much of the chats it sets aside this llama-server keeps in RAM."""
+    if not caps.get("cache_ram"):
+        return 0
+    mib = RAM_CACHE_MIB
+    words = [w for tok in cmd for w in str(tok).split("=", 1)]
+    for flag, value in zip(words, words[1:]):
+        if flag in ("--cache-ram", "-cram"):
+            try:
+                mib = int(value)
+            except ValueError:
+                return 0
+    return mib * 2**20 if mib >= 0 else 1 << 62      # -1: no limit
+
+
 def server_launched(pid: int, base_url: str, fp: dict, ctx: int,
-                    log: Callable[[str], None] | None = None) -> None:
+                    log: Callable[[str], None] | None = None, ram_cache: int = 0) -> None:
     """A llama-server that can save slots was just started."""
     with _S.lock:
         _S.on, _S.pid, _S.base, _S.fp, _S.ctx = True, int(pid), base_url.rstrip("/"), dict(fp), int(ctx)
+        _S.ram_cache = int(ram_cache)
         _S.props_read = False
         _S.served = set()
         _S.owner, _S.owner_sig, _S.owner_tokens, _S.dirty = "", "", 0, False
@@ -162,8 +182,7 @@ def server_stopping(pid: int) -> None:
 
 
 def save_before_close() -> None:
-    """Save & Close asks the model for a summary, which takes the chat's slot:
-    a chat that ended less than IDLE_SAVE_S ago is saved first."""
+    """Shutting down: a chat that ended less than IDLE_SAVE_S ago is saved first."""
     with _S.lock:
         if _S.on and _S.dirty:
             _save_owner(force=True)
@@ -364,6 +383,7 @@ def claim(chat_id: str, sig: str) -> dict | None:
     """Before a turn's request: the slot is this chat's now; load the chat
     from disk if this server hasn't seen it yet. Returns what was loaded."""
     cid = str(chat_id or "")
+    read_ahead.stop()
     with _S.lock:
         if not _S.on or not _SAFE_ID.fullmatch(cid):
             return None
@@ -413,9 +433,34 @@ def _idle_save(gen: int) -> None:
             _save_owner(force=False)
 
 
+def can_set_aside() -> bool:
+    """Whether something else may take the slot without a message asking for it:
+    going back to the chat in it must stay as quick as it is. Saves that chat
+    first when that was still to come, and leaves the slot to the caller."""
+    with _S.lock:
+        if not _S.on or not _S.ram_cache:
+            return False
+        if _S.owner:
+            if _S.owner_tokens <= 0:
+                return False                 # its last turn didn't end, so its size isn't known
+            if _S.dirty:
+                _save_owner(force=False)
+            meta = _read_meta(_S.owner)
+            per_token = (int(meta["bytes"]) / int(meta["n_tokens"])
+                         if _usable(meta, _S.owner_sig) else _bytes_per_token())
+            size = _S.owner_tokens * per_token
+            ram = _system_ram_info()
+            if size > _S.ram_cache * 0.8 or (ram and size > ram[1] * 1e9 * 0.8):
+                return False
+        _S.owner, _S.dirty = "", False
+        _S.gen += 1
+        return True
+
+
 def other_use(base_url: str | None = None) -> None:
     """Something other than a chat turn (a summary, an image description, a
     sub-agent) is about to use the model's slot."""
+    read_ahead.stop()
     with _S.lock:
         if not _S.on or (base_url and base_url.rstrip("/") != _S.base):
             return

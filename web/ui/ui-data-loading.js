@@ -132,7 +132,7 @@ window.Acc.sections["data-loading"] = ({
       state.models = state.modelsList.map(m => m.name).filter(Boolean);
       refreshDraftPairs();
       if (r.error) state.modelsError = r.error;
-      else if (!state.modelsDir) state.modelsError = "No models folder yet. Choose one in Settings, Model.";
+      else if (!state.modelsDir) state.modelsError = "No models folder selected. Choose one in Settings > Model.";
       else if (!state.models.length) state.modelsError = "No models in " + state.modelsDir;
       else state.modelsError = "";
       renderReasoningEffort();

@@ -12,6 +12,7 @@ import threading
 from accuretta.agent.execution_target import _execution_target_allows_tool
 from accuretta.agent.execution_target import _ready_remote_machines
 from accuretta.agent.execution_target import _selected_execution_target
+from accuretta.agent import steady_tools
 from accuretta.agent.no_vision import tool_description
 from accuretta.agent.tool_sets import _TOOL_BUNDLES
 from accuretta.agent.tool_sets import _base_core_tool_names
@@ -251,9 +252,11 @@ def _restore_chat_bundles(chat_id: str, chat: dict | None) -> None:
     prompt, before every message), and loading the bundle again cost a second
     re-read. The end of each turn saves the set as chat["tool_bundles"]; this
     restores it before anything else adds to the set. Unknown names (a bundle
-    removed by an update) are dropped."""
+    removed by an update) are dropped. The tool list as it stands on top of this
+    chat comes back with it (steady_tools)."""
     if not chat_id or not isinstance(chat, dict):
         return
+    steady_tools.restore(chat_id, chat)
     saved = [b for b in (chat.get("tool_bundles") or []) if isinstance(b, str) and b in _TOOL_BUNDLES]
     if not saved:
         return

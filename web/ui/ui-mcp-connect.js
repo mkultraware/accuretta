@@ -12,14 +12,14 @@ window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLoad, scrollToBottom }) => {
   const WORKING = new Set(["reading", "saved", "launching", "signin", "tools", "waiting"]);
   const LABELS = {
-    reading: "Reading the setup",
+    reading: "Reading configuration",
     saved: "Saved to your settings",
     launching: "Starting",
-    signin: "Finish signing in, in your browser",
-    tools: "Asking for its tools",
-    waiting: "Still starting · it connects on its own",
+    signin: "Complete sign-in in your browser",
+    tools: "Loading tools",
+    waiting: "Still starting",
     ready: "Connected",
-    needs_key: "Needs a key to start",
+    needs_key: "API key required",
     failed: "Couldn't start",
     cancelled: "Not added",
     removed: "Removed from settings",
@@ -269,9 +269,9 @@ window.Acc.sections["mcp-connect"] = ({ $, esc, state, toast, wbMcpOpen, wbMcpLo
     }
     form.innerHTML = keys.map((k, i) =>
       `<label class="mcpx-key-row"><span class="mcpx-key-name">${esc(k)}</span>`
-      + `<input type="password" name="${esc(k)}" spellcheck="false" autocomplete="new-password" placeholder="Paste it here"${i === 0 ? " data-first" : ""} aria-label="${esc(k)}"></label>`
+      + `<input type="password" name="${esc(k)}" spellcheck="false" autocomplete="new-password" placeholder="Paste key"${i === 0 ? " data-first" : ""} aria-label="${esc(k)}"></label>`
     ).join("")
-      + `<div class="mcpx-key-foot"><small>Saved on this PC only. It never goes into the chat.</small>`
+      + `<div class="mcpx-key-foot"><small>Stored on this PC only. Not added to the chat.</small>`
       + `<button type="submit" class="mcpx-connect">Connect</button></div>`;
   }
 

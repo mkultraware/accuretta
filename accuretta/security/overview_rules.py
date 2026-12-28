@@ -102,16 +102,16 @@ def judge_servers(data: dict, note: Callable[[str], dict], now: float) -> list[d
     if own_ports:
         ports = sorted(set(own_ports))
         out.append(finding(
-            "servers", "own_server", "known", "Accuretta itself",
-            "Its own page and model engine, on " + ("port " if len(ports) == 1 else "ports ")
+            "servers", "own_server", "known", "Accuretta",
+            "Web interface and model server on " + ("port " if len(ports) == 1 else "ports ")
             + names_line([str(p) for p in ports], 6) + ".",
-            reason="Part of Accuretta.", entity="server:accuretta"))
+            reason="Accuretta component.", entity="server:accuretta"))
     if calm:
         out.append(finding(
             "servers", "other_servers", "known",
-            plural(len(calm), "other program accepts connections", "other programs accept connections"),
+            plural(len(calm), "other listening program"),
             names_line(sorted(calm, key=str.lower), 8) + ".",
-            reason="Signed, or here for a while.", entity="server:others", stable="others",
+            reason="Signed or previously seen.", entity="server:others", stable="others",
             evidence=[{"name": n, "port": r.get("port"), "path": r.get("path")} for n, r in list(calm.items())[:12]]))
     return out
 
@@ -124,36 +124,36 @@ def _judge_model_server(row: dict, by_model: bool) -> dict:
     port, kind, reach = int(row.get("port") or 0), row.get("kind") or "program", row.get("reach") or "network"
     folder_label = str(row.get("folder_label") or "a folder")
     risk = str(row.get("folder_risk") or "")
-    who = "A model" if by_model else "A program"
+    who = "Agent" if by_model else "Program"
     key = f"server:{kind}:{str(row.get('folder') or _program_words(row)).lower()}"
     common = dict(entity=key, evidence=_server_evidence(row), when=str(row.get("started") or ""),
                   label=str(row.get("folder") or _program_words(row)),
                   chat_id=row.get("chat_id"), chat_title=row.get("chat_title"),
                   server={"port": port, "pid": int(row.get("pid") or 0)} if by_model else None)
     if kind == "files":
-        title = f"{who} is sharing {folder_label} on port {port}"
+        title = f"{who} file server on port {port}: {folder_label}"
     elif kind == "app":
-        title = f"{who} is running a web app on port {port}"
+        title = f"{who} web app on port {port}"
     else:
-        title = f"{who} is running {_program_words(row)} on port {port}"
+        title = f"{who} server on port {port}: {_program_words(row)}"
     if reach == "pc":
-        return finding("servers", "model_server", "known", title, reason="Only this PC can open it.",
+        return finding("servers", "model_server", "known", title, reason="Accessible from this PC only.",
                        stable=f"{key}:{port}:pc", **common)
     if reach == "blocked":
         return finding("servers", "model_server", "known", title,
-                       reason="Set up for the whole network, but Windows' firewall keeps others out.",
+                       reason="Blocked from the network by Windows Firewall.",
                        stable=f"{key}:{port}:blocked", **common)
     if kind == "files":
         broad = "whole" in folder_label
         head = folder_label[0].upper() + folder_label[1:]
         return finding(
             "servers", "model_server", "medium" if broad or risk else "low",
-            f"{head} can be opened from your network",
-            f"{who} shares it on port {port}. Anyone on the same network can read every file in it, without a password."
+            f"{head} is shared on your network",
+            f"File server on port {port}, started by {'the agent' if by_model else 'a program'}. Any device on this network can read these files without a password."
             + (f" {risk}" if risk else ""), stable=f"{key}:network", **common)
     return finding(
-        "servers", "model_server", "low", f"{title}, open to your network",
-        "Other devices on the same network can open it. Fine if you are trying it on your phone.",
+        "servers", "model_server", "low", f"{title}, accessible on your network",
+        "Other devices on this network can connect to it. Expected if you are testing on your phone.",
         stable=f"{key}:network", **common)
 
 
@@ -171,13 +171,13 @@ def _judge_tunnel(row: dict, note: Callable[[str], dict], now: float) -> dict:
                   when=str(row.get("started") or ""), chat_id=row.get("chat_id"), chat_title=row.get("chat_title"),
                   server={"port": 0, "pid": int(row.get("pid") or 0)} if by_model else None, stable=f"tunnel:{name.lower()}")
     if by_model:
-        return finding("servers", "tunnel", "medium", "A model opened a way in from the internet",
-                       f"{name} is running. Anyone who has its link can reach the program behind it.", **common)
+        return finding("servers", "tunnel", "medium", "Agent opened an internet tunnel",
+                       f"{name} is running. Anyone with the link can connect to the program behind it.", **common)
     if seen["baseline"] or now - seen["first"] >= SETTLED:
-        return finding("servers", "tunnel", "known", f"{name} connects this PC to the internet",
-                       reason=f"It has been here since {day_words(seen['first'])}.", **common)
-    return finding("servers", "tunnel", "low", f"{name} opened a way in from the internet",
-                   "Anyone who has its link can reach the program behind it. Fine if you started it.", **common)
+        return finding("servers", "tunnel", "known", f"Internet tunnel: {name}",
+                       reason=f"First seen {day_words(seen['first'])}.", **common)
+    return finding("servers", "tunnel", "low", f"New internet tunnel: {name}",
+                   "Anyone with the link can connect to the program behind it. Expected if you started it.", **common)
 
 
 def _judge_listener(row: dict, note: Callable[[str], dict], now: float) -> dict | None:
@@ -193,12 +193,12 @@ def _judge_listener(row: dict, note: Callable[[str], dict], now: float) -> dict 
         severity = "medium" if place in _THROWAWAY else "low"
         if severity == "low" and now - seen["first"] >= SETTLED:
             return None
-        return finding("servers", "new_listener", severity, f"{name} runs from {place} and accepts connections",
-                       f"Other devices on your network can reach it on port {row.get('port')}.", **common)
+        return finding("servers", "new_listener", severity, f"{name} is listening for connections from {place}",
+                       f"Other devices on this network can connect to it on port {row.get('port')}.", **common)
     if unsigned and not seen["baseline"] and now - seen["first"] < DAY:
-        return finding("servers", "new_listener", "low", f"{name} is new and accepts connections",
-                       f"Other devices on your network can reach it on port {row.get('port')}. "
-                       "No known company has signed it.", **common)
+        return finding("servers", "new_listener", "low", f"New listening program: {name}",
+                       f"Other devices on this network can connect to it on port {row.get('port')}. "
+                       "The program is unsigned.", **common)
     return None
 
 
@@ -212,40 +212,40 @@ def judge_protection(data: dict) -> list[dict]:
     if active:
         name = str(active[0].get("name") or "Virus protection")
         if active[0].get("fresh") is False:
-            out.append(finding("protection", "antivirus_old", "low", f"{name} needs an update",
-                               "It is on, but its list of known viruses is old.", stable="antivirus-old"))
+            out.append(finding("protection", "antivirus_old", "low", f"{name} is out of date",
+                               "Virus protection is on, but its definitions are outdated.", stable="antivirus-old"))
         else:
             out.append(finding("protection", "antivirus", "known", "Virus protection is on", reason=f"{name}.",
                                stable="antivirus"))
     elif av:
         out.append(finding("protection", "antivirus_off", "high", "Virus protection is off",
-                           f"{names_line([str(a.get('name') or '') for a in av])} is installed but not running. "
+                           f"{names_line([str(a.get('name') or '') for a in av])} is installed but turned off. "
                            "Turn it on in Windows Security.", stable="antivirus-off"))
     firewall = data.get("firewall") or {}
     other = [str(n) for n in firewall.get("other") or []]
     if firewall.get("on") is True or (firewall.get("on") is False and other):
-        out.append(finding("protection", "firewall", "known", "The firewall is on",
+        out.append(finding("protection", "firewall", "known", "Firewall is on",
                            reason=f"{other[0]}." if firewall.get("on") is False else "Windows Firewall.",
                            stable="firewall"))
     elif firewall.get("on") is False:
-        out.append(finding("protection", "firewall_off", "medium", "The firewall is off on this network",
-                           "Programs on this PC can be reached by other devices. Turn it on in Windows Security.",
+        out.append(finding("protection", "firewall_off", "medium", "Firewall is off on this network",
+                           "Other devices can connect to programs on this PC. Turn it on in Windows Security.",
                            stable="firewall-off"))
     for row in (data.get("detections") or [])[:6]:
         if row.get("handled") is not False:
             continue
         name = str(row.get("name") or "a threat")
         out.append(finding("protection", "malware", "high", f"Windows Defender found {name}",
-                           "It says it could not remove it. Open Windows Security to see what it needs.",
+                           "Windows Defender could not remove the threat. Open Windows Security to take action.",
                            evidence=[row], when=str(row.get("time") or ""), stable=f"malware:{name}:{row.get('path')}"))
     return out
 
 
 # -- what starts with Windows --------------------------------------------------------------
 _START_WORDS = {
-    "run_key": "Starts when you sign in", "startup_file": "Starts when you sign in",
-    "scheduled_task": "Windows runs it on a schedule", "service": "Runs in the background as a Windows service",
-    "wmi_subscription": "A hidden Windows trigger starts it",
+    "run_key": "Runs at sign-in", "startup_file": "Runs at sign-in",
+    "scheduled_task": "Scheduled task", "service": "Windows service",
+    "wmi_subscription": "Started by a WMI event subscription",
 }
 
 
@@ -274,27 +274,27 @@ def judge_startup(data: dict, note: Callable[[str], dict], now: float) -> list[d
         value = str(item.get("value") or "")
         path = program_path(item.get("consumer_payload")) or program_path(value) or program_path(item.get("name"))
         place = risky_place(path or value or str(item.get("name") or ""))
-        how = _START_WORDS.get(category, "Starts by itself") + (f", from {place}" if place else "") + "."
+        how = _START_WORDS.get(category, "Runs automatically") + (f", from {place}" if place else "") + "."
         common = dict(entity=key, label=path or name, evidence=[item], stable=f"{category}:{name}",
                       chat_id=item.get("chat_id"), chat_title=item.get("chat_title"))
         done.add(_entry_id(item))
-        title = f"{name} starts by itself"
+        title = f"Startup program: {name}"
         if category == "wmi_subscription" and int(item.get("evidence_score") or 0) >= 4:
-            out.append(finding("persistence", category, "high", f"{name} runs a hidden command on this PC",
+            out.append(finding("persistence", category, "high", f"{name} runs a hidden command",
                                str(item.get("consumer_payload") or how), **common))
         elif value.strip().lower() == "disabled":
-            out.append(finding("persistence", category, "known", name, reason="Turned off, so it never runs.", **common))
+            out.append(finding("persistence", category, "known", name, reason="Disabled.", **common))
         elif item.get("gone"):
             out.append(finding("persistence", category, "known", name,
-                               reason="A leftover: its file is gone, so nothing runs.", **common))
+                               reason="Inactive. The program file no longer exists.", **common))
         elif place in _THROWAWAY:
             out.append(finding("persistence", category, "medium", title,
-                               how + " Programs you installed don't live there.", **common))
+                               how + " Installed programs do not normally run from this location.", **common))
         elif age >= SETTLED:
             out.append(finding("persistence", category, "known", title,
-                               reason=f"The same since {day_words(seen['first'])}.", **common))
+                               reason=f"Unchanged since {day_words(seen['first'])}.", **common))
         elif item.get("chat_id"):
-            out.append(finding("persistence", category, "low", f"A model made {name} start by itself", how, **common))
+            out.append(finding("persistence", category, "low", f"Agent added a startup program: {name}", how, **common))
         else:
             out.append(finding("persistence", category,
                                "medium" if category in ("wmi_subscription", "service") else "low", title, how, **common))
@@ -310,8 +310,8 @@ def judge_startup(data: dict, note: Callable[[str], dict], now: float) -> list[d
             continue
         by_model = item.get("chat_id")
         out.append(finding(
-            "persistence", category, "low", f"A model made {name} start by itself" if by_model else f"New: {name} starts by itself",
-            _START_WORDS[category] + ". It was not there before today.", entity=key,
+            "persistence", category, "low", f"Agent added a startup program: {name}" if by_model else f"New startup program: {name}",
+            _START_WORDS[category] + ". Added in the last 24 hours.", entity=key,
             label=program_path(item.get("value")) or name, evidence=[item], stable=f"new:{category}:{name}",
             chat_id=by_model, chat_title=item.get("chat_title")))
     return out
@@ -342,9 +342,9 @@ def judge_programs(data: dict, note: Callable[[str], dict], now: float) -> list[
             continue
         out.append(finding(
             "network", "unsigned_process", severity,
-            f"{name} uses the network" + (f" from {place}" if place else ""),
-            f"It has {plural(outside, 'connection')} to the outside, and no known company has signed it."
-            + (" It is new since yesterday." if fresh and not place else ""),
+            f"Unsigned program using the network: {name}",
+            f"{plural(outside, 'external connection')}." + (f" Runs from {place}." if place else "")
+            + (" First seen in the last 24 hours." if fresh and not place else ""),
             entity=f"path:{path}" if path else f"process:{name}", label=path or name, evidence=[row],
             stable=f"unsigned:{(path or name).lower()}"))
     return out
@@ -357,8 +357,8 @@ def judge_events(events: list[dict], note: Callable[[str], dict], now: float) ->
     if len(failed) >= 10:
         out.append(finding(
             "security", "failed_logons", "high" if len(failed) >= 50 else "medium",
-            f"{len(failed)} failed sign-ins in a day",
-            "A wrong saved password does this, and so does someone guessing.",
+            f"{len(failed)} failed sign-ins in 24 hours",
+            "Common causes are an outdated saved password or an attempt to guess the password.",
             entity="windows-event:4625", label="Failed sign-ins", evidence=failed[:8],
             when=str(failed[-1].get("time") or ""), stable="failed-logons"))
     paths: set[str] = set()
@@ -376,15 +376,15 @@ def judge_events(events: list[dict], note: Callable[[str], dict], now: float) ->
         if path.lower().endswith(".sys"):
             # Windows only loads signed drivers, and hardware tools unpack theirs this way.
             if now - seen["first"] >= DAY:
-                out.append(finding(event.get("source") or "system", kind, "known", f"{name}, a driver",
-                                   reason=f"Loaded before, first on {day_words(seen['first'])}.", **common))
+                out.append(finding(event.get("source") or "system", kind, "known", f"Driver: {name}",
+                                   reason=f"First seen {day_words(seen['first'])}.", **common))
             else:
-                out.append(finding(event.get("source") or "system", kind, "low", f"A driver was loaded from {place}",
-                                   f"{name}. Hardware monitors do this. Look closer if you did not start one.", **common))
+                out.append(finding(event.get("source") or "system", kind, "low", f"Driver loaded from {place}: {name}",
+                                   "Hardware monitoring tools often do this. Investigate if you do not use one.", **common))
             continue
         out.append(finding(event.get("source") or "system", kind, "medium",
-                           f"{name} was set to run by itself from {place}",
-                           ("Windows recorded a new scheduled task." if task else "Windows recorded a new service."),
+                           f"New {'scheduled task' if task else 'service'} from {place}: {name}",
+                           "Installed programs do not normally run from this location.",
                            **common))
     return out
 
@@ -395,16 +395,16 @@ _COMMAND_SIGNS = tuple((re.compile(p, re.IGNORECASE), why, severity) for p, why,
      r"[^\n]{0,300}\|\s*(?:iex|invoke-expression|bash|sh|python|node)\b"
      r"|\b(?:iex|invoke-expression)\b[\s(\"'&]{0,6}[^\n]{0,60}"
      r"\b(?:invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget|downloadstring|downloaddata)\b",
-     "downloads something and runs it straight away", "high"),
+     "downloads and runs code", "high"),
     (r"\breg(?:\.exe)?\s+add\b[^\n]{0,200}currentversion\\run\b"
-     r"|\b(?:set|new)-itemproperty\b[^\n]{0,200}currentversion\\run\b", "makes a program start with Windows", "medium"),
-    (r"\bnetsh\b[^\n]{0,120}\bportproxy\s+add\b", "passes network traffic on to another machine", "medium"),
+     r"|\b(?:set|new)-itemproperty\b[^\n]{0,200}currentversion\\run\b", "adds a startup program", "medium"),
+    (r"\bnetsh\b[^\n]{0,120}\bportproxy\s+add\b", "forwards network traffic to another device", "medium"),
     (r"\b(?:invoke-webrequest|iwr|invoke-restmethod|irm|curl(?:\.exe)?|wget)\b[^\n]{0,200}"
-     r"discord(?:app)?\.com/api/webhooks", "sends something to a Discord webhook", "medium"),
+     r"discord(?:app)?\.com/api/webhooks", "sends data to a Discord webhook", "medium"),
     (r"\bmshta(?:\.exe)?\s+[\"']?(?:https?:|javascript:|vbscript:)|\brundll32\b[^\n]{0,120}\b(?:javascript|mshtml)\b"
-     r"|\bregsvr32\b[^\n]{0,80}/i:https?:", "runs code from a web address through a Windows tool", "high"),
+     r"|\bregsvr32\b[^\n]{0,80}/i:https?:", "runs remote code through a Windows tool", "high"),
     (r"\bcertutil(?:\.exe)?\b[^\n]{0,120}-urlcache\b|\bbitsadmin(?:\.exe)?\b[^\n]{0,120}/transfer\b",
-     "downloads a file in an unusual way", "low"),
+     "downloads a file with an unusual tool", "low"),
 ))
 _ENCODED_RE = re.compile(r"\s-e(?:c|nc|nco\w*)?\s+[\"']?([A-Za-z0-9+/=]{16,})", re.IGNORECASE)
 
@@ -454,28 +454,28 @@ def judge_commands(entries: list[dict], now: float) -> list[dict]:
             inner = command_sign(decoded)
             if decoded and not inner:
                 continue                                     # readable, and ordinary
-            why, severity = (inner[0], "high") if inner else ("hides what it does", "low")
+            why, severity = (inner[0], "high") if inner else ("has hidden or encoded content", "low")
         failed = entry.get("ok") is False
         common = dict(entity=f"command:{command[:360]}", label="A model's command", stable=f"command:{command[:360]}",
                       evidence=[{"command": command[:600], "tool": entry.get("tool")}],
                       when=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(entry.get("ts") or 0) / 1000 or now)),
                       chat_id=entry.get("chat_id"), chat_title=entry.get("chat_title"), command=command[:600])
-        title = f"A model {'tried' if failed else 'ran'} a command that {why}"
+        title = f"Agent {'attempted' if failed else 'ran'} a command that {why}"
         if entry.get("approved"):
-            row = finding("commands", "malicious_command", "known", title, reason="You approved it.", **common)
+            row = finding("commands", "malicious_command", "known", title, reason="Approved by you.", **common)
         elif entry.get("assessment"):
             row = finding("commands", "malicious_command", "medium" if severity == "high" and danger else "known", title,
-                          reason="Part of a security assessment you authorized.", **common)
+                          reason="Part of an authorized security assessment.", **common)
         elif failed and severity != "high":
-            row = finding("commands", "malicious_command", "known", title, reason="It failed, so nothing happened.", **common)
+            row = finding("commands", "malicious_command", "known", title, reason="The command failed.", **common)
         else:
             row = finding("commands", "malicious_command", "medium" if failed else severity, title,
-                          ("It failed. " if failed else "") + "Command: " + command[:360], **common)
+                          ("The command failed. " if failed else "") + "Command: " + command[:360], **common)
         out.setdefault(row["stable"], row)
     return list(out.values())[:12]
 
 
-# -- the last 24 hours, in plain words ----------------------------------------------------------------
+# -- recent events, in plain words --------------------------------------------------------------------
 _GRAPHICS_CODES = {"117", "141", "193", "1a8", "1b0", "1b8"}
 _CRASH_NAMES = {"appcrash", "bex", "bex64", "clr20r3", "moappcrash", "inpageerror", "stowedexception"}
 
@@ -502,7 +502,7 @@ def crash_words(details: str, provider: str = "") -> tuple[str, float | None] | 
     except (ValueError, OverflowError):
         when = None
     if "bugcheck" in provider.lower() or "systemerrorreporting" in provider.lower() or kind == "bluescreen":
-        return "Windows crashed with a blue screen", when
+        return "Windows crashed (blue screen)", when
     if kind == "livekernelevent":
         return ("The graphics driver stopped responding" if subject.lower() in _GRAPHICS_CODES
                 else "A driver stopped responding"), when
@@ -515,8 +515,8 @@ def crash_words(details: str, provider: str = "") -> tuple[str, float | None] | 
     return (f"{subject[:60]} stopped responding", when) if "hang" in kind else None
 
 
-_EVENT_WORDS = {4698: "A scheduled task was created", 7045: "A Windows service was installed",
-                1074: "A restart or shutdown was asked for", 6005: "Windows started"}
+_EVENT_WORDS = {4698: "Scheduled task created", 7045: "Service installed",
+                1074: "Restart or shutdown requested", 6005: "Windows started"}
 
 
 def build_timeline(events: list[dict], extra: list[dict], now: float, hours: int = 24) -> list[dict]:
@@ -524,13 +524,16 @@ def build_timeline(events: list[dict], extra: list[dict], now: float, hours: int
     since = now - hours * 3600
     rows: dict[str, dict] = {}
 
-    def add(label: str, stamp: str, source: str, detail: str = "", mark: str = "", **more: Any) -> None:
+    def add(label: str, stamp: str, source: str, detail: str = "", mark: str = "", record: dict | None = None,
+            **more: Any) -> None:
         row = rows.get(label)
         if not row:
-            rows[label] = {"time": stamp, "source": source, "label": label, "detail": detail[:240], "count": 1,
-                           "_marks": {mark or stamp}, **{k: v for k, v in more.items() if v}}
-            return
+            row = rows[label] = {"time": stamp, "source": source, "label": label, "detail": detail[:240], "count": 1,
+                                 "evidence": [], "_marks": set(), **{k: v for k, v in more.items() if v}}
         row["_marks"].add(mark or stamp)
+        # what a model needs to look into it later; the newest record and two more say enough
+        if record and len(row["evidence"]) < 3:
+            row["evidence"].append(record)
         if stamp > row["time"]:
             row["time"], row["detail"] = stamp, detail[:240] or row["detail"]
 
@@ -545,15 +548,16 @@ def build_timeline(events: list[dict], extra: list[dict], now: float, hours: int
                 if words[1] < since - (12 * 3600 if "blue screen" in words[0] else 0):
                     continue                                 # an old crash, reported again
                 stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(min(words[1], now)))
-            add(words[0], stamp, str(event.get("source") or "application"),
+            add(words[0], stamp, str(event.get("source") or "application"), record=event,
                 mark=(re.search(r"[\w-]+\.dmp", details) or [stamp[:16]])[0])
         elif event_id in _EVENT_WORDS:
             name = _file_name(program_path(details)) if event_id in (4698, 7045) else ""
-            words = "A driver was loaded" if name.lower().endswith(".sys") else _EVENT_WORDS[event_id]
-            add(words + (f": {name}" if name else ""), stamp, str(event.get("source") or "system"))
+            words = "Driver loaded" if name.lower().endswith(".sys") else _EVENT_WORDS[event_id]
+            add(words + (f": {name}" if name else ""), stamp, str(event.get("source") or "system"), record=event)
     for item in extra:
         add(str(item.get("label") or ""), str(item.get("time") or ""), str(item.get("source") or "accuretta"),
-            str(item.get("detail") or ""), chat_id=item.get("chat_id"), chat_title=item.get("chat_title"))
+            str(item.get("detail") or ""), record=item.get("record"),
+            chat_id=item.get("chat_id"), chat_title=item.get("chat_title"))
     out = sorted(rows.values(), key=lambda r: r["time"], reverse=True)[:40]
     for row in out:
         row["count"] = len(row.pop("_marks"))
@@ -567,19 +571,17 @@ def situation(alerts: list[dict], known: list[dict]) -> tuple[str, str]:
     if urgent:
         rest = len(alerts) - 1
         return urgent[0]["title"], (urgent[0].get("detail") or "")[:240] if not rest else (
-            f"Look at this first. {plural(rest, 'other thing')} can wait.")
+            f"Review this first. {plural(rest, 'more item')} to review.")
     if alerts:
         first = max(alerts, key=lambda a: a.get("severity") == "medium")
-        calm = "" if first.get("severity") == "medium" else "Nothing urgent. "
-        return plural(len(alerts), "thing") + " to check", calm + ("" if len(alerts) == 1 else "Start here: ") + (
+        calm = "" if first.get("severity") == "medium" else "Low severity. "
+        return plural(len(alerts), "item") + " to review", calm + ("" if len(alerts) == 1 else "Highest priority: ") + (
             first["title"] + ".")
     kinds = {k.get("kind") for k in known}
     parts = []
     if "antivirus" in kinds and "firewall" in kinds:
-        parts.append("Virus protection and the firewall are on.")
+        parts.append("Virus protection and firewall are on.")
     models = [k for k in known if k.get("kind") == "model_server"]
     if models:
-        parts.append(("A server a model started is running" if len(models) == 1 else
-                      f"{len(models)} servers models started are running") + ", and only this PC can open "
-                     + ("it." if len(models) == 1 else "them."))
-    return "Nothing needs you", " ".join(parts) or "Nothing unusual turned up."
+        parts.append(f"{plural(len(models), 'agent server')} running, accessible from this PC only.")
+    return "No issues found", " ".join(parts) or "No suspicious activity detected."

@@ -305,7 +305,7 @@ window.Acc.sections["settings"] = ({
     const storage = panel("storage", `<div class="settings-panel-bar"><span id="settings-storage-total"></span>`
       + `<button type="button" id="settings-storage-refresh"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh</button></div>`
       + `<div class="settings-card settings-storage" id="settings-storage-table"></div>`
-      + `<p class="settings-panel-note">Only data that is safe to lose can be deleted here. Chats are cleared from the sidebar; uploads live in your workspace.</p>`);
+      + `<p class="settings-panel-note">Only temporary data can be deleted here. Clear chats from the sidebar. Uploads are stored in your workspace.</p>`);
     storage.querySelector("#settings-storage-refresh").addEventListener("click", loadSettingsStorage);
     storage.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-storage-clear]");
@@ -368,7 +368,7 @@ window.Acc.sections["settings"] = ({
 
     // Security scans: the schedule, and a way to the overview's full page.
     const security = panel("security", section("scheduled-security-overview"));
-    security.innerHTML = `<div class="settings-panel-bar"><span>The scan results have their own page.</span>`
+    security.innerHTML = `<div class="settings-panel-bar"><span>Scan results are shown in Security overview.</span>`
       + `<button type="button" id="settings-open-security"><i class="ph ph-lightning" aria-hidden="true"></i>Open Security overview</button></div>`;
     security.querySelector("#settings-open-security").addEventListener("click", openSecurityOverview);
 
@@ -484,10 +484,10 @@ window.Acc.sections["settings"] = ({
         const out = await api("/api/email/test", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
         });
-        result.textContent = out.message || out.error || "No answer from the bridge.";
+        result.textContent = out.message || out.error || "No response from the server.";
         result.classList.add(out.ok ? "is-ok" : "is-bad");
       } catch (_) {
-        result.textContent = "Could not reach the bridge.";
+        result.textContent = "Could not reach the server.";
         result.classList.add("is-bad");
       }
       btn.disabled = false;
@@ -694,7 +694,7 @@ window.Acc.sections["settings"] = ({
         if (title) title.textContent = "Search";
         note.textContent = hitRows
           ? `${hitRows} setting${hitRows === 1 ? "" : "s"} in ${hitSections} section${hitSections === 1 ? "" : "s"}`
-          : "No settings match. Check the spelling or try a shorter word.";
+          : "No matching settings.";
         note.classList.add("has-hits");
       } else {
         showSettingsPage(drawer.dataset.settingsPage);
@@ -799,7 +799,7 @@ window.Acc.sections["settings"] = ({
       badge.textContent = `${Math.min(turns, turnsRequired)}/${turnsRequired} turns`;
       subtitle.textContent = turns
         ? `Building a baseline across ${sessions}/${sessionsRequired} sessions`
-        : "Learning begins with your next chat";
+        : "Starts with your next chat";
     } else if (trial?.status === "worse") {
       card.dataset.state = "attention";
       badge.textContent = "Undo suggested";
@@ -869,19 +869,19 @@ window.Acc.sections["settings"] = ({
 
     const adviceEl = $("#model-health-advice");
     if (!enabled) {
-      adviceEl.textContent = "Existing observations are kept locally. Turn learning back on whenever you want it to continue.";
+      adviceEl.textContent = "Collected data is kept on this PC. Turn learning on to continue.";
     } else if (!ready) {
       const turnText = Number(learning.turns_remaining) > 0
         ? `${learning.turns_remaining} more turn${Number(learning.turns_remaining) === 1 ? "" : "s"}` : "enough turns";
       const sessionText = Number(learning.sessions_remaining) > 0
         ? `${learning.sessions_remaining} more session${Number(learning.sessions_remaining) === 1 ? "" : "s"}` : "enough sessions";
-      adviceEl.textContent = `Keep using this exact setup normally. The advisor needs ${turnText} and ${sessionText} before changing anything.`;
+      adviceEl.textContent = `Needs ${turnText} and ${sessionText} with this configuration before making a recommendation.`;
     } else if (advice.length) {
       adviceEl.innerHTML = `<ul>${advice.map(item => `<li>${esc(item)}</li>`).join("")}</ul>`;
     } else {
       adviceEl.textContent = recommendation
-        ? "A measured configuration change is ready below."
-        : "No measured reason to change the current settings. Accuretta will keep watching this configuration.";
+        ? "A recommended configuration is available below."
+        : "No changes recommended for the current settings.";
     }
 
     const recommendationEl = $("#model-health-recommendation");
@@ -904,7 +904,7 @@ window.Acc.sections["settings"] = ({
       } else if (recommendation) {
         recommendationEl.innerHTML = `
           <div class="model-health-rec-head"><span><i class="ph ph-sliders-horizontal"></i>Recommended setup</span><small>high confidence</small></div>
-          <p>${esc(recommendation.reason || "A better local configuration is ready.")}</p>
+          <p>${esc(recommendation.reason || "A faster configuration is available.")}</p>
           <div class="model-health-changes">${modelHealthChanges(recommendation.changes)}</div>
           <small class="model-health-tradeoff">${esc(recommendation.tradeoff || "")}</small>
           <div class="model-health-actions">
@@ -1029,10 +1029,10 @@ window.Acc.sections["settings"] = ({
       .map(change => `${change.label || change.key} ${modelHealthValue(change.from)} → ${modelHealthValue(change.to)}`)
       .join(" · ") + (changes.length > 3 ? ` · +${changes.length - 3} more` : "");
     window.Acc.notice({
-      text: `A better setup is ready: ${summary || recommendation.reason || "measured from your own use"}`, key: "model-advisor",
+      text: `Recommended settings available: ${summary || recommendation.reason || "based on your usage"}`, key: "model-advisor",
       acts: [
-        { label: "Use it", run: () => runModelHealthAction("apply", recommendation.id, null) },
-        { label: "Look first", run: async () => { await openSettings(); revealSettingsControl("#model-health-recommendation"); } },
+        { label: "Apply", run: () => runModelHealthAction("apply", recommendation.id, null) },
+        { label: "View details", run: async () => { await openSettings(); revealSettingsControl("#model-health-recommendation"); } },
       ],
     });
     api("/api/model-health/action", {
@@ -1273,7 +1273,7 @@ window.Acc.sections["settings"] = ({
       $("#composer-input")?.focus();
     } else if (action === "stop_generation") {
       if (state.streaming) stopStreaming();
-      else toast("Nothing is generating", "info", 1500);
+      else toast("No reply in progress", "info", 1500);
     } else {
       wbRunAction(action);
     }

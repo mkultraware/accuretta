@@ -126,6 +126,26 @@ class SteadyHeadTests(unittest.TestCase):
         self.assertIn("active project: shop", note)
         self.assertNotIn("use tabs", note)
 
+    def test_notes_stay_as_they_were_and_a_changed_preference_is_told(self):
+        chat = {"messages": [{"role": "user", "content": "a"}]}
+        steady_head.hold_prompt_head(chat, PC, memory=("all notes", "- short"), recall=lambda text: "Earlier chats: x")
+        self.assertIn("Earlier chats: x", _replay_wire_msg(chat["messages"][0], False)["content"])
+        chat["messages"] += [{"role": "assistant", "content": "b"}, {"role": "user", "content": "c"}]
+        head = steady_head.hold_prompt_head(chat, PC, memory=("more notes", "- short"), recall=lambda text: "no")
+        self.assertEqual(head["memory"], "all notes")
+        self.assertNotIn(steady_head.UPDATE, chat["messages"][-1])          # a new fact changes nothing here
+        steady_head.hold_prompt_head(chat, PC, memory=("more notes", "- long"))
+        self.assertIn("replace the earlier ones:\n- long", _replay_wire_msg(chat["messages"][-1], False)["content"])
+
+    def test_a_chat_from_before_the_notes_were_held_is_not_told_twice(self):
+        chat = {"messages": [{"role": "user", "content": "a"}]}
+        steady_head.hold_prompt_head(chat, PC)
+        for k in ("memory", "prefs"):
+            del chat[steady_head.HELD][k]
+        chat["messages"] += [{"role": "assistant", "content": "b"}, {"role": "user", "content": "c"}]
+        self.assertEqual(steady_head.hold_prompt_head(chat, PC, memory=("notes", "- p"))["memory"], "notes")
+        self.assertNotIn(steady_head.UPDATE, chat["messages"][-1])
+
     def test_a_chat_from_before_starts_where_it_is(self):
         chat = {"messages": [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"},
                              {"role": "user", "content": "c"}]}

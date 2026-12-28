@@ -38,6 +38,7 @@ from accuretta.core.cancels import _chat_cancels
 from accuretta.core.cancels import _chat_cancels_lock
 from accuretta.core.data_files import FOLD_EVENTS_FILE
 from accuretta.core.paths import CHATS_FILE
+from accuretta.core.persistence import _FILE_LOCK
 from accuretta.core.storage import _cmd_history_lock
 from accuretta.core.tool_stream import CMD_HISTORY_FILE
 from accuretta.core.undo import _UNDO_DIR
@@ -172,7 +173,8 @@ def _drop_leftovers(gone: Callable[[str], bool]) -> dict:
 
 def _chats_text() -> str | None:
     try:
-        return CHATS_FILE.read_text(encoding="utf-8")
+        with _FILE_LOCK:        # open while a message is being saved, it would stop the save
+            return CHATS_FILE.read_text(encoding="utf-8")
     except OSError:
         return None
 

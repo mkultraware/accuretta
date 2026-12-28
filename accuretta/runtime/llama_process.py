@@ -424,6 +424,10 @@ class LlamaProcess:
         with self._lock:
             return self._proc is not None and self._proc.poll() is None
 
+    def pid(self) -> int:
+        with self._lock:
+            return self._proc.pid if self._proc is not None and self._proc.poll() is None else 0
+
     def engine(self) -> str:
         with self._lock:
             return self._engine if self._proc is not None and self._proc.poll() is None else ""
@@ -1210,13 +1214,14 @@ class LlamaProcess:
             port_override=port_override, mmproj_override=mmproj_override,
             ctx_override=ctx_override, ngl_override=ngl_override,
             engine="llama", on_ready=_load_speed_check,
-            kv_fp=kv_disk.fingerprint(cmd, model_path) if kv_flags else None)
+            kv_fp=kv_disk.fingerprint(cmd, model_path) if kv_flags else None,
+            kv_ram_cache=kv_disk.ram_cache_bytes(caps, cmd))
 
     def _spawn_and_track(self, cmd: list, *, cwd: str, env: dict, model_path: str, mmproj_path: str,
                          port: int, ctx: int, wait: bool, wait_seconds: int, _from_watchdog: bool,
                          port_override: int, mmproj_override, ctx_override: int, ngl_override: int,
                          engine: str = "llama", on_ready=None, on_fail=None, notes=None,
-                         kv_fp: dict | None = None) -> dict:
+                         kv_fp: dict | None = None, kv_ram_cache: int = 0) -> dict:
         """Spawn a model server, remember the launch for the watchdog, and wait
         until it answers. Shared by llama-server and maya; `on_ready(base_url,
         live_ctx)` runs once it answers, `on_fail()` before a failed launch's
@@ -1269,7 +1274,8 @@ class LlamaProcess:
             _last_prompt_tokens_by_chat.clear()
             _CTX_EST_CACHE.clear()
         if kv_fp is not None:
-            kv_disk.server_launched(p.pid, f"http://127.0.0.1:{port}", kv_fp, ctx, log=self._append_log)
+            kv_disk.server_launched(p.pid, f"http://127.0.0.1:{port}", kv_fp, ctx, log=self._append_log,
+                                    ram_cache=kv_ram_cache)
         # Remember exactly how to respawn this configuration. The watchdog replays
         # these args verbatim (the last known-good launch), deliberately ignoring
         # settings changed in between. wait=False keeps the watchdog non-blocking.

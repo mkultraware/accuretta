@@ -155,6 +155,32 @@ class RepeatGuardTests(unittest.TestCase):
         self.assertTrue(final["content"].startswith("The answer is 4."))
         self.assertTrue(any("only repeated itself" in str(e.get("note")) for e in events))
 
+    def test_a_web_address_that_repeats_a_name_is_not_a_loop(self):
+        # 2026-12-27: a project named like its owner is the same six tokens twice.
+        # Three of them in one thought ended the turn, on all three tries.
+        name = ["/", "l", "arp", "-more", "-b", "etter"]
+        thought = []
+        for i, page in enumerate(("commits", "releases", "issues", "pulls", "tags", "branches") * 5):
+            words = f"Step {i}: I need to look for better baseline fps, so I should fetch the {page} page {i * 7} at"
+            address = [" `https", "://", "github", ".com", *name, *name, "/", page, "?page=", str(i), "` "]
+            thought += [{"reasoning_content": piece} for piece in [" " + w for w in words.split()] + address]
+        search = {"tool_calls": [{"index": 0, "id": "c1", "function": {
+            "name": "web_search", "arguments": '{"query": "baseline fps commits"}'}}]}
+        final, requests, events, ran, _ = run_turn([[*thought, search], "Two commits mention it."])
+        self.assertEqual([name for name, _ in ran], ["web_search"])
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(final["content"], "Two commits mention it.")
+        self.assertFalse([e for e in events if "loop" in str(e.get("note"))])
+
+    def test_a_stuck_thought_is_still_stopped_early(self):
+        pieces = [{"reasoning_content": w} for w in ["Wait", ",", " let", " me", " check", " again", "."] * 9000]
+        final, requests, events, *_ = run_turn([pieces, "The answer is 4."], use_tools=False)
+        self.assertEqual(len(requests), 2)
+        self.assertIn("The answer is 4.", final["content"])
+        self.assertTrue(any("reasoning loop" in str(e.get("note")) for e in events))
+        thought = sum(len(e["content"]) for e in events if e.get("type") == "thinking_delta")
+        self.assertLess(thought, 7000)
+
     def test_a_stuck_file_write_does_not_run(self):
         stuck = call("write_file", '{"path": "C:/w/a.html", "content": "' + "<div></div>" * 9000)
         good = call("write_file", {"path": "C:/w/a.html", "content": "<p>short</p>"})

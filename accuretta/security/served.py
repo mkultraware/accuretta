@@ -111,13 +111,13 @@ def folder_reach(folder: str, personal: dict[str, str], own_data: str = "") -> t
     name = ntpath.basename(folder.rstrip("\\/")) or folder
     drive, rest = ntpath.splitdrive(norm)
     if norm == "/" or (drive and rest in ("", "\\", "/")):
-        return (f"the whole {drive.upper()} drive" if drive else "the whole disk"), "It holds everything on that drive."
+        return (f"the whole {drive.upper()} drive" if drive else "the whole disk"), "The share includes the entire drive."
     if norm in personal:
-        return f"your whole {personal[norm]}", "It can hold private files."
+        return f"your whole {personal[norm]}", "The folder may contain private files."
     if own_data:
         data = os.path.normcase(os.path.normpath(own_data))
         if data == norm or data.startswith(norm.rstrip("\\/") + os.sep):
-            return f"the folder {name}", "Accuretta keeps its own keys in there."
+            return f"the folder {name}", "The folder contains Accuretta's API keys."
     try:
         inside = {entry.lower() for entry in os.listdir(folder)[:2000]}
     except OSError:
@@ -125,4 +125,4 @@ def folder_reach(folder: str, personal: dict[str, str], own_data: str = "") -> t
     secret = next((n for n in (".env", ".ssh", ".aws", "id_rsa", "id_ed25519", "credentials.json", "secrets.json")
                    if n in inside), "") or next(
         (n for n in sorted(inside) if n.endswith((".pem", ".key", ".pfx", ".p12", ".kdbx"))), "")
-    return f"the folder {name}", f"It holds {secret}, which can contain keys or passwords." if secret else ""
+    return f"the folder {name}", f"The folder contains {secret}, which may include keys or passwords." if secret else ""

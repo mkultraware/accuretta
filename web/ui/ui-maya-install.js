@@ -14,13 +14,13 @@ window.Acc.sections["maya-install"] = ({ api, confirmModal, loadModelByPath, ref
 
   function progressText(job) {
     switch (job.status) {
-      case "checking": return "Looking up the newest Maya…";
+      case "checking": return "Checking for updates…";
       case "downloading": {
         const pct = job.bytes_total ? Math.floor((100 * (job.bytes_written || 0)) / job.bytes_total) : 0;
         return `Downloading Maya ${job.release || ""}… ${pct}%${job.speed ? ` · ${job.speed}` : ""}`;
       }
       case "extracting": return "Unpacking…";
-      case "testing": return "Checking every file and starting the engine once…";
+      case "testing": return "Verifying files and testing the engine…";
       case "waiting": return "Waiting for the current reply to finish…";
       case "switching": return "Restarting your model on the new Maya…";
       default: return "";
@@ -50,13 +50,13 @@ window.Acc.sections["maya-install"] = ({ api, confirmModal, loadModelByPath, ref
     let text = "";
     if (running) text = progressText(job);
     else if (["done", "failed", "up_to_date"].includes(job.status) && job.message) text = job.message;
-    else if (inst.kind === "checkout") text = `Using the Maya you built in ${inst.root}.`;
+    else if (inst.kind === "checkout") text = `Using the local Maya build in ${inst.root}.`;
     else if (!st.eligible) text = st.reason || "";
     else if (st.offline) text = "Offline mode is on.";
-    else if (st.check_error && !inst.kind) text = `Couldn't look up Maya: ${st.check_error}`;
-    else if (!inst.kind) text = "Maya runs Mistral 5 Nano and Inkling 2 Mini natively on NVIDIA cards. Installing takes one click.";
-    else if (st.available) text = `Maya ${st.latest} is out. Updating checks it first and keeps the current one if your model doesn't start on it.`;
-    else if (st.latest) text = "This is the newest Maya.";
+    else if (st.check_error && !inst.kind) text = `Couldn't check for Maya updates: ${st.check_error}`;
+    else if (!inst.kind) text = "Maya runs Mistral 5 Nano and Inkling 2 Mini on NVIDIA GPUs.";
+    else if (st.available) text = `Maya ${st.latest} is available. If the model fails to start, the current version is restored.`;
+    else if (st.latest) text = "Maya is up to date.";
     hint.textContent = text;
     hint.classList.toggle("err", job.status === "failed" && !running);
   }
@@ -102,20 +102,20 @@ window.Acc.sections["maya-install"] = ({ api, confirmModal, loadModelByPath, ref
     if (!st.eligible) { toast(st.reason || "This PC can't run Maya.", "warn", 9000, "maya-install"); return; }
     if (inst.kind && !st.available) {
       toast(inst.kind === "checkout" ? "This PC uses its own Maya build."
-        : st.latest ? `Maya is up to date (${st.latest}).` : `Couldn't look up Maya: ${st.check_error || "no package found"}`,
+        : st.latest ? `Maya is up to date (${st.latest}).` : `Couldn't check for Maya updates: ${st.check_error || "no package found"}`,
       "info", 6000, "maya-install");
       return;
     }
     if (!st.latest) {
-      toast(`Couldn't find a Maya to install: ${st.check_error || "none has been published yet"}.`, "warn", 9000, "maya-install");
+      toast(`Maya is not available to install: ${st.check_error || "no release has been published"}.`, "warn", 9000, "maya-install");
       return;
     }
     const size = st.download_mb ? ` (about ${st.download_mb} MB)` : "";
     const ok = await confirmModal({
       title: inst.kind ? `Update Maya to ${st.latest}?` : "Install the Maya engine?",
       message: (inst.kind
-        ? `This downloads Maya ${st.latest}${size}, checks it, and restarts your Maya model on it once any reply in progress has finished. If your model doesn't start on it, the current version comes back.`
-        : `This downloads the ready-made Maya engine${size} from Accuretta's releases, checks it and sets it up. Mistral 5 Nano and Inkling 2 Mini then run on it natively.`),
+        ? `This downloads Maya ${st.latest}${size}, verifies it, and restarts your Maya model after the current reply finishes. If the model fails to start, the current version is restored.`
+        : `This downloads and installs the prebuilt Maya engine${size} from Accuretta's releases. It is used for Mistral 5 Nano and Inkling 2 Mini.`),
       confirmText: inst.kind ? "Update" : "Install",
       icon: "ph-download-simple",
     });
@@ -137,7 +137,7 @@ window.Acc.sections["maya-install"] = ({ api, confirmModal, loadModelByPath, ref
   async function offerMayaInstall(name, modelPath) {
     const st = last || await refresh(false);
     const can = st && st.supported && st.eligible;
-    const row = toast(`${name} is made for the Maya engine, which isn't installed. llama.cpp can't run `
+    const row = toast(`${name} requires the Maya engine, which isn't installed. llama.cpp can't run `
       + `this file correctly.${can ? "" : st?.reason ? ` ${st.reason}` : ""}`, "warn", 20000, "model-load");
     const right = can ? row?.querySelector?.(".status-tab-right") : null;
     if (right && !right.querySelector("[data-maya-install]")) {

@@ -10,7 +10,7 @@ window.Acc.sections["utilities"] = ({
   const _toasts = new Map();
 
   // A notice is one line above the message box: a mark, one of four words, and the message.
-  const NOTICE_WORDS = { run: "Working", ok: "Done", ask: "Needs you", info: "Notice", warn: "Notice", err: "Notice" };
+  const NOTICE_WORDS = { run: "Working", ok: "Done", ask: "Approval required", info: "Notice", warn: "Notice", err: "Notice" };
   const NOTICE_MS = 5000;
 
   function showDeckToast(msg, kind, ms = NOTICE_MS, key = null, html = false, acts = null, onClose = null) {
@@ -220,7 +220,7 @@ window.Acc.sections["utilities"] = ({
   // A big model takes minutes to load. A phone drops a request that long, or one its
   // screen locked on, while the PC carries on: ask the PC how the load went instead.
   async function followModelLoad(modelPath) {
-    const error = new Error("no answer from the PC. Check the connection and try again.");
+    const error = new Error("No response from the PC. Check the connection and try again.");
     for (let unanswered = 0; unanswered < 20;) {
       await new Promise(done => setTimeout(done, 1500));
       let load;
@@ -264,8 +264,8 @@ window.Acc.sections["utilities"] = ({
     const url = (status.install_type === "installer" && release.installer_url) || release.url;
     const seen = () => { try { localStorage.setItem(UPDATE_DISMISS_KEY, version); } catch {} };
     notice({
-      text: `Accuretta ${version} is out.`, key: "app-update",
-      acts: [{ label: "Get it", run: () => window.open(url, "_blank", "noopener,noreferrer") }], onClose: seen,
+      text: `Accuretta ${version} is available.`, key: "app-update",
+      acts: [{ label: "Download", run: () => window.open(url, "_blank", "noopener,noreferrer") }], onClose: seen,
     });
   }
 

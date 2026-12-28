@@ -24,12 +24,12 @@ import urllib.request
 import uuid
 from accuretta.agent.chat_index import _chat_task_state
 from accuretta.agent.chat_index import _enforce_chat_retention
+from accuretta.agent.chat_index import _name_for_next_message
 from accuretta.agent.chat_index import _title_from_prompt
 from accuretta.agent.chat_index import get_chat_index
 from accuretta.agent.chat_loop import run_chat_turn
 from accuretta.agent.context_estimate import _estimate_context_tokens
 from accuretta.agent.context_estimate import _is_gemma_model
-from accuretta.agent.context_estimate import _security_investigation_prompt
 from accuretta.agent.file_tools import _tool_write_history
 from accuretta.agent.goal_mode import _apply_goal_latch
 from accuretta.agent.goal_mode import _goal_summary
@@ -51,13 +51,15 @@ from accuretta.agent.mcp_servers import _mcp_restart_server
 from accuretta.agent.mcp_servers import _mcp_save_server
 from accuretta.agent.mcp_servers import _mcp_set_keys
 from accuretta.agent.mcp_install import _mcp_cards
-from accuretta.agent.native_tools import _native_tools_broken
-from accuretta.agent.native_tools import _text_tools_prompt
 from accuretta.agent.native_tools import _warmup_tool_grammar
 from accuretta.agent.research_runs import _research_runs
 from accuretta.agent.research_runs import _research_store
 from accuretta.agent.rolling_summary import _log_compact
 from accuretta.agent.rt_program_reader import _rt_read_program
+from accuretta.agent import head_start
+from accuretta.agent import steady_tools
+from accuretta.agent.request_head import chat_system_prompt
+from accuretta.agent.request_head import takes_native_tools
 from accuretta.agent.skill_load import tool_load_skill
 from accuretta.agent.skills import _skills_catalog
 from accuretta.agent.system_prompt import SYSTEM_CONTEXT_FILE
@@ -65,7 +67,6 @@ from accuretta.agent.project_rules import project_rules
 from accuretta.agent.steady_head import hold_prompt_head
 from accuretta.agent.system_prompt import _client_context_prompt
 from accuretta.agent.system_prompt import active_project_prompt
-from accuretta.agent.system_prompt import build_system_prompt
 from accuretta.agent.system_prompt import ensure_system_context
 from accuretta.agent.system_prompt import rescan_system_context
 from accuretta.agent.tool_bundles import _TOOL_BUNDLE_LOCK
@@ -116,6 +117,10 @@ from accuretta.core.github_names import _github_worktree_metadata
 from accuretta.core.ignore_rules import resolve_workspace_file
 from accuretta.core.memories import MEMORIES_FILE
 from accuretta.core.memories import _memory_store
+from accuretta.core.memories import clear_session_notes
+from accuretta.core.memories import memory_prompt
+from accuretta.core.past_chats import recall_hint
+from accuretta.core.past_chats import session_notes
 from accuretta.core.optional_imports import _HAVE_PIL
 from accuretta.core.optional_imports import _HAVE_PYAUTOGUI
 from accuretta.core.optional_imports import _HAVE_UIA
@@ -178,6 +183,7 @@ from accuretta.server.setup_run import start_setup
 from accuretta.server.setup_run import stop_setup
 from accuretta.runtime.gpu_detect import detect_vram_gb
 from accuretta.runtime import kv_disk
+from accuretta.runtime import read_ahead
 from accuretta.runtime.llama_bin import llama_knows_arch
 from accuretta.runtime.llama_bin import llama_lacks
 from accuretta.runtime.llama_update import llama_update_status
@@ -221,7 +227,6 @@ from accuretta.runtime.model_sampling import _preserve_manual_model_spec
 from accuretta.runtime.model_sampling import draft_match_payload
 from accuretta.runtime.notch_process import notch_sync
 from accuretta.runtime.reasoning_capability import _reasoning_capability
-from accuretta.agent.shutdown_summary import summarize_session
 from accuretta.runtime.sandbox_rootfs import _sbx_set
 from accuretta.runtime.sandbox_setup import sandbox_selftest
 from accuretta.runtime.sandbox_setup import start_sandbox_setup
@@ -232,6 +237,10 @@ from accuretta.runtime.settings_update import update_settings
 from accuretta.runtime.setup_scan import setup_scan
 from accuretta.runtime.setup_state import mark_setup
 from accuretta.runtime.setup_state import setup_needed
+from accuretta.runtime.speech import _speech
+from accuretta.runtime.speech import note_start
+from accuretta.runtime.speech import speech_state
+from accuretta.runtime.speech import start_speech_install
 from accuretta.runtime.vision_ready import _separate_vision_server_ready
 from accuretta.runtime.vision_ready import _vision_observation_available
 from accuretta.runtime.vision_server import _vision_llama
@@ -264,9 +273,7 @@ from accuretta.tools.github_projects import _github_create_project
 from accuretta.tools.github_projects import _github_rest
 from accuretta.tools.memory_tools import _load_memories
 from accuretta.tools.memory_tools import _save_memories
-from accuretta.tools.memory_tools import tool_edit_memory
 from accuretta.tools.memory_tools import tool_forget
-from accuretta.tools.memory_tools import tool_remember
 from accuretta.tools.remote_helpers import _public_remote_machine
 from accuretta.tools.remote_machines import _handler_client_context
 from accuretta.tools.remote_machines import _load_remote_machines
@@ -288,7 +295,6 @@ from accuretta.tools.vision import describe_image
 from accuretta.tools.web_fetch import fetch_link_preview
 from agent_reliability import EvidenceStore
 from conversation_tools import search_conversations
-from deep_research import RESEARCH_PROMPT
 from deep_research import brief as research_brief
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
@@ -411,6 +417,7 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-change-rollup.js",
     "web/ui/ui-streaming-fade.js",
     "web/ui/ui-steady.js",
+    "web/ui/ui-bubble-fit.js",
     "web/ui/ui-work-note.js",
     "web/ui/ui-finish-batch.js",
     "web/ui/ui-reveal-pacing.js",
@@ -461,6 +468,7 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-command-palette.js",
     "web/ui/ui-cost-widget-init.js",
     "web/ui/ui-turn-changes.js",
+    "web/ui/ui-speech.js",
 })
 
 
@@ -475,7 +483,7 @@ STATIC_WHITELIST = {
     "web/js/dot-matrix.js", "web/css/workbench.css", "web/css/design.css", "web/css/looks.css",
     "web/css/showcase.css", "web/js/showcase-field.js", "web/js/sound-cues.js", "web/css/phone.css",
     "web/css/setup.css", "web/css/step-card.css", "web/css/security.css",
-    "web/js/push-worker.js",
+    "web/js/push-worker.js", "web/js/speech-worklet.js",
     # notch overlay: the island UI (served unchanged) + its bridge wiring
     "accuretta-notch.html", "web/js/notch-wire.js", "web/js/notch-markdown.js",
     # brand assets — see index.html <link rel="..."> tags
@@ -747,6 +755,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if p == "/api/client-files/upload":
                 return self._handle_client_file_upload()
+            if p == "/api/speech/hear":
+                return self._handle_speech()
             if _offline_active and p.startswith(("/api/github/", "/api/remote/", "/api/mcp", "/api/link_preview", "/api/sandbox/setup", "/api/models/catalog")):
                 return self._send_json(409, {"error": "This integration is disabled in offline mode."})
             if p.startswith("/api/"):
@@ -787,10 +797,12 @@ class Handler(BaseHTTPRequestHandler):
                         _tool_family_history.pop(cid, None)
                     with _TOOL_BUNDLE_LOCK:
                         _unlocked_bundles_by_chat.pop(cid, None)
+                    steady_tools.forget(cid)
                     _client_context_by_chat.pop(cid, None)
                     _CTX_EST_CACHE.pop(cid, None)
                     threading.Thread(target=purge_deleted_chat, args=(cid, record),
                                      name="chat-purge", daemon=True).start()
+                    broadcast_event({"type": "chat:deleted", "chat_id": cid})
                     return self._send_json(200, {"ok": True})
                 return self._send_json(404, {"error": "not found"})
             if p == "/api/cmd-history":
@@ -953,6 +965,27 @@ class Handler(BaseHTTPRequestHandler):
             "bytes": length,
         })
 
+    def _handle_speech(self):
+        """One piece of sound from a page's microphone (16 kHz, 16-bit, one
+        channel), answered with its text. Neither is kept anywhere."""
+        page = self.headers.get("X-Speech-Page") or ""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if not re.fullmatch(r"[0-9a-f]{16}", page) or length <= 0:
+            return self._send_json(400, {"error": "Invalid request"})
+        if length > 80 * 16000 * 2:
+            return self._send_json(413, {"error": "Audio is too long."})
+        sound = self.rfile.read(length)
+        if len(sound) != length:
+            return self._send_json(400, {"error": "The audio upload is incomplete."})
+        try:
+            return self._send_json(200, {"text": _speech.hear(page, sound)})
+        except (OSError, RuntimeError) as exc:
+            return self._send_json(503, {"error": str(exc) if isinstance(exc, RuntimeError)
+                                         else "Couldn't start dictation."})
+
     def _handle_api_get(self, p: str, parsed):
         if p == "/api/mcp/servers":
             out = _mcp_list_servers()
@@ -984,6 +1017,8 @@ class Handler(BaseHTTPRequestHandler):
             # The llama.cpp build in use and, with check=1, the newest release.
             qs = urllib.parse.parse_qs(parsed.query)
             return self._send_json(200, llama_update_status(check=(qs.get("check") or [""])[0] == "1"))
+        if p == "/api/speech":
+            return self._send_json(200, speech_state())
         if p == "/api/maya/install":
             # The Maya engine in use, whether this PC can run it, and with check=1
             # the newest ready-made package.
@@ -1283,7 +1318,7 @@ class Handler(BaseHTTPRequestHandler):
                 "exists": SYSTEM_CONTEXT_FILE.exists(),
             })
         if p == "/api/memories":
-            return self._send_json(200, {"memories": [{**m, "kind": memory_kind(m), "legacy": "kind" not in m} for m in _load_memories()], "profile": _memory_store.profile(), "path": str(MEMORIES_FILE)})
+            return self._send_json(200, {"memories": [{**m, "kind": memory_kind(m), "legacy": "kind" not in m} for m in _load_memories()], "profile": _memory_store.profile(), "session_notes": len(session_notes()), "path": str(MEMORIES_FILE)})
         if p == "/api/cmd-history":
             # GET ?limit=200&chat_id=XYZ — newest entries first. Optional
             # chat_id filter scopes the list to one conversation; omit it
@@ -1611,6 +1646,23 @@ class Handler(BaseHTTPRequestHandler):
             # Download, test and switch to the newest llama.cpp (rolls back on failure).
             code, payload = start_llama_update()
             return self._send_json(code, payload)
+        if p == "/api/speech/install":
+            code, payload = start_speech_install()
+            return self._send_json(code, payload)
+        if p in ("/api/speech/open", "/api/speech/close"):
+            # A microphone was pressed or stopped: the model loads, or its process ends.
+            page = str(body.get("page") or "")
+            if not re.fullmatch(r"[0-9a-f]{16}", page):
+                return self._send_json(400, {"error": "Invalid request"})
+            if p.endswith("close"):
+                _speech.close(page)
+                note_start(body.get("steps"), phone=not self._from_this_pc())
+            elif speech_state()["installed"]:
+                try:
+                    _speech.open(page)
+                except (OSError, RuntimeError) as exc:
+                    return self._send_json(503, {"error": str(exc)})
+            return self._send_json(200, {"ok": True})
         if p == "/api/maya/install":
             # Install or update the ready-made Maya engine (rolls back on failure).
             code, payload = start_maya_install()
@@ -1947,7 +1999,7 @@ class Handler(BaseHTTPRequestHandler):
                 root.withdraw()
                 root.attributes("-topmost", True)
                 path = filedialog.askopenfilename(
-                    title="Pick a DFlash or DSpark draft GGUF",
+                    title="Select a DFlash or DSpark draft GGUF",
                     initialdir=initial_dir or None,
                     filetypes=[("GGUF draft model", "*.gguf"), ("All files", "*.*")],
                 )
@@ -2124,6 +2176,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not resolved.get("ok"):
                         return self._send_json(404, {"error": resolved.get("error") or "Alert not found."})
                     security_context = resolved["context"]
+                    security_question = resolved["question"]
                     origin = "security"
                 record = {
                     "id": chat_id,
@@ -2138,6 +2191,7 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 if security_context:
                     record["security_investigation"] = security_context
+                    record["tool_bundles"] = ["host"]   # what an investigation needs, loaded from the start
                 worktree = _github_worktree_metadata(body.get("github_worktree"))
                 if worktree:
                     record["github_worktree"] = worktree
@@ -2149,6 +2203,9 @@ class Handler(BaseHTTPRequestHandler):
                     chats["order"].remove(chat_id)
                 chats["order"].insert(0, chat_id)
                 save_json(CHATS_FILE, chats)
+                if security_context:            # the first message; the page sends it
+                    return self._send_json(200, {**chats["chats"][chat_id], "question": security_question})
+                self._read_ahead(chat_id, body)
             return self._send_json(200, chats["chats"][chat_id])
         if p.startswith("/api/chats/") and p.endswith("/rename"):
             cid = p.split("/")[3]
@@ -2183,6 +2240,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send_json(400, {"error": "choose a folder inside a configured workspace folder"})
                     chats["chats"][cid]["project_workspace"] = project
                 save_json(CHATS_FILE, chats)
+                if not chats["chats"][cid].get("messages"):
+                    self._read_ahead(cid, body)
                 return self._send_json(200, chats["chats"][cid])
             return self._send_json(404, {"error": "not found"})
         if p == "/api/approvals/decide":
@@ -2266,32 +2325,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/chat":
             return self._handle_chat(body)
         if p == "/api/shutdown":
-            save = bool(body.get("save"))
-            if save:
-                # Thinking off and a 45 s wait; if the model can't answer in time the
-                # summary comes from the chat itself, so Save & Close always closes
-                # (see shutdown_summary).
-                try:
-                    kv_disk.save_before_close()   # the summary takes the chat's place in the model
-                except Exception:
-                    pass
-                summary, tags, _ = summarize_session(body.get("messages") or [], get_settings(), llama_post)
-                if summary:
-                    try:
-                        with _memory_store.lock:
-                            memories = _load_memories()
-                            memories.append({
-                                "id": uuid.uuid4().hex[:12],
-                                "text": summary,
-                                "kind": "fact",
-                                "tags": tags,
-                                "created": int(time.time()),
-                                "use_count": 0
-                            })
-                            _save_memories(memories)
-                    except Exception as e:
-                        print("Shutdown summary: could not write it to memory:", e)
-            
+            try:
+                kv_disk.save_before_close()   # the open chat goes on where it was after a restart
+            except Exception:
+                pass
+
             def hard_exit():
                 time.sleep(1)
                 _shutdown_ready.set()
@@ -2382,7 +2420,9 @@ class Handler(BaseHTTPRequestHandler):
             broadcast_event({"type": "desktop:panic", "on": False})
             return self._send_json(200, {"ok": True, "panic": False})
         if p == "/api/memories/edit":
-            r = tool_edit_memory(body)
+            r = _memory_store.put(body, edit=True)      # the user's own words: no checks meant for models
+            if r.get("saved"):
+                broadcast_event({"type": "memories:update"})
             return self._send_json(400 if r.get("error") else 200, r)
         if p == "/api/memories/forget":
             mid = (body.get("id") or "").strip()
@@ -2393,7 +2433,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, r)
         if p == "/api/memories/clear":
             try:
-                _save_memories([])
+                if not body.get("summaries_only"):
+                    _save_memories([])
+                clear_session_notes()
                 broadcast_event({"type": "memories:update"})
                 return self._send_json(200, {"ok": True})
             except Exception as e:
@@ -2404,7 +2446,7 @@ class Handler(BaseHTTPRequestHandler):
             tags = body.get("tags") or []
             if not text:
                 return self._send_json(400, {"error": "text required"})
-            r = tool_remember({"text": text, "kind": body.get("kind", "fact"), "tags": tags if isinstance(tags, list) else []})
+            r = _memory_store.put({"text": text, "kind": body.get("kind", "fact"), "tags": tags if isinstance(tags, list) else []})
             broadcast_event({"type": "memories:update"})
             return self._send_json(400 if r.get("error") else 200, r)
         if p == "/api/client-error":
@@ -2573,6 +2615,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             raise
 
+    def _read_ahead(self, chat_id: str, body: dict) -> None:
+        """An empty session is open: the model reads its instructions while the
+        user writes the first message (head_start)."""
+        head_start.prepare(chat_id, _handler_client_context(self, body.get("client_context")),
+                           str(body.get("mode") or ""), body.get("reasoning_effort"))
+
     # ---- chat streaming endpoint
 
     def _handle_chat(self, body: dict):
@@ -2582,6 +2630,7 @@ class Handler(BaseHTTPRequestHandler):
         shared bus. When the requesting page is gone (Stop, a closed tab), a
         write raises and the turn can leave by an early exit before its own
         chat_end; send one here if chat_start went out and chat_end did not."""
+        read_ahead.stop()                # the model is needed for this
         self._turn_bus = None
         try:
             return self._handle_chat_turn(body)
@@ -2646,9 +2695,9 @@ class Handler(BaseHTTPRequestHandler):
         if goal_action and not user_text and not images and not regenerate:
             active = _apply_goal_latch(chat_id, goal_action == "on")
             return self._send_json(200, {"ok": True, "goal_mode": active,
-                "message": ("Goal mode on — this chat runs hands-free. Deletions and destructive actions still ask."
+                "message": ("Goal mode is on. Deletions and destructive actions still require approval."
                             if active else
-                            "Goal mode off — back to your standing permission mode.")})
+                            "Goal mode is off. Your permission mode applies again.")})
         if not user_text and not images and not regenerate:
             return self._send_json(400, {"error": "empty message"})
         mission_panel = body.get("mission")
@@ -2776,11 +2825,10 @@ class Handler(BaseHTTPRequestHandler):
                 chat["messages"][-1]["content"] = user_text
             user_text = chat["messages"][-1].get("content", "")
         else:
-            # auto-name any chat still using the default placeholder when its first
-            # user message comes in
-            is_first_user_msg = not any(m.get("role") == "user" for m in chat.get("messages", []))
-            if is_first_user_msg and chat.get("title", "").strip().lower() in ("", "new session", "new conversation"):
-                chat["title"] = _title_from_prompt(user_text)
+            # Named by its first message, or by the first one after "hey man" that says something.
+            new_name = _name_for_next_message(chat, user_text)
+            if new_name:
+                chat["title"] = new_name
                 broadcast_event({"type": "chat:rename", "chat_id": chat_id, "title": chat["title"]})
             user_msg: dict = {"role": "user", "content": user_text, "t": int(time.time())}
             if research_request:
@@ -2802,7 +2850,8 @@ class Handler(BaseHTTPRequestHandler):
         # prompt; a later day or another device is told in this message, so the
         # chat before it is not read again (steady_head).
         prompt_head = hold_prompt_head(chat, _client_context_prompt(client_ctx),
-                                       active_project_prompt(chat), project_rules(chat))
+                                       active_project_prompt(chat), project_rules(chat), memory_prompt(),
+                                       None if research_id else (lambda text: recall_hint(text, chat_id)))
         chat["updated"] = int(time.time())
         save_json(CHATS_FILE, chats)
 
@@ -2848,20 +2897,8 @@ class Handler(BaseHTTPRequestHandler):
         # prompt is what stops the model wrapping every HTML reply in write_file;
         # disabling tools entirely leaves it confused about what it may do.
         use_tools = True
-        # Gemma emits a python-shaped call (```tool_code``` + name(arg=value)) that
-        # llama.cpp's native parser can't decode; with the `tools` array on the wire
-        # the call silently no-ops and the model narrates fake success. So Gemma runs
-        # text-tools mode: tools are described in the system prompt and
-        # extract_tool_calls (case 7b) parses the reply. Every model id (settings
-        # name, configured path, loaded model) is checked so a stale field can't
-        # misroute. See the in-app FAQ.
-        native_tools = True
+        native_tools = takes_native_tools(get_settings())   # not for Gemma
         tools_off_reason = ""
-        _s = get_settings()
-        _model_ids = (_s.get("model"), _s.get("model_path"), _llama.loaded_model())
-        if use_tools and (any(_is_gemma_model(m) for m in _model_ids)
-                          or _native_tools_broken()):
-            native_tools = False
         # Rolling summary: fold the oldest un-kept turns into a compact summary
         # instead of letting truncate_messages delete them, so the model keeps the
         # lessons of earlier fixes. The extra model call only fires once the
@@ -2913,57 +2950,14 @@ class Handler(BaseHTTPRequestHandler):
                     save_json(CHATS_FILE, chats)
             except Exception:
                 traceback.print_exc()
-        # Native-tools turns carry the full JSON tool schemas, so the abbreviated
-        # prompt list would duplicate them (~1.5K tokens); text-tools mode (Gemma)
-        # needs it. The prompt is built here on the handler thread, so pin the chat
-        # first, or the list falls back to core-only and misses bundles unlocked
-        # earlier in the session.
+        # The prompt is built here on the handler thread, so pin the chat first, or
+        # the tool list falls back to core-only and misses bundles unlocked earlier
+        # in the session.
         _set_current_chat(chat_id)
-        system_prompt = build_system_prompt(include_tools=use_tools, chat_mode=mode,
-                                            include_tool_list=not native_tools,
-                                            date_text=prompt_head["date"],
-                                            project_text=prompt_head["project"],
-                                            rules_text=prompt_head["rules"])
-        if prompt_head["device"]:
-            system_prompt += "\n\n" + prompt_head["device"]
-        if not research_id:
-            system_prompt += _security_investigation_prompt(chat)
-        if research_id:
-            system_prompt += "\n\n" + RESEARCH_PROMPT
-            system_prompt += "\nRESEARCH BRIEF (user-provided context):\n" + json.dumps(research_request, ensure_ascii=False)
-            if resume_research_id:
-                system_prompt += "\nResume the saved notebook. Read research_notebook(), then page through its notes. Preserve existing evidence and question numbers; do not restart collection. Resolve gaps and publish the presentation."
-        # Mission block + pins are not spliced here: they change mid-session and
-        # would invalidate llama.cpp's cached prompt prefix. run_chat_turn appends
-        # them after the history instead. Only slow-changing sections stay in the
-        # system prompt: the rolling summary and the static pin_note nudge below.
-        _roll = chat.get("rolling_summary", "")
-        if _roll:
-            system_prompt += (
-                "\n\n=== EARLIER IN THIS SESSION (older turns condensed to save context; "
-                "treat these as established facts — do not redo work or re-ask) ===\n" + _roll
-            )
-        if use_tools:
-            system_prompt += (
-                "\n\nWhen you fix a bug, settle a design decision, or the user states a constraint, "
-                "call pin_note to lock it in for this session so you never undo it or repeat the mistake."
-            )
-        # /goal hands-free run: tell the model to finish without pausing for
-        # confirmation. Approvals auto-pass except deletions/destructive actions,
-        # which the bridge still gates.
-        if goal_active_now:
-            system_prompt += (
-                "\n\nGOAL MODE (hands-free): the user launched this task with /goal and wants it carried "
-                "to completion autonomously. Do not stop to ask whether you may proceed with ordinary "
-                "steps (reading, writing files, running commands, running tests) — just do them and keep "
-                "going until the whole task is finished. The system auto-approves non-destructive actions; "
-                "deletions and destructive actions still require the user, so when one is truly needed, do "
-                "it via the proper tool (the user will be asked) and continue. Report only when done or genuinely blocked."
-            )
-        # Text-tools mode: pin the exact shape we can parse, in the model family's own
-        # dialect, and never claim a tool ran unless a result came back.
-        if not native_tools:
-            system_prompt += _text_tools_prompt(any(_is_gemma_model(m) for m in _model_ids))
+        system_prompt = chat_system_prompt(
+            chat, prompt_head, mode, use_tools=use_tools, native_tools=native_tools,
+            goal=goal_active_now, research=research_request if research_id else None,
+            resumed=bool(resume_research_id))
         msgs: list[dict] = [{"role": "system", "content": system_prompt}]
         # Replay the full stored history, including intermediate assistant turns
         # (with tool_calls) and tool results from prior agentic loops, so the model
@@ -3032,7 +3026,7 @@ class Handler(BaseHTTPRequestHandler):
               "goal": str(chat.get("goal_text") or "") if goal_active_now else ""})
         if goal_action == "on":
             emit({"type": "notice", "note":
-                  "Goal mode on — running this chat hands-free. Deletions and destructive actions still ask."})
+                  "Goal mode is on. Deletions and destructive actions still require approval."})
         if research_id:
             emit({"type": "research_update", "research": _research_store.get(research_id, chat_id)})
         if _pre_turn_compaction_failed:
@@ -3104,6 +3098,7 @@ class Handler(BaseHTTPRequestHandler):
                 _bundles = sorted(_unlocked_bundles_by_chat.get(chat_id, ()))
                 if _bundles or chat.get("tool_bundles"):
                     chat["tool_bundles"] = _bundles
+                steady_tools.save_to(chat_id, chat)
                 _au = final.pop("_activity_updates", None)
                 if isinstance(_au, list):
                     chat["activity"] = [a for a in _au if isinstance(a, dict)][-_ACTIVITY_MAX:]

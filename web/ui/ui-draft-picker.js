@@ -172,14 +172,14 @@ window.Acc.sections["draft-picker"] = ({
     const info = s.sampling_info || {}, edited = (info.edited || []).map(k => SAMPLING_FIELDS[k]?.[1]).filter(Boolean);
     const model = String(info.model || "").replace(/(-\d{5}-of-\d{5})?\.gguf$/i, "");
     const known = Object.keys(info.recommended || {}).length > 0;
-    line.textContent = !model ? "Load a model to see what its maker recommends."
-      : !known ? `The maker's values for ${model} aren't known, so the ones below are used.`
-      : edited.length ? `You changed ${new Intl.ListFormat("en").format(edited)} for ${model}.`
-      : `In use for ${model}.`;
+    line.textContent = !model ? "Load a model to see the recommended values."
+      : !known ? `No recommended values are available for ${model}. The values below are used.`
+      : edited.length ? `Changed for ${model}: ${new Intl.ListFormat("en").format(edited)}.`
+      : `Recommended values are in use for ${model}.`;
     back.hidden = !known || !edited.length;
     back.onclick = async () => {
       fillSampling(await saveSettings({ ...info.recommended }));
-      controlFeedback(back, "In use");
+      controlFeedback(back, "Applied");
     };
   }
 
@@ -366,7 +366,7 @@ window.Acc.sections["draft-picker"] = ({
       }
       const ps = $("#desktop-panic-state");
       if (ps) {
-        ps.textContent = r.panic ? "Stopped, every action is blocked" : "Ready";
+        ps.textContent = r.panic ? "Stopped. All actions are blocked." : "Ready";
         ps.style.color = r.panic ? "var(--bad)" : "var(--quiet)";
       }
     } catch {}
@@ -624,7 +624,7 @@ window.Acc.sections["draft-picker"] = ({
     const tokens = window.AccurettaAppearance.tokens(colors);
     Object.entries(tokens).forEach(([key, value]) => preview.style.setProperty(key, value));
     preview.dataset.dirty = 'true';
-    $('#appearance-color-hint').textContent = 'Preview only until saved. Text adapts automatically.';
+    $('#appearance-color-hint').textContent = 'Changes are previewed until saved. Text color adjusts automatically.';
   }
   // Settings > Appearance: every theme as a small picture of the app in its own
   // colors. The hidden select stays the control the rest of the code reads.

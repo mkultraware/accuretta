@@ -13,8 +13,8 @@
   const labels = {
     idle: "Agent", thinking: "Thinking", composing: "Writing response", working: "Working",
     reading: "Reading", running: "Running a command", searching: "Searching",
-    connecting: "Connecting", planning: "Planning", waiting: "Waiting for you",
-    error: "Hit an error", done: "Saved",
+    connecting: "Connecting", planning: "Planning", waiting: "Approval required",
+    error: "Error", done: "Saved",
   };
   let frame = 0;
   let lastPaint = 0;

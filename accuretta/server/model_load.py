@@ -11,6 +11,7 @@ import sys
 import threading
 from pathlib import Path
 
+from accuretta.agent import head_start
 from accuretta.agent.context_estimate import _is_gemma_model
 from accuretta.agent.native_tools import _warmup_tool_grammar
 from accuretta.core.events import broadcast_event
@@ -109,6 +110,7 @@ def _load_model(target: str) -> tuple[int, dict]:
     target_cfg = _models_config().get(target)
     target_cfg = target_cfg if isinstance(target_cfg, dict) else {}
     _before_switch = get_settings()
+    _prev_model = str(_llama.loaded_model() or "")
     _prev_model_settings = {k: _before_switch[k] for k in _SWITCH_RESTORE_KEYS
                             if k in _before_switch}
     _auto_tune_for_load(target)
@@ -155,18 +157,31 @@ def _load_model(target: str) -> tuple[int, dict]:
         # emits structured tool_calls (see _warmup_tool_grammar). Skipped for Gemma
         # (text-tools) and Project Maya (no lazy llama.cpp tool grammar; a dummy
         # request only evicts the live KV + recurrent state).
-        if _llama.engine() != "maya" and not _is_gemma_model(s.get("model") or target):
-            threading.Thread(target=_warmup_tool_grammar, daemon=True).start()
+        # Then the model reads what the next new chat starts with (head_start).
+        def _get_ready(warm: bool) -> None:
+            if warm:
+                _warmup_tool_grammar()
+            head_start.after_load()
+        threading.Thread(target=_get_ready, daemon=True, args=(
+            _llama.engine() != "maya" and not _is_gemma_model(s.get("model") or target),)).start()
     else:
-        if not _llama.is_running():
-            # Nothing came up, and model_path still names the previous
-            # model: give it back the tune, projector and draft that
-            # were swapped for the target's above, so the watchdog
-            # restarts it as it was. (Still loading: leave it be.)
+        _prev_still_up = bool(_prev_model and _prev_model != target and _llama.loaded_model() == _prev_model)
+        if _prev_still_up or not _llama.is_running():
+            # The target didn't come up: give the previous model back the
+            # tune, projector and draft that were swapped for the target's
+            # above, so the watchdog restarts it as it was. The page names the
+            # target in model_path before it asks for the load, so the name
+            # goes back too, or the next start of the app tries the target
+            # again on the previous model's setup. (Still loading: leave it be.)
+            _back_to = str(res.get("fallback_model") or _prev_model)
             with _SETTINGS_LOCK:
                 s = get_settings()
                 s.update(_prev_model_settings)
+                if _back_to and _back_to != target:
+                    s["model_path"] = _back_to
+                    s["model"] = Path(_back_to).stem
                 save_json(SETTINGS_FILE, s)
+            broadcast_event({"type": "settings:update"})
         if _sampling_swap:
             # Same for sampling: rather than leave the failed
             # target's profile.

@@ -22,7 +22,7 @@ window.AccurettaSound = (() => {
     send:    { gain: .14, dur: .28, notes: [['A4', 0]] },
     drop:    { gain: .22, dur: .55, notes: [['G4', 0], ['C5', .07]] },
   };
-  let ctx = null, bus = null, lastAt = 0;
+  let ctx = null, bus = null, lastAt = 0, held = false;
 
   function room(sec) {
     const n = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -73,14 +73,25 @@ window.AccurettaSound = (() => {
   }
   function play(name) {
     const cue = CUES[name];
-    if (!cue) return;
+    if (!cue || held) return;
     const now = performance.now();
     if (now - lastAt < 180) return;         // one cue per gesture, never a pile-up
     lastAt = now;
     if (!init()) return;
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
     const t0 = ctx.currentTime + .02;
     for (const [note, at, g] of cue.notes) voice(N[note], t0 + at, cue.dur, cue.gain * (g || 1), cue.bright || 1);
   }
-  return { play, unlock: () => { if (init() && ctx.state === 'suspended') ctx.resume().catch(() => {}); } };
+  // An iPhone has one sound session for the whole page. A cue system left open while the app
+  // is minimized comes back interrupted and can keep the microphone's sound from arriving.
+  function release() {
+    const old = ctx;
+    ctx = bus = null;
+    if (old) Promise.resolve(old.close()).catch(() => {});
+  }
+  return {
+    play, release,
+    unlock: () => { if (!held && init() && ctx.state !== 'running') ctx.resume().catch(() => {}); },
+    hold: (on) => { held = on; if (on) release(); },          // dictation: no cues into the microphone
+  };
 })();

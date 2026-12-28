@@ -82,7 +82,7 @@ window.Acc.sections["savings-card"] = ({
           <span style="color:${cFaint};font-size:13px;">your model, your machine</span>
           ${qrDataUrl
             ? `<div style="background:${cQrBg};padding:10px;border-radius:12px;">
-                 <img src="${qrDataUrl}" alt="Scan me — github.com/mkultraware/accuretta" style="width:78px;height:78px;display:block;">
+                 <img src="${qrDataUrl}" alt="github.com/mkultraware/accuretta" style="width:78px;height:78px;display:block;">
                </div>`
             : ""}
         </div>
@@ -138,7 +138,7 @@ window.Acc.sections["savings-card"] = ({
           canvas.toBlob(async (blob) => {
             try {
               await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-              toast("Savings card copied — paste it anywhere", "ok", 2400, "share");
+              toast("Savings card copied", "ok", 2400, "share");
             } catch {
               _downloadCanvasPng(canvas, fname);
             }

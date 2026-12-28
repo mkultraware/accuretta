@@ -33,15 +33,15 @@
     if (intakeOpen) return Promise.resolve(null);
     intakeOpen = true;
     return new Promise(resolve => {
-      const modal = dialog('research-intake', 'What would you like to understand?');
+      const modal = dialog('research-intake', 'New research');
       modal.prepend(el('div', 'research-eyebrow', 'Deep research'));
       const form = el('form', 'research-brief');
-      form.append(el('p', 'research-muted', 'Start with a question. A little context helps the research focus on what matters to you.'));
+      form.append(el('p', 'research-muted', 'Enter a question. Context is optional and improves the results.'));
       const fields = [
-        ['topic', 'Your research question', 'For example: How viable is district heating for a small town?', true],
-        ['purpose', 'What will you use the answer for?', 'A decision, a comparison, a project, or simply understanding', false],
-        ['context', 'What should we know already?', 'Your starting point, assumptions, or sources to investigate', false],
-        ['scope', 'Focus and boundaries', 'Dates, region, budget, audience, or what to leave out', false],
+        ['topic', 'Research question', 'For example: How viable is district heating for a small town?', true],
+        ['purpose', 'Purpose', 'A decision, a comparison or a project', false],
+        ['context', 'Background', 'Known facts, assumptions or sources to include', false],
+        ['scope', 'Scope', 'Dates, region, budget, audience or exclusions', false],
       ];
       const inputs = {};
       for (const [key, label, placeholder, required] of fields) {
@@ -58,7 +58,7 @@
         inputs[key] = input;
       }
       const footer = el('footer', 'research-intake-foot');
-      footer.append(el('p', 'research-muted', 'You’ll get a source-backed presentation, including disagreements and gaps in the evidence.'));
+      footer.append(el('p', 'research-muted', 'Creates a presentation with sources, conflicting findings and gaps in the evidence.'));
       const submit = el('button', 'research-button primary', 'Start research');
       submit.type = 'submit';
       footer.append(submit);
@@ -152,7 +152,7 @@
           }
         }
       } else if (page.kind === 'finding') {
-        content.append(el('p', 'research-lead', page.summary), el('small', 'research-muted', 'Synthesis based on the following recorded evidence.'));
+        content.append(el('p', 'research-lead', page.summary), el('small', 'research-muted', 'Summary based on the evidence below.'));
         for (const id of page.note_ids) {
           const note = data.notes.find(note => note.id === id);
           if (note) content.append(evidenceNote(note, data));
@@ -171,7 +171,7 @@
         for (const gap of presentation?.gaps || []) {
           content.append(el('h4', '', data.questions[gap.question - 1]), el('p', '', gap.reason));
         }
-        content.append(el('p', 'research-muted', 'Citations link findings to retrieved text. They do not independently verify a source’s accuracy.'));
+        content.append(el('p', 'research-muted', 'Citations link to the retrieved text. Source accuracy is not verified.'));
       } else {
         for (const source of data.sources) {
           const entry = el('article', 'research-source');
@@ -245,8 +245,8 @@
       rail.dataset.researchId = data.id;
       deck.append(rail);
     }
-    const labels = { framing: 'Planning the investigation', reading: 'Reading sources',
-      connecting: 'Connecting the evidence', presenting: 'Preparing the presentation' };
+    const labels = { framing: 'Planning research', reading: 'Reading sources',
+      connecting: 'Analyzing evidence', presenting: 'Preparing the presentation' };
     rail._card.state(labels[data.phase] || 'Researching');
     rail._card.sum(data.sources.length ? window.Acc.stepCard.plural(data.sources.length, 'source') : '');
   }

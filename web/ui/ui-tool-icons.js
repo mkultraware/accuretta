@@ -155,6 +155,7 @@ window.Acc.sections["tool-icons"] = ({ esc, mcpUi, state }) => {
     web_fetch:       { run: "downloading_file",   err: "command_failed" },
     web_search:      { run: "globe",              err: "computer_search_failed" },
     network_snapshot:{ run: "globe",              err: "computer_search_failed" },
+    security_overview:{ run: "yara_scanning",     err: "yara_failed" },
     yara_scan:       { run: "yara_scanning",      err: "yara_failed" },
     binary_inspect:  { run: "chip_inspecting",    err: "chip_failed" },
   };

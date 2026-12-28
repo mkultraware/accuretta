@@ -45,7 +45,7 @@ class QuitButtons(unittest.TestCase):
     def test_shutdown_bodies_are_json_strings(self):
         js = frontend_source()
         calls = re.findall(r'api\("/api/shutdown",\s*\{[^\n]*', js)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
         for call in calls:
             self.assertIn("body: JSON.stringify(", call)
 

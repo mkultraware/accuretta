@@ -13,7 +13,8 @@ settings) found two changes that protect nothing:
 
 The other changes the recording found stay on purpose: a playbook's start and
 end change the tools (passive OSINT's allowlist is its zero-contact lock;
-engagements hide coding helpers since v1.0.7), and so does loading a bundle."""
+engagements hide coding helpers since v1.0.7). So does loading a bundle, except
+for models that call late tools as surely as the others (test_steady_tools)."""
 import copy
 import json
 import unittest

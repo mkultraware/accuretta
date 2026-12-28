@@ -41,8 +41,8 @@ window.Acc.sections["hover-popover"] = ({ esc, state }) => {
     if (_linkPreviewInflight.has(url)) return _linkPreviewInflight.get(url);
     const p = fetch(`/api/link_preview?url=${encodeURIComponent(url)}`)
       .then(r => r.json())
-      .then(j => { _linkPreviewCache.set(url, j); _linkPreviewInflight.delete(url); return j; })
-      .catch(e => { const j = { error: String(e) }; _linkPreviewCache.set(url, j); _linkPreviewInflight.delete(url); return j; });
+      .then(j => { j.url ||= url; _linkPreviewCache.set(url, j); _linkPreviewInflight.delete(url); return j; })
+      .catch(e => { const j = { error: String(e), url }; _linkPreviewCache.set(url, j); _linkPreviewInflight.delete(url); return j; });
     _linkPreviewInflight.set(url, p);
     return p;
   }
@@ -71,9 +71,9 @@ window.Acc.sections["hover-popover"] = ({ esc, state }) => {
     const favEl = _linkPopoverEl.querySelector(".chat-link-popover-fav");
     const imgWrap = _linkPopoverEl.querySelector(".chat-link-popover-img");
     if (data.error) {
-      titleEl.textContent = data.url || "(link)";
-      descEl.textContent = "Couldn't load preview: " + (data.error || "unknown error");
-      urlEl.textContent = "";
+      titleEl.textContent = "No preview available";
+      descEl.textContent = "";
+      urlEl.textContent = data.url || "";
       hostEl.textContent = "";
       favEl.removeAttribute("src");
       imgWrap.setAttribute("hidden", "");

@@ -144,7 +144,7 @@ window.Acc.sections["usage-stats"] = ({
   // in under Share, an accent check draws itself, then it all fades away.
   function showUsageCopied(blob) {
     const wrap = $(".usage-share-wrap");
-    if (!wrap) { toast("Copied! Just paste it on social media to share.", "ok", 2600, "share"); return; }
+    if (!wrap) { toast("Copied to clipboard.", "ok", 2600, "share"); return; }
     let pop = $("#usage-copied");
     if (!pop) {
       pop = document.createElement("div");
@@ -159,7 +159,7 @@ window.Acc.sections["usage-stats"] = ({
     pop.innerHTML = `<img class="usage-copied-thumb" src="${pop._url}" alt="">`
       + `<div class="usage-copied-text"><span class="usage-copied-head">`
       + `<svg class="usage-copied-check" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M7.5 12.5l3 3 6-6.5"></path></svg>`
-      + `Copied!</span><span>Just paste it on social media to share.</span></div>`;
+      + `Copied!</span><span>Paste it anywhere to share.</span></div>`;
     pop.classList.remove("show");
     void pop.offsetWidth;
     pop.classList.add("show");
@@ -285,8 +285,8 @@ window.Acc.sections["usage-stats"] = ({
 
     text("TOKENS PROCESSED LOCALLY", L, 166, 11, 500, c.faint, { font: mono, spacing: 2.2 });
     text(usageCompactNumber(tokens), L - 5, 284, 132, 600, c.fg, { font: display, spacing: -5 });
-    const claim = text("All on my own machine.", L, 326, 20, 500, c.muted);
-    text("No cloud, no API bill.", L + claim + 7, 326, 20, 500, c.ink);
+    const claim = text("Processed on my own PC.", L, 326, 20, 500, c.muted);
+    text("No cloud. No API costs.", L + claim + 7, 326, 20, 500, c.ink);
 
     // the calendar: whole weeks, Monday on top, one column per week
     const weeks = usageCardWeeks(days);

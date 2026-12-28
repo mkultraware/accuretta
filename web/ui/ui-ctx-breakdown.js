@@ -58,7 +58,7 @@ window.Acc.sections["ctx-breakdown"] = ({ $, computeCtxUsage, esc, state }) => {
       <dl class="ctxbd-rows"></dl>
       <div class="ctxbd-foot"></div>
       <button type="button" class="ctxbd-compact" id="btn-compact"
-              title="Fold older turns into the session summary now — frees context on long chats without losing detail">
+              title="Summarize older messages to free context">
         <i class="ph ph-arrows-in-line-vertical" aria-hidden="true"></i><span>Compact now</span>
       </button>
     </div>`;
@@ -76,7 +76,7 @@ window.Acc.sections["ctx-breakdown"] = ({ $, computeCtxUsage, esc, state }) => {
     const rowsEl = el.querySelector(".ctxbd-rows");
     const footEl = el.querySelector(".ctxbd-foot");
     if (!data) {
-      rowsEl.innerHTML = `<div class="ctxbd-empty">No context data yet — run a turn first.</div>`;
+      rowsEl.innerHTML = `<div class="ctxbd-empty">No context data yet.</div>`;
       footEl.textContent = "";
       return;
     }

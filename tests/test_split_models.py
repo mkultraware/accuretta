@@ -58,6 +58,29 @@ class SplitNameTests(unittest.TestCase):
         self.assertFalse(is_secondary_split("x-00001-of-00003.gguf"))
 
 
+class MtpSideFileTests(unittest.TestCase):
+    """The menu offered "mtp-NemoChonk-Nano-....gguf", which holds one layer, as a
+    model of its own. The engine refuses it: "this file holds only the MTP block"."""
+
+    def test_only_a_file_without_the_first_layer_is_hidden(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            head = {"general.architecture": "nemochonk", "nemochonk.block_count": 41,
+                    "nemochonk.nextn_predict_layers": 1}
+            layer, full = {"blk.40.attn_q.weight": 64}, {"blk.0.attn_q.weight": 64, "blk.40.attn_q.weight": 64}
+            write_gguf(d / "mtp-Nano-MXFP4.gguf", head, layer)
+            write_gguf(d / "Nano-IQ3_S.gguf", head, full)
+            write_gguf(d / "Coder-35B-MTP-Q4_K_M.gguf", head, full)
+            write_gguf(d / "Big-MTP-Q4_K_M-00001-of-00002.gguf", head, {"token_embd.weight": 64})
+            write_gguf(d / "Big-MTP-Q4_K_M-00002-of-00002.gguf", head, full)
+            (d / "mtp-unreadable.gguf").write_bytes(b"gguf")
+            shown = {m["name"] for m in scan_gguf_dir(str(d))}
+            everything = {m["name"] for m in scan_gguf_dir(str(d), include_drafts=True)}
+        self.assertEqual(shown, {"Nano-IQ3_S.gguf", "Coder-35B-MTP-Q4_K_M.gguf",
+                                 "Big-MTP-Q4_K_M-00001-of-00002.gguf", "mtp-unreadable.gguf"})
+        self.assertIn("mtp-Nano-MXFP4.gguf", everything)
+
+
 class SplitScanTests(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())

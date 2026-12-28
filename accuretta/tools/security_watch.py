@@ -134,9 +134,9 @@ def _security_notify_alerts(payload: dict) -> None:
         owner = await client.fetch_user(int(owner_id))
         ch = owner.dm_channel or await owner.create_dm()
         await ch.send(
-            f"Security: **{alert.get('title') or 'something to check'}**\n"
+            f"Security: **{alert.get('title') or 'New alert'}**\n"
             f"{str(alert.get('detail') or '')[:1400]}\n"
-            "Open Accuretta, then Security overview, to look into it."
+            "Open Security overview in Accuretta for details."
         )
 
     for alert in (payload.get("alerts") or [])[:4]:

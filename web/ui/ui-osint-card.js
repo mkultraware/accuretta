@@ -7,9 +7,9 @@ window.Acc.sections["osint-card"] = ({ stepCard }) => {
   // Only passive lookups summon this card. It counts what each kind of source gave.
   const OSINT_CATS = [
     { key: "registry", label: "Registry", tools: ["recon_rdap"] },
-    { key: "dns", label: "Mail and name servers", tools: ["recon_dns"] },
+    { key: "dns", label: "DNS and mail records", tools: ["recon_dns"] },
     { key: "certs", label: "Certificates", tools: ["recon_subdomains"] },
-    { key: "records", label: "Public record",
+    { key: "records", label: "Public records",
       tools: ["recon_web_archive", "recon_shodan", "recon_cve_match", "web_search"] },
   ];
   function osintCatForTool(name) {
@@ -79,7 +79,7 @@ window.Acc.sections["osint-card"] = ({ stepCard }) => {
       .map(c => ({ text: c.label, n: card.counts.get(c.key) }))
       .sort((a, b) => b.n - a.n)
       .map(({ text, n }) => ({ text, result: n ? String(n) : "nothing" }));
-    card.settle(rows.length ? rows : [{ text: "Stopped before any source answered" }], rows.length ? "Done" : "Stopped");
+    card.settle(rows.length ? rows : [{ text: "No results" }], rows.length ? "Done" : "Stopped");
   }
 
   function passiveIntelMission(row, mission) {

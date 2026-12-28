@@ -29,15 +29,15 @@ window.Acc.sections["composer-controls"] = ({
     $("#wb-add-menu")?.classList.remove("open");
     $("#wb-add")?.setAttribute("aria-expanded", "false");
   }
-  const WB_MODE_NOTES = { agent: "Works with your tools", ide: "Build with a live preview", research: "Investigate and present" };
+  const WB_MODE_NOTES = { agent: "Files, commands and web", ide: "Web pages with live preview", research: "Multi-source reports" };
   // Short notes for the playbook rows; the full description stays the tooltip.
   const WB_PLAYBOOK_NOTES = {
-    "quick-netscan-mothership": "This machine's connections",
+    "quick-netscan-mothership": "Active network connections",
     "quick-passive-osint": "Public sources only",
     "quick-recon-target": "Scoped DNS, TLS, HTTP, ports",
     "quick-frontend-secrets": "Exposed keys in JavaScript",
     "quick-gain-access": "Recon, validate, report",
-    "quick-access-control": "Two accounts, who sees what",
+    "quick-access-control": "Permission checks with two accounts",
     "quick-health-check": "Read-only host triage",
     "quick-persistence-hunt": "Read-only startup sweep",
   };
@@ -113,7 +113,7 @@ window.Acc.sections["composer-controls"] = ({
     const narrow = isCompactViewport();
     let html = `<div class="wb-menu-label">Add</div>`
       + wbMenuRow({ act: "file", icon: "ph-paperclip", label: "Files", note: "Upload to the workspace" })
-      + wbMenuRow({ act: "image", icon: "ph-image", label: "Image", note: state.visionCapable ? "The model sees it" : "Described by the vision model" })
+      + wbMenuRow({ act: "image", icon: "ph-image", label: "Image", note: state.visionCapable ? "Sent to the model" : "Described by the vision model" })
       + wbMenuRow({ act: "mention", icon: "ph-at", label: "Workspace file", note: "Reference with @" })
       + `<div class="wb-menu-label">Mode</div>`
       + Object.entries(COMPOSER_MODES).map(([key, meta]) => wbMenuRow({ act: `mode:${key}`, icon: meta.icon, label: meta.label,
@@ -125,7 +125,7 @@ window.Acc.sections["composer-controls"] = ({
         + (mf ? wbMenuRow({ act: "multifile", icon: "ph-folder-simple", label: "Multi-file output", role: "menuitemcheckbox", checked: mf.classList.contains("on") }) : "");
     }
     html += `<div class="wb-menu-sep"></div>`
-      + (wbPlaybooks().length ? wbMenuRow({ sub: "playbooks", icon: "ph-strategy", tile: "coral", label: "Playbooks", note: "Guided security jobs" }) : "")
+      + (wbPlaybooks().length ? wbMenuRow({ sub: "playbooks", icon: "ph-strategy", tile: "coral", label: "Playbooks", note: "Guided security tasks" }) : "")
       + wbMenuRow({ sub: "skills", icon: "ph-book-open-text", tile: "violet", label: "Skills",
         note: state.activeSkill ? `${state.activeSkill.name} is loaded` : "Load a procedure" });
     menu.innerHTML = html;

@@ -35,6 +35,7 @@ Most agents treat local models as an afterthought. Accuretta is built around the
 | Local model runtime | Finds GGUF files, launches llama-server, switches models, watches for crashes, and restores the last working configuration. |
 | Hardware-aware tuning | Reads GGUF metadata and chooses context size, GPU offload, KV cache types, batching, and supported speculative decoding options. |
 | Agent workspace | Reads and edits files, maps projects, finds symbols and references, checks syntax, runs tests, and works with Git. |
+| Dictation (Windows) | Turns speech into text in the message box. It runs on the processor of the PC and works from the desktop app, a browser, and a phone over HTTPS. |
 | Long tasks | Compacts old conversation history, preserves structured task state, tracks unfinished verification, and can recover an interrupted turn. |
 | Safe autonomy | Asks only about actions that can't be undone and that you didn't ask for. Hard stops for disabling security, destroying backups and leaking secrets apply in every mode. |
 | Live building | Renders HTML beside the chat, saves preview versions, exposes the source, and keeps the terminal and agent log visible. |
@@ -98,9 +99,9 @@ Accuretta notifies you when a new release is out:
 
 ### Preferences and memory
 
-In Settings, standing preferences stay in every chat's instructions. Searchable facts stay on disk and the model can retrieve them with `search_memories` when you ask about past information. Search uses local words and phrases, so different wording may require another search. Retrieval requires a mode with tools enabled.
+Every new chat starts with your saved notes: standing preferences and facts, whole, up to about 6,000 characters of each. When there are more, the model finds the rest with `search_memories`, which also searches your earlier chats and returns the passages that match. Search is local and matches words, so different wording may require another search. It requires a mode with tools enabled.
 
-Existing notes are treated as searchable facts. You can edit, reclassify, or remove each note. Standing preferences must be saved explicitly as preferences. The preference profile has a 6,000-character budget; additions that exceed it are refused with an explanation, and existing preferences are never automatically evicted. Each new or edited note supports up to 2,000 characters without silent shortening. Changing a preference uses its existing ID; unrelated preferences remain intact.
+When a model saves something close to an existing note, it gets that note back and updates it instead of adding another. You can edit, reclassify, or remove each note in Settings. Standing preferences must be saved explicitly as preferences. The preference profile has a 6,000-character budget; additions that exceed it are refused with an explanation, and existing preferences are never automatically evicted. Each new or edited note supports up to 2,000 characters without silent shortening. Changing a preference uses its existing ID; unrelated preferences remain intact.
 
 ## Files, code, and live previews
 
@@ -114,7 +115,15 @@ After file edits, **Review changes** opens the recorded text differences. Suppor
 
 The activity panel shows the current action and keeps earlier errors in its expandable details. An earlier command error can be followed by successful work; it does not establish the final task outcome. Replies follow the bottom automatically until you scroll up to read. Return to the bottom or click the down arrow to resume following.
 
+To delete a session, use the delete button on its row in the sidebar. On a touch screen, hold the session name and confirm.
+
 Notification sounds distinguish permission requests, completed tasks, and failed tasks. Completion and failure sounds are reserved for tasks lasting at least 40 seconds; permission sounds play immediately when sound is enabled.
+
+### Dictation (Windows)
+
+Press the microphone in the message box to dictate. Press it again, or press **Esc**, to stop. The text is added at the cursor and is not sent until you press Send.
+
+The first use downloads 314 MB: the Moonshine speech model and transcribe.cpp, both from fixed versions with verified checksums. The supported language is English. Speech recognition runs on the processor and uses about 620 MB of RAM while the microphone is on. Audio is processed on the PC that runs Accuretta and is not saved. On a phone, dictation requires the HTTPS address from Tailscale remote access.
 
 ### Working with files
 
@@ -178,7 +187,7 @@ A chat started in the notch is an ordinary session. It appears in the main windo
 
 Accuretta can expose its interface through Tailscale Serve. The resulting `https://...ts.net` address works from a MacBook or phone without public port forwarding. HTTPS also restores browser clipboard access that is blocked on plain remote HTTP.
 
-**Lock screen notifications.** On the phone, open **Settings → General → Lock screen notifications**. It tells you when the agent needs your OK and when a task longer than 40 seconds ends, and stays quiet while you're at the PC. iPhones (iOS 16.4 or newer) only allow this for a site at an HTTPS address that was added to the Home Screen; the setting walks you through both steps.
+**Lock screen notifications.** On the phone, open **Settings → General → Lock screen notifications**. It notifies you when an action requires approval and when a task longer than 40 seconds ends. Notifications are not sent while you use the PC. iPhones (iOS 16.4 or newer) only allow this for a site at an HTTPS address that was added to the Home Screen; the setting walks you through both steps.
 
 To work on a Mac from the model running on a Windows inference PC:
 
@@ -225,6 +234,8 @@ Scope enforcement covers requests made through Accuretta. It does not filter tra
 ## Host, file, and malware analysis
 
 Windows host tools can group active network connections by process, compare them with a saved baseline, parse event logs, and check common persistence locations.
+
+The **Security overview** scans the PC for listening programs, startup programs, Windows events, Defender detections, and commands run by the agent. **Investigate** opens a session about one entry. The model reads the recorded evidence, checks the program's signature, services, connections, and earlier occurrences, and reports a verdict. The checks are read-only.
 
 File analysis covers:
 
@@ -326,11 +337,11 @@ Accuretta picks the engine automatically for that file, builds the tokenizer onc
 
 Model inference, prompts, chat history, settings, and workspace files stay on the bridge computer. Accuretta has no telemetry, analytics account, or cloud-sync service.
 
-Outbound traffic occurs when you ask the agent to search or fetch the web, enable Tailscale Serve, turn on lock screen notifications, connect a Discord bot, call an MCP server that uses the network, or run a security tool against an authorized target. Interface fonts, icons, syntax highlighting, export helpers, and QR support are bundled locally with their licences.
+Outbound traffic occurs when you ask the agent to search or fetch the web, enable Tailscale Serve, turn on lock screen notifications, connect a Discord bot, call an MCP server that uses the network, or run a security tool against an authorized target. Installing dictation downloads its files from GitHub and Hugging Face. Interface fonts, icons, syntax highlighting, export helpers, and QR support are bundled locally with their licences.
 
-Lock screen notifications pass through the phone maker's push service (Apple, Google or Mozilla), encrypted so that only your phone can read them. They name the chat, what is asked and why, or the first words of a reply, but never the command itself.
+Lock screen notifications pass through the phone maker's push service (Apple, Google or Mozilla), encrypted so that only your phone can read them. They contain the session name and either "Approval required", the start of the reply, or an error message. They never contain the command.
 
-Online mode also checks GitHub for app updates. Link icons can contact DuckDuckGo, link previews fetch the linked page, and dependency checks query OSV. Generated previews may fetch online resources when enabled. Offline mode disables those external requests.
+Online mode also checks GitHub for app updates. Site icons in search results, tool cards, and link previews can contact DuckDuckGo, link previews fetch the linked page, and dependency checks query OSV. Generated previews may fetch online resources when enabled. Offline mode disables those external requests.
 
 For a network-silent session, enable Offline mode in Settings and restart Accuretta. It disables update checks, web integrations, Discord, and MCP, and the page's network policy blocks external browser connections. Approved commands and external programs are still separate processes, so use normal firewall rules if those must be isolated too. Local inference, files, and ordinary chat continue to work.
 

@@ -37,7 +37,7 @@ class CardTests(unittest.TestCase):
                           "details": {"kind": "powershell", "run_cwd": "C:/site", "soft_reasons": ["deletes files", "runs twice", "is long"]}})
         closed = html.split('class="iac-details"')[0]
         self.assertIn("Remove-Item &lt;b> build", closed)
-        self.assertIn("Asks because it deletes files, runs twice and is long.", closed)
+        self.assertIn("Reason: deletes files, runs twice and is long.", closed)
         opened = html.split('class="iac-details"')[1]
         self.assertIn("C:/site", opened)
         self.assertNotIn("Remove-Item", opened)          # said once
@@ -50,7 +50,7 @@ class CardTests(unittest.TestCase):
         self.assertIn("1 of 3", html)
         self.assertNotIn('class="iac-details"', html)    # nothing more to say
         html = self.card({"id": "1", "title": "Delete", "command": "x", "details": {"kind": "delete", "path": "C:/a", "dir": True}})
-        self.assertIn("deletes the whole folder", html)
+        self.assertIn("deletes the folder and all of its contents", html)
 
     def test_a_protected_action_needs_a_hold_and_says_why_once(self):
         html = self.card({"id": "1", "title": "T", "command": "reg add", "details": {

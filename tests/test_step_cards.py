@@ -83,15 +83,15 @@ class StepCardTests(unittest.TestCase):
           f('3', 'Not real', 'high', 'candidate'); f('3', 'Not real', 'high', 'false_positive'); out.push(card.total);
           a.attackRailToolResult(row, 'rt_generate_report', { mission_status: 'closed', unresolved_planned_checks: 2 });
           out.push(card.final.map(r => [r.text, r.result])); console.log(JSON.stringify(out));""", "assessment-progress")
-        self.assertEqual(first, ["1 to confirm", "warm"])
+        self.assertEqual(first, ["1 unconfirmed", "warm"])
         self.assertEqual(both, ["1 finding", "hot"])
-        self.assertEqual(end, [["Admin page is open", "high"], ["Version in a header", "to confirm"],
-                               ["Report ready", "2 checks left open"]])
+        self.assertEqual(end, [["Admin page is open", "high"], ["Version in a header", "unconfirmed"],
+                               ["Report ready", "2 checks unresolved"]])
 
     def test_a_stopped_assessment_does_not_claim_a_report(self):
         end = self.run_js(ASSESSMENT + """a.attackRailFinalize(row);
           console.log(JSON.stringify([made[0].done, made[0].status, made[0].final.map(r => r.text)]));""", "assessment-progress")
-        self.assertEqual(end, [True, "Stopped, no report yet", ["Nothing confirmed", "Stopped, no report yet"]])
+        self.assertEqual(end, [True, "Stopped before report", ["No confirmed findings", "Stopped before report"]])
 
     def test_the_audit_card_never_shows_a_key(self):
         end = self.run_js("""

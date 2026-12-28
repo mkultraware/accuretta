@@ -245,12 +245,12 @@ function sessionLine(id, c) {
   }
   switch (c && c.task_state) {
     case "needs-you": return "Waiting for your approval.";
-    case "failed": return "The last turn failed. Open it to see why.";
-    case "interrupted": return "Interrupted before it finished.";
+    case "failed": return "The last task failed. Open it for details.";
+    case "interrupted": return "Interrupted.";
     case "stopped": return "Stopped.";
     case "finished":
       return (id === notchChatId && replyRaw.trim()) ? firstSentence(replyRaw) : "Finished.";
-    default: return "Ready when you are.";
+    default: return "Ready.";
   }
 }
 
@@ -268,7 +268,7 @@ async function refreshHome() {
     ? { title: String(c.title || "Untitled session"), model: currentModelName(), state: c.task_state,
         steps, line: sessionLine(cur, c) }
     : { title: "Accuretta", model: currentModelName(), state: "",
-        line: "No session yet. Open Chat to ask for something." };
+        line: "No sessions yet." };
   notch.setSession(lastSession);
   notch.setSessions(order.slice(0, 6).map((id) => ({
     id, title: String((chats[id] || {}).title || id),
@@ -400,7 +400,7 @@ function showSteerMessage(id, text) {
   const el = document.createElement("div");
   el.className = "msg user steer";
   el.textContent = text;
-  el.title = "Sent to the running task — it lands at the next safe step.";
+  el.title = "Update sent. It is delivered at the next step.";
   // Above the live reply, below the prompt and tool strip: it reads as part
   // of the running turn, not as a new question.
   const agent = thread.querySelector(".msg.agent");
@@ -1048,7 +1048,7 @@ function renderDecisions() {
   const box = document.getElementById("decList");
   if (!box) return;
   box.innerHTML = recentDecisions.length
-    ? taskPanelHtml() : '<div class="empty">Nothing approved yet</div>';
+    ? taskPanelHtml() : '<div class="empty">No approved actions</div>';
 }
 
 const KIND_META = {
@@ -2076,7 +2076,7 @@ async function runTurn(prompt) {
     if (!replyRaw.trim()) {
       openReply();
       replyRaw = why || "The agent finished the turn without a readable reply. "
-        + "Nothing was changed. Try again, or check the agent log.";
+        + "No changes were made. Try again, or check the agent log.";
       cardIsError = true;
       renderReply();
     } else if (replyOpen) {
@@ -2234,8 +2234,8 @@ async function runTurn(prompt) {
     // Never swallow the card: an owner who cannot see that the turn broke will
     // just ask again and assume the notch is broken.
     try {
-      finish("The connection to the bridge dropped before the agent replied. "
-        + "Nothing was changed. Try again.");
+      finish("The connection was lost before the agent replied. "
+        + "No changes were made. Try again.");
     } catch (_) {
       try { openReply(); notch.appendReply("connection to the bridge dropped"); notch.endReply(); } catch (_) {}
       try { if (state() !== "prompt") notch.setState("prompt"); } catch (_) {}
@@ -2312,6 +2312,7 @@ const TOOL_LABELS = {
   web_fetch: (a) => `Fetching ${a.url ? String(a.url).slice(0, 48) : "the web"}…`,
   web_search: (a) => `Searching the web${a.query ? ` for ${String(a.query).slice(0, 48)}` : ""}…`,
   network_snapshot: () => "Scanning network…",
+  security_overview: a => a.item ? "Investigating security item…" : "Reading Security overview…",
   screenshot: () => "Taking a screenshot…",
   list_windows: () => "Listing open windows…",
   desktop_click: () => "Clicking on screen…",
@@ -2487,6 +2488,7 @@ function connectEvents() {
         onPlan(evt);
         break;
       case "chat:rename":
+      case "chat:deleted":
         scheduleHome();
         break;
       case "models:update":
@@ -2533,7 +2535,7 @@ function connectEvents() {
             who: chatTitle(cid) || "Accuretta",
             sub: "finished",
             title: firstSentence(replyRaw),
-            text: turnToolRows.length ? "Worked through it on this machine. Read the reply for details." : "",
+            text: turnToolRows.length ? "Task finished. Open the reply for details." : "",
             actions: [
               { label: "Read reply", act: "read", primary: true },
               { label: "Open in main app", act: "open-main" },

@@ -47,25 +47,25 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     const { card, ram_gb: ram } = scan.hardware;
     const memory = ram ? `${ram} GB of RAM` : "";
     if (!card) {
-      return `Your models run on this PC${memory ? `: ${memory}, and` : ", with"} no graphics card of its own. A small model works best.`;
+      return `No dedicated graphics card detected${memory ? `, ${memory}` : ""}. A small model is recommended.`;
     }
     const what = card.count > 1
       ? `${card.count} graphics cards with ${card.gb} GB together`
       : `${article(card.name)} ${card.name} with ${card.gb} GB`;
-    return `Your models run on this PC: ${what}${memory ? `, and ${memory}` : ""}.`;
+    return `Detected ${what}${memory ? ` and ${memory}` : ""}.`;
   }
   function needsWords(needs) {
-    if (needs.card) return `Needs ${article(String(needs.card))} ${needs.card} GB card`;
-    if (needs.ram) return `Needs ${needs.ram} GB of RAM`;
-    if (needs.part) return "Part of it is missing";
-    if (needs.maya) return "Needs the Maya engine";
-    if (needs.engine) return "Needs a newer llama.cpp";
+    if (needs.card) return `Requires ${article(String(needs.card))} ${needs.card} GB graphics card`;
+    if (needs.ram) return `Requires ${needs.ram} GB of RAM`;
+    if (needs.part) return "Files missing";
+    if (needs.maya) return "Requires the Maya engine";
+    if (needs.engine) return "Requires a newer llama.cpp";
     return "";
   }
   function aboutWords(m) {
-    if (m.about) return !m.here && m.have > 0 ? `${amount(m.have)} of it is already here.` : m.about;
-    const with_ = m.drafter && m.vision ? "Its drafter and picture reader are here too."
-      : m.drafter ? "Its drafter is here too." : m.vision ? "Its picture reader is here too." : "";
+    if (m.about) return !m.here && m.have > 0 ? `${amount(m.have)} already downloaded.` : m.about;
+    const with_ = m.drafter && m.vision ? "Includes draft model and vision."
+      : m.drafter ? "Includes draft model." : m.vision ? "Includes vision." : "";
     return [m.quant, amount(m.size)].filter(Boolean).join(", ") + (with_ ? `. ${with_}` : "");
   }
   function engineTitle(engine) {
@@ -77,9 +77,9 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
   const engineWhere = (folder, ours) => (ours ? "Installed." : `Found in ${folder}`);
   // Why a download stopped (llama_download.download_reason), or the error itself.
   function reasonWords(site) {
-    return { network: `${site} stopped answering.`, server: `${site} answered with an error.`,
-      damaged: "What arrived was damaged, so it was removed.", disk: "The drive is full.", folder: "Accuretta isn't allowed to write in that folder." }[job.reason]
-      || job.error || `${site} stopped answering.`;
+    return { network: `${site} is not responding.`, server: `${site} returned an error.`,
+      damaged: "The download was corrupted and has been removed.", disk: "Not enough disk space.", folder: "Accuretta does not have write access to that folder." }[job.reason]
+      || job.error || `${site} is not responding.`;
   }
 
   /* ----- what's left to download ----- */
@@ -162,8 +162,8 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
       const more = !showAll && scan.more.length;
       text = `From ${esc(scan.folder)}. ${more ? `${link("more", `Show ${scan.more.length} more`)} or ` : ""}${link("folder", more ? "change folder" : "Change folder")}`;
     } else {
-      text = (choseFolder ? `No models in ${esc(scan.folder)} yet, so a new one goes there. ` : `Goes into ${esc(scan.folder)}. `)
-        + `Already have models? ${link("folder", "Choose their folder")}`;
+      text = (choseFolder ? `No models found in ${esc(scan.folder)}. New models are downloaded there. ` : `Download location: ${esc(scan.folder)}. `)
+        + `Already have models? ${link("folder", "Select folder")}`;
     }
     box.innerHTML = `<p>${text}</p>`;
   }
@@ -189,7 +189,7 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
         set("su-en-s", esc(reasonWords("GitHub"))); set("su-en-m", "");
         line("su-engine", Math.max(part, 0.02), "failed");
       } else if (e.status === "extracting") { set("su-en-s", "Unpacking"); set("su-en-m", ""); line("su-engine", 1, "sweep"); }
-      else if (!e.total) { set("su-en-s", "Looking up the newest release"); set("su-en-m", ""); line("su-engine", 0, "busy"); }
+      else if (!e.total) { set("su-en-s", "Checking for the latest release"); set("su-en-m", ""); line("su-engine", 0, "busy"); }
       else { set("su-en-s", amountOf(e.written, total)); set("su-en-m", `${Math.floor(part * 100)}%`); line("su-engine", part, "busy"); }
       return;
     }
@@ -198,8 +198,8 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     line("su-engine", 0, "");
     if (engine.found) { set("su-en-s", esc(engineWhere(engine.folder, engine.ours))); set("su-en-m", CHECK); return; }
     set("su-en-s", engine.old_folder
-      ? esc(`The one in ${engine.old_folder} is too old for the newest models. This is the official release from GitHub.`)
-      : "The program that runs the models. Official release from GitHub.");
+      ? esc(`The version in ${engine.old_folder} is outdated. Installs the official release from GitHub.`)
+      : "Inference engine. Official release from GitHub.");
     set("su-en-m", amount(engine.bytes));
   }
 
@@ -212,17 +212,17 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
       const percent = `${Math.floor(part * 100 + 1e-6)}%`;
       let text, right = "", mode = "";
       const engineBusy = job.engine_needed && job.engine.status !== "done";
-      if (phase === "ready") { text = `Loaded, with settings chosen for ${cardWords()}.`; right = CHECK; }
+      if (phase === "ready") { text = `Loaded with settings for ${cardWords()}.`; right = CHECK; }
       else if (phase === "failed" && job.part === "load") { text = job.error; mode = "failed"; }
       else if (phase === "failed" && job.part === "model") {
         const kept = d?.written && job.reason !== "damaged";
-        text = (kept ? `${amountOf(d.written, total)} is here and kept. ` : "") + reasonWords("Hugging Face");
+        text = (kept ? `${amountOf(d.written, total)} downloaded. ` : "") + reasonWords("Hugging Face");
         right = kept ? percent : ""; mode = "failed";
       } else if (job.stage === "tune") { text = `Finding the best settings for ${cardWords()}`; mode = "sweep"; }
       else if (job.stage === "load") { text = "Loading"; mode = "sweep"; }
-      else if (!d) { text = engineBusy ? "On this PC. It starts when llama.cpp is here." : "On this PC."; }
-      else if (d.status === "done") text = "Downloaded and checked.";
-      else if (d.status === "checking") { text = `Checking the ${amount(job.had)} that's already here`; right = percent; mode = "busy"; }
+      else if (!d) { text = engineBusy ? "Already on this PC. Starts after llama.cpp is installed." : "Already on this PC."; }
+      else if (d.status === "done") text = "Downloaded and verified.";
+      else if (d.status === "checking") { text = `Verifying ${amount(job.had)} of existing data`; right = percent; mode = "busy"; }
       else { text = amountOf(d.written, total); right = percent; mode = phase === "run" || isBusy(d) ? "busy" : ""; }
       const about = node.querySelector(".su-s"), end = node.querySelector(".su-m");
       if (about.textContent !== text) about.textContent = text;
@@ -240,24 +240,24 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     if (phase === "scan" || !sbx) { set("su-sb-t", optional); set("su-sb-s", ""); set("su-sb-m", ""); line("su-sandbox", 0, ""); return; }
     line("su-sandbox", (Number(p.pct) || 0) / 100, busy ? "busy" : "");
     if (busy) {
-      set("su-sb-t", title); set("su-sb-s", "Setting up in the background."); set("su-sb-m", `${Math.floor(Number(p.pct) || 0)}%`);
+      set("su-sb-t", title); set("su-sb-s", "Installing in the background."); set("su-sb-m", `${Math.floor(Number(p.pct) || 0)}%`);
     } else if (sbx.state === "ready") {
       set("su-sb-t", title); set("su-sb-s", "Ready."); set("su-sb-m", CHECK);
     } else if (sbx.state === "no_wsl") {
       set("su-sb-t", optional); set("su-sb-m", "");
-      set("su-sb-s", "Needs WSL, a Windows feature that takes a restart to add. You can do that any time in Settings.");
+      set("su-sb-s", "Requires WSL, a Windows feature that needs a restart to install. You can set it up later in Settings.");
     } else if (locked) {
       const failed = p.status === "failed";
       set("su-sb-t", failed ? title : optional); set("su-sb-m", "");
-      set("su-sb-s", failed ? esc(`It couldn't be set up: ${p.error || "no reason given"}. You can try again in Settings.`)
-        : job.sandbox ? "Setting up in the background." : "Off. You can add it later in Settings.");
+      set("su-sb-s", failed ? esc(`Setup failed: ${p.error || "unknown error"}. You can try again in Settings.`)
+        : job.sandbox ? "Installing in the background." : "Not installed. You can add it later in Settings.");
     } else if (scan.offline) {
-      set("su-sb-t", optional); set("su-sb-s", "Offline mode is on, so it can't be set up now."); set("su-sb-m", "");
+      set("su-sb-t", optional); set("su-sb-s", "Unavailable in offline mode."); set("su-sb-m", "");
     } else {
       set("su-sb-t", optional);
       set("su-sb-s", sbx.state === "needs_hardening"
-        ? "It's here, but needs a security update before it can be used."
-        : "A separate Linux for security tools, 230 MB. It can still reach your Windows files, so never run unknown files in it.");
+        ? "Installed. A security update is required before use."
+        : "Linux environment for security tools, 230 MB. It can access your Windows files, so do not run untrusted files in it.");
       if (!el("su-sbx")) set("su-sb-m", '<label class="su-switch"><input type="checkbox" id="su-sbx" role="switch" aria-label="Set up the Linux sandbox"><span></span></label>');
       el("su-sbx").checked = sbxOn;
     }
@@ -273,10 +273,10 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     const first = samples[0], last = samples[samples.length - 1];
     const secs = first && last ? (last.t - first.t) / 1000 : 0;
     const rate = secs >= 3 ? (first.left - last.left) / secs : 0;
-    if (!left) return "Almost there.";
-    const rest = " You can do other things in the meantime.";
-    if (job.model?.status === "checking" && job.engine?.status !== "downloading") return "Checking what's already here." + rest;
-    if (rate < 1000) return (secs >= 3 ? "Waiting for the download." : "Starting the download.") + rest;
+    if (!left) return "Finishing up.";
+    const rest = " You can keep using your PC.";
+    if (job.model?.status === "checking" && job.engine?.status !== "downloading") return "Verifying existing files." + rest;
+    if (rate < 1000) return (secs >= 3 ? "Waiting for data." : "Starting the download.") + rest;
     const minutes = Math.round(left / rate / 60);
     if (minutes <= 1) return "About a minute left." + rest;
     if (minutes < 90) return `About ${minutes} minutes left.${rest}`;
@@ -291,13 +291,13 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     const drive = model + (scan.same_drive ? room : 0);
     let words = "Nothing to download", bad = "";
     if (need) words = `${amount(need)} to download${scan.free != null ? `, ${Math.floor(scan.free / 1e9)} GB free` : ""}`;
-    if (!m) { words = ""; bad = "Nothing here can run yet."; }
-    else if (need && scan.offline) bad = "Offline mode is on, so nothing can be downloaded.";
-    else if (engine && !scan.engine.can_download) bad = "Install llama.cpp first, then open this again.";
+    if (!m) { words = ""; bad = "No compatible model found."; }
+    else if (need && scan.offline) bad = "Downloads are unavailable in offline mode.";
+    else if (engine && !scan.engine.can_download) bad = "Install llama.cpp first, then reopen setup.";
     else if (model && scan.free != null && scan.free - drive < scan.margin) {
-      bad = `Not enough room: ${words}. Pick a smaller model or another folder.`;
+      bad = `Not enough disk space: ${words}. Select a smaller model or another folder.`;
     } else if (engine && scan.engine_free != null && scan.engine_free < room) {
-      bad = `Not enough room for llama.cpp: ${amount(room)} is needed and ${amount(scan.engine_free)} is free.`;
+      bad = `Not enough disk space for llama.cpp: ${amount(room)} required, ${amount(scan.engine_free)} available.`;
     }
     const go = !need ? "Start" : m && !m.here && m.have > 0 ? "Resume and start" : "Download and start";
     return button("go", go, "su-btn", !!bad || busyClick)
@@ -319,23 +319,23 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     } else fill(0, 0);
 
     const stopping = job?.status === "stopping";
-    set("su-h1", phase === "run" ? "Setting up" : phase === "ready" ? "Ready to go"
-      : phase === "failed" ? (job.part === "load" ? "The model didn't start" : "The download stopped") : "Set up Accuretta");
-    set("su-lede", esc(phase === "scan" ? "Looking at this PC…"
+    set("su-h1", phase === "run" ? "Setting up" : phase === "ready" ? "Setup complete"
+      : phase === "failed" ? (job.part === "load" ? "Model failed to start" : "Download failed") : "Set up Accuretta");
+    set("su-lede", esc(phase === "scan" ? "Checking your hardware…"
       : phase === "pick" ? pcWords()
-      : phase === "ready" ? (SBX_BUSY.includes(sbx?.provision?.status) ? "The sandbox is still setting up. You can start without it." : "Everything is in place.")
-      : phase === "failed" ? (job.part === "load" ? `${job.entry_id || job.engine_needed ? "What was downloaded is kept. " : ""}Try again, or pick another model.`
-        : job.part === "engine" || job.reason === "damaged" ? "Everything else is fine. Try again when you're ready."
-        : "Everything else is fine. Try again and it carries on from where it was.")
+      : phase === "ready" ? (SBX_BUSY.includes(sbx?.provision?.status) ? "The sandbox is still installing. You can start without it." : "Accuretta is ready to use.")
+      : phase === "failed" ? (job.part === "load" ? `${job.entry_id || job.engine_needed ? "Downloaded files have been kept. " : ""}Try again or select another model.`
+        : job.part === "engine" || job.reason === "damaged" ? "Try again. Completed steps are kept."
+        : "Try again to resume the download.")
       : stopping ? "Stopping." : timeWords()));
     const left = phase === "run" ? leftToGo() : 0;
     set("su-foot", phase === "scan" ? ""
       : phase === "run" ? button("stop", stopping ? "Stopping" : "Stop", "su-btn2", stopping) + '<span class="su-sum" id="su-left"></span>'
-      : phase === "failed" ? button("retry", "Try again", "su-btn", busyClick) + button("back", "Pick another model", "su-btn2")
+      : phase === "failed" ? button("retry", "Try again", "su-btn", busyClick) + button("back", "Choose another model", "su-btn2")
         + (startError ? `<span class="su-sum su-bad" role="alert">${esc(startError)}</span>` : "")
-      : phase === "ready" ? button("open", again ? "Done" : "Start your first session", "su-btn")
+      : phase === "ready" ? button("open", again ? "Done" : "Get started", "su-btn")
       : pickFoot());
-    if (phase === "run") el("su-left").textContent = left && !stopping ? `${amount(left)} to go` : "";
+    if (phase === "run") el("su-left").textContent = left && !stopping ? `${amount(left)} remaining` : "";
   }
 
   /* ----- talking to the bridge ----- */
@@ -395,7 +395,7 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     if (editing || phase === "run") return;      // moved on in the meantime
     if (!found || !found.hardware) {
       if (quiet) return;
-      set("su-lede", "The app didn't answer. Trying again.");
+      set("su-lede", "No response from Accuretta. Retrying…");
       setTimeout(() => { if (mine === visit) look(); }, 2500);
       return;
     }
@@ -415,7 +415,7 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     const withSbx = phase === "failed" ? false : sbxOn;
     try { answer = await post("/api/setup/start", { model, sandbox: withSbx, folder: scan?.found ? scan.folder : "" }); } catch (_) {}
     busyClick = false;
-    if (!answer?.ok) { startError = answer?.error || "The app didn't answer. Try again."; draw(); return; }
+    if (!answer?.ok) { startError = answer?.error || "No response from Accuretta. Try again."; draw(); return; }
     samples = [];
     let status = null;
     try { status = await api("/api/setup/progress"); } catch (_) {}
@@ -433,7 +433,7 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     let answer = null;
     try { answer = await post("/api/models/scan-dir", { path }); } catch (_) {}
     if (!answer || answer.error) {
-      folderError = answer ? "There is no folder like that on this PC." : "The app didn't answer. Try again.";
+      folderError = answer ? "Folder not found." : "No response from Accuretta. Try again.";
       const typed = el("su-folder").querySelector("input");
       drawFolder();
       const input = el("su-folder").querySelector("input");
@@ -492,7 +492,7 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     else if (act === "folder") { editing = true; folderError = ""; drawFolder(); el("su-folder").querySelector("input").focus(); }
     else if (act === "browse") {
       hit.disabled = true;
-      const answer = await post("/api/browse-folder", { title: "Pick your models folder" }).catch(() => null);
+      const answer = await post("/api/browse-folder", { title: "Select models folder" }).catch(() => null);
       hit.disabled = false;
       if (answer?.path) useFolder(answer.path);
     }

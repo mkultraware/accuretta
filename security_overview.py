@@ -30,22 +30,22 @@ _RISK_STATES = ("quiet", "review", "elevated", "critical")
 
 # Bump when the rules change what a saved scan means: an older scan is not shown,
 # the next one replaces it.
-_RULES_VERSION = 2
+_RULES_VERSION = 3
 
 _WATCH_WHEN_VALUES = {"running", "network", "new_listener", "unsigned", "outside_hours"}
 
 # What each source is called while it is read and in the list of what was checked.
 _SOURCES = {
     "protection": ("Virus protection and firewall", "PROTECTION"),
-    "servers": ("Programs that accept connections", "SERVERS"),
+    "servers": ("Listening programs", "SERVERS"),
     "network": ("Network connections", "NETWORK"),
-    "system": ("Windows events", "EVENTS"),
+    "system": ("Windows event log", "EVENTS"),
     "application": ("Crashes", "CRASHES"),
     "security": ("Sign-ins", "SIGN-INS"),
-    "persistence": ("What starts with Windows", "STARTUP"),
+    "persistence": ("Startup programs", "STARTUP"),
     "processes": ("Running programs", "PROGRAMS"),
-    "commands": ("What models ran", "COMMANDS"),
-    "actions": ("Accuretta's own log", "LOG"),
+    "commands": ("Agent commands", "COMMANDS"),
+    "actions": ("Accuretta activity log", "LOG"),
 }
 
 
@@ -334,7 +334,7 @@ class SecurityOverviewService:
                 return {"started": False, **self._scan_state}
             self._scan_state = {
                 "status": "scanning",
-                "stage": "Getting ready",
+                "stage": "Starting scan",
                 "started_at": _now(),
                 "error": "",
                 "done": [],
@@ -436,7 +436,7 @@ class SecurityOverviewService:
                     self._scan_state["done"].append(
                         {"source": name, "label": label, "word": word, "ok": not value.get("error"), "found": self._found(name, value)})
 
-            self._set_stage("Putting it together", "CHECKING")
+            self._set_stage("Analyzing results", "CHECKING")
             snapshot = self._build_snapshot(sources)
             self._add_opinions(snapshot["alerts_all"])
 
@@ -446,7 +446,7 @@ class SecurityOverviewService:
                 snapshot["model_summary"] = before["model_summary"]      # nothing changed: same words
                 snapshot["summary_hash"] = public["evidence_hash"]
             elif public["alerts"] and self.summarizer and not self.model_busy():
-                self._set_stage("Writing it up", "CHECKING")
+                self._set_stage("Generating summary", "CHECKING")
                 summary = self.summarizer("overview", self._summary_digest(public))
                 if isinstance(summary, dict):
                     snapshot["model_summary"] = self._clean_summary(summary)
@@ -680,7 +680,7 @@ class SecurityOverviewService:
             triggered: list[str] = []
             evidence: list[dict] = []
             if "running" in when:
-                triggered.append("it is running")
+                triggered.append("running")
             for match in matches[:2]:
                 evidence.append({
                     "pid": match.get("pid"),
@@ -690,7 +690,7 @@ class SecurityOverviewService:
                 })
             net = net_by_name.get(name.lower())
             if "network" in when and net and int(net.get("connections") or 0) > 0:
-                triggered.append(f"it has {int(net.get('connections') or 0)} active network connection(s)")
+                triggered.append(f"{rules.plural(int(net.get('connections') or 0), 'active network connection')}")
                 evidence.append({
                     "name": name,
                     "connections": int(net.get("connections") or 0),
@@ -698,21 +698,21 @@ class SecurityOverviewService:
                     "path": _bounded(net.get("path"), 260),
                 })
             if "unsigned" in when and net and net.get("signed") is False:
-                triggered.append("its binary has no valid signature")
+                triggered.append("unsigned")
             if "new_listener" in when and any(sig.split("|")[0].strip().lower() == name.lower() for sig in added_udp):
-                triggered.append("it opened a new UDP listener since the previous scan")
+                triggered.append("started listening for connections")
             if "outside_hours" in when and conds.get("hours") and self._hour_outside_window(conds["hours"]):
                 start = conds["hours"].get("start")
                 end = conds["hours"].get("end")
-                triggered.append(f"it is running outside the allowed {int(start):02d}:00–{int(end):02d}:00 window")
+                triggered.append(f"running outside {int(start):02d}:00-{int(end):02d}:00")
             if not triggered:
                 continue
             severity = str(conds.get("severity") or "medium").lower()
             alerts.append(self._alert(
                 "watchlist", "watched_process",
                 severity if severity in _SEVERITY_RANK else "medium",
-                f"Watched process: {name}",
-                "Triggered because " + " and ".join(triggered) + ". You asked Accuretta to keep an eye on this process.",
+                f"Watched program: {name}",
+                "Conditions met: " + ", ".join(triggered) + ".",
                 f"watch:{key}", name or target, evidence, now_stamp,
             ))
         return alerts
@@ -750,7 +750,7 @@ class SecurityOverviewService:
         open_rows = [row for row in rows if "opinion" not in row]
         if not open_rows or not self.summarizer or self.model_busy():
             return
-        self._set_stage("Asking the model about a command", "COMMANDS")
+        self._set_stage("Reviewing agent commands", "COMMANDS")
         value = self.summarizer("command_review", {"window_hours": 24, "commands": [
             {"id": f"cmd-{index:02d}", "command": str(row.get("command") or "")[:420]}
             for index, row in enumerate(open_rows)]})
@@ -855,9 +855,9 @@ class SecurityOverviewService:
             if data.get("error"):
                 state, note = "error", _bounded(data.get("error"), 220)
             elif access == "denied":
-                state, note = "limited", "Windows only shows this to an administrator."
+                state, note = "limited", "Requires administrator rights."
             elif access == "error":
-                state, note = "limited", "Windows could not read it."
+                state, note = "limited", "Windows could not read this log."
             else:
                 state, note = "available", ""
             out.append({"source": name, "label": _SOURCES.get(name, (name.capitalize(), ""))[0], "state": state,
@@ -866,35 +866,36 @@ class SecurityOverviewService:
 
     @staticmethod
     def _model_moments(sources: dict[str, dict], judged: list[dict]) -> list[dict]:
-        """What models and Accuretta itself did, for the list of the last 24 hours."""
+        """What models and Accuretta itself did, for the list of recent events (Defender items: 7 days)."""
         out: list[dict] = []
         commands = sources.get("commands") or {}
 
         def stamp(ms: Any) -> str:
             return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(ms or 0) / 1000))
 
-        words = {"files": "A model started a file server", "app": "A model started a web app",
-                 "tunnel": "A model opened a way in from the internet"}
+        words = {"files": "Agent started a file server", "app": "Agent started a web app",
+                 "tunnel": "Agent opened an internet tunnel"}
         for entry in commands.get("entries") or []:
             if isinstance(entry, dict) and entry.get("starts") in words and entry.get("ok") is not False:
                 port = int(entry.get("port") or 0)
                 out.append({"label": words[entry["starts"]] + (f" on port {port}" if port else ""),
                             "time": stamp(entry.get("ts")), "chat_id": entry.get("chat_id"),
-                            "chat_title": entry.get("chat_title")})
+                            "chat_title": entry.get("chat_title"),
+                            "record": {"command": entry.get("command"), "port": port, "tool": entry.get("tool")}})
         for row in commands.get("blocked") or []:
             if isinstance(row, dict):
-                out.append({"label": f"Accuretta stopped a command that {row.get('why') or 'looked dangerous'}",
+                out.append({"label": f"Command blocked: {row.get('why') or 'potentially dangerous'}",
                             "time": stamp(int(row.get("t") or 0) * 1000), "chat_id": row.get("chat_id"),
-                            "chat_title": row.get("chat_title")})
+                            "chat_title": row.get("chat_title"), "record": {"stopped_because": row.get("why")}})
         for item in judged:
-            if item["source"] == "commands" and item["severity"] == "known" and item.get("reason") == "You approved it.":
-                out.append({"label": item["title"].replace("A model ran", "You approved", 1), "time": item["first_seen"],
+            if item["source"] == "commands" and item["severity"] == "known" and item.get("reason") == "Approved by you.":
+                out.append({"label": item["title"].replace("Agent ran a command", "You approved a command", 1), "time": item["first_seen"],
                             "detail": item.get("command") or "", "chat_id": item.get("chat_id"),
-                            "chat_title": item.get("chat_title")})
+                            "chat_title": item.get("chat_title"), "record": {"command": item.get("command")}})
         for row in (sources.get("protection") or {}).get("detections") or []:
             if isinstance(row, dict) and row.get("handled") is not False:
-                out.append({"label": f"Windows Defender stopped {row.get('name') or 'a threat'}",
-                            "time": str(row.get("time") or ""), "source": "protection"})
+                out.append({"label": f"Threat blocked by Windows Defender: {row.get('name') or 'unknown threat'}",
+                            "time": str(row.get("time") or ""), "source": "protection", "record": row})
         return out
 
     def _build_snapshot(self, sources: dict[str, dict]) -> dict:
@@ -930,6 +931,9 @@ class SecurityOverviewService:
         alerts = [self._from_finding(item) for item in judged if item["severity"] != "known"]
         alerts.extend(self._watchlist_alerts(sources))
         known = {row["id"]: row for row in (self._from_finding(i) for i in judged if i["severity"] == "known")}
+        timeline = rules.build_timeline(events, self._model_moments(sources, judged), now)
+        for row in timeline:
+            row["id"] = f"day-{_fingerprint(row['label'])}"
         return {
             "rules": _RULES_VERSION,
             "generated_at": now,
@@ -938,7 +942,7 @@ class SecurityOverviewService:
             "coverage": self._coverage(sources),
             "alerts_all": self._dedupe_alerts(alerts)[:100],
             "known": list(known.values())[:60],
-            "timeline": rules.build_timeline(events, self._model_moments(sources, judged), now),
+            "timeline": timeline,
             "source_counts": {
                 "windows_events": len(events),
                 "tcp_connections": int(network.get("tcp_count") or 0),
@@ -972,6 +976,8 @@ class SecurityOverviewService:
             return bool(behaviors and item.get("kind") in behaviors)
         alerts = [item for item in all_alerts if not is_allowed(item)]
         hidden = [item for item in all_alerts if is_allowed(item)]
+        for row in public.get("timeline") or []:
+            row.pop("evidence", None)           # for the model that looks into it, not for the page
         public["alerts"] = alerts
         public["whitelisted_activity"] = hidden
         public["whitelist"] = whitelist
@@ -1013,8 +1019,8 @@ class SecurityOverviewService:
             for item in (public.get("alerts") or [])[:3]
         ]
         coverage_note = (
-            "Not checked: " + ", ".join(limited) + "."
-            if limited else "Everything could be checked."
+            "Not scanned: " + ", ".join(limited) + "."
+            if limited else "All sources were scanned."
         )
         return {
             "headline": risk["headline"],
@@ -1091,10 +1097,10 @@ class SecurityOverviewService:
             "attention": attention,
             "environment": environment,
             "metrics": {"open_alerts": 0, "hidden_alerts": 0, "coverage_available": 0, "coverage_total": 0},
-            "risk": {"state": "quiet", "headline": "Not checked yet", "detail": "Scan now to see how this PC is doing."},
+            "risk": {"state": "quiet", "headline": "No scan yet", "detail": "Run a scan to check this PC."},
             "summary": {
-                "headline": "Not checked yet",
-                "situation": "Scan now to see how this PC is doing.",
+                "headline": "No scan yet",
+                "situation": "Run a scan to check this PC.",
                 "confidence": "low",
                 "coverage_note": "",
                 "notable": [],
@@ -1109,15 +1115,15 @@ class SecurityOverviewService:
         if not raw:
             return {"ok": False, "error": "Run a security scan first."}
         if not self.summarizer:
-            return {"ok": False, "error": "No local summarizer is available."}
+            return {"ok": False, "error": "Summaries are not available."}
         if self.model_busy():
-            return {"ok": False, "busy": True, "error": "The local model is busy with a chat. Try again when it is idle."}
+            return {"ok": False, "busy": True, "error": "The model is busy. Try again when the current chat finishes."}
         if not self.model_ready():
-            return {"ok": False, "error": "No model is running. Start one and try again."}
+            return {"ok": False, "error": "No model is loaded. Load a model and try again."}
         public = self._public_snapshot(raw)
         summary = self.summarizer("overview", self._summary_digest(public))
         if not isinstance(summary, dict):
-            return {"ok": False, "error": "The model gave no usable summary. Try again."}
+            return {"ok": False, "error": "Couldn't generate a summary. Try again."}
         raw["model_summary"] = self._clean_summary(summary)
         raw["summary_hash"] = public["evidence_hash"]
         raw["summary_deferred"] = False
@@ -1135,10 +1141,10 @@ class SecurityOverviewService:
         if not alert:
             return {"ok": False, "error": "Alert not found in the latest scan."}
         if not alert.get("whitelistable"):
-            return {"ok": False, "error": "This is about the PC itself, so it can't be allowed."}
+            return {"ok": False, "error": "System-level alerts can't be allowed."}
         entity_key = str(alert.get("entity_key") or "").strip()
         if not entity_key:
-            return {"ok": False, "error": "This is about the PC itself, so it can't be allowed."}
+            return {"ok": False, "error": "System-level alerts can't be allowed."}
         whitelist_id = f"allow-{_fingerprint(entity_key)}"
         now = _now()
         with self._db() as db:
@@ -1183,10 +1189,10 @@ class SecurityOverviewService:
         rows = [*(raw or {}).get("alerts_all", []), *(raw or {}).get("known", [])]
         row = next((item for item in rows if item.get("id") == finding_id and item.get("server")), None)
         if not row or not self.server_stopper:
-            return {"ok": False, "error": "That server is not in the latest scan. Scan again."}
+            return {"ok": False, "error": "This server is not in the latest scan. Run a new scan."}
         result = self.server_stopper(int(row["server"].get("port") or 0), int(row["server"].get("pid") or 0))
         if not result.get("ok"):
-            return {"ok": False, "error": result.get("error") or "It could not be stopped."}
+            return {"ok": False, "error": result.get("error") or "Couldn't stop the server."}
         for key in ("alerts_all", "known"):
             raw[key] = [item for item in raw.get(key, []) if item.get("id") != finding_id]
         with self._db() as db:
@@ -1199,50 +1205,106 @@ class SecurityOverviewService:
         self.emit({"type": "security:update", "status": "ready"})
         return {"ok": True, "overview": self.get_overview()}
 
-    def investigation_context(self, alert_id: str) -> dict:
-        """Return a small, server-resolved evidence snapshot for a new chat."""
-        raw = self._latest_raw()
-        alert = next(
-            (item for item in (raw or {}).get("alerts_all", []) if item.get("id") == alert_id),
-            None,
-        )
-        if not alert:
-            return {"ok": False, "error": "Alert not found in the latest scan."}
+    # ---- asking a model about one of them -----------------------------------------------
+    @staticmethod
+    def _items(raw: dict) -> list[dict]:
+        """Everything a scan shows, in the page's own order and in one shape."""
+        day = [{**row, "title": row.get("label"), "first_seen": row.get("time"), "kind": "event",
+                "severity": "info", "entity_label": ""} for row in raw.get("timeline") or []]
+        return [*(raw.get("alerts_all") or []), *day, *(raw.get("known") or [])]
 
-        coverage_gaps = [
-            {
-                "source": _bounded(item.get("source"), 80),
-                "state": _bounded(item.get("state"), 40),
-                "note": _bounded(item.get("note"), 240),
-            }
-            for item in ((raw or {}).get("coverage") or [])
-            if item.get("state") != "available"
-        ][:4]
+    def find_item(self, wanted: str) -> tuple[dict | None, list[dict]]:
+        """(the finding, []) for an id or for words that fit one; (None, the ones they
+        could mean) otherwise. An id is also looked up in earlier scans, so a chat can
+        still ask about something that has left the page since."""
+        wanted = _bounded(wanted, 300)
+        latest = self._items(self._latest_raw() or {})
+        if re.fullmatch(r"(?:sec|day)-[0-9a-f]{16}", wanted):
+            hit = next((row for row in latest if row.get("id") == wanted), None)
+            if hit:
+                return hit, []
+            with self._db() as db:
+                scans = db.execute("SELECT payload_json FROM scans ORDER BY id DESC LIMIT 120").fetchall()
+            for scan in scans:
+                try:
+                    hit = next((row for row in self._items(json.loads(scan["payload_json"]))
+                                if row.get("id") == wanted), None)
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if hit:
+                    return hit, []
+            return None, []
+        low = wanted.lower()
+        if not low:
+            return None, []
+        fits = [row for row in latest if low in str(row.get("title") or "").lower()
+                or low in str(row.get("entity_label") or "").lower()]
+        if not fits:
+            words = {w for w in re.findall(r"[\w.:/-]{4,}", low)}
+            fits = [row for row in latest if words & set(re.findall(r"[\w.:/-]{4,}", str(row.get("title") or "").lower()))]
+        return (fits[0], []) if len(fits) == 1 else (None, fits[:12])
+
+    @staticmethod
+    def item_facts(row: dict) -> dict:
+        """One finding as the model gets it: what the page says, and the raw records behind it."""
         evidence = []
-        for item in (alert.get("evidence") or [])[:4]:
-            if isinstance(item, dict):
-                evidence.append({
-                    _bounded(key, 64): _bounded(value, 280)
-                    for key, value in list(item.items())[:8]
-                })
-            else:
-                evidence.append(_bounded(item, 500))
-
-        context = {
-            "alert_id": _bounded(alert.get("id"), 120),
-            "source": _bounded(alert.get("source"), 80),
-            "kind": _bounded(alert.get("kind"), 100),
-            "severity": _bounded(alert.get("severity"), 20),
-            "title": _bounded(alert.get("title"), 220),
-            "detail": _bounded(alert.get("detail"), 700),
-            "entity": _bounded(alert.get("entity_label"), 240),
-            "started_in_chat": _bounded(alert.get("chat_title"), 160),
-            "first_seen": alert.get("first_seen"),
-            "evidence": evidence,
-            "coverage_gaps": coverage_gaps,
-            "scan_created_at": (raw or {}).get("generated_at"),
+        for item in (row.get("evidence") or [])[:4]:
+            evidence.append({_bounded(key, 64): _bounded(value, 700) for key, value in list(item.items())[:10]
+                             if value not in (None, "", [])} if isinstance(item, dict) else _bounded(item, 500))
+        facts = {
+            "id": _bounded(row.get("id"), 120),
+            "title": _bounded(row.get("title"), 220),
+            "when": _bounded(row.get("first_seen"), 40),
+            "times_seen": int(row.get("count") or 1),
+            "source": _bounded(row.get("source"), 80),
+            "kind": _bounded(row.get("kind"), 100),
+            "severity": _bounded(row.get("severity"), 20),
+            "detail": _bounded(row.get("detail"), 700),
+            "why_it_counts_as_fine": _bounded(row.get("reason"), 240) if row.get("severity") == "known" else "",
+            "about": _bounded(row.get("entity_label"), 240),
+            "started_in_chat": _bounded(row.get("chat_title"), 160),
+            "records": evidence,
         }
-        return {"ok": True, "context": context}
+        return {key: value for key, value in facts.items() if value not in ("", [], None)}
+
+    def listing(self) -> dict:
+        """The page in short, for a model that is asked about it."""
+        raw = self._latest_raw()
+        if not raw:
+            return {"checked": None}
+        public = self._public_snapshot(raw)
+
+        def short(rows: list[dict], title: str = "title") -> list[dict]:
+            return [{key: value for key, value in {
+                "id": row.get("id"), "title": row.get(title), "detail": _bounded(row.get("detail") or row.get("reason"), 200),
+                "severity": row.get("severity") if row.get("severity") != "known" else "",
+                "when": row.get("first_seen") or row.get("time"), "count": row.get("count"),
+            }.items() if value} for row in rows[:40]]
+
+        return {
+            "checked": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(raw.get("generated_at") or 0))),
+            "summary": public["risk"]["headline"],
+            "to_check": short(public["alerts"]),
+            "recent_events": short(public.get("timeline") or [], "label"),
+            "known_and_fine": short(public["known"]),
+            "could_not_be_read": [_bounded(row.get("label"), 80) for row in public.get("coverage") or []
+                                  if row.get("state") != "available"],
+        }
+
+    def investigation_context(self, alert_id: str) -> dict:
+        """What a new chat about one finding starts with, and the first message in it."""
+        row, _ = self.find_item(alert_id)
+        if not row:
+            return {"ok": False, "error": "This item is no longer available. Run a new scan."}
+        raw = self._latest_raw() or {}
+        context = {
+            **self.item_facts(row),
+            "could_not_be_read": [
+                {"source": _bounded(item.get("label") or item.get("source"), 80), "note": _bounded(item.get("note"), 240)}
+                for item in raw.get("coverage") or [] if item.get("state") != "available"][:4],
+            "scan_created_at": raw.get("generated_at"),
+        }
+        return {"ok": True, "context": context, "question": f"Investigate: {context.get('title') or 'this entry'}"}
 
     def investigate(self, alert_id: str) -> dict:
         raw = self._latest_raw()

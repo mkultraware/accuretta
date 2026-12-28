@@ -36,7 +36,7 @@ def llama_caps(bin_path: str = "") -> dict:
             # Newer flags: fail-closed until seen in --help (an unknown flag
             # hard-exits the server at boot).
             "moe_cache": False, "fit_target": False, "no_mmproj_offload": False,
-            "lazy_mode": False, "draft_sampling": False,
+            "lazy_mode": False, "draft_sampling": False, "cache_ram": False,
             # Behaviour without a flag, from the build number: off until known,
             # so an unknown build is priced the old (larger) way.
             "draft_shares_compute": False}
@@ -82,6 +82,7 @@ def llama_caps(bin_path: str = "") -> dict:
             caps["checkpoint_every_n"] = "--checkpoint-every-n-tokens" in help_txt
             caps["moe_cache"] = "--moe-cache-mib" in help_txt
             caps["slot_save"] = "--slot-save-path" in help_txt
+            caps["cache_ram"] = "--cache-ram" in help_txt
             caps["fit_target"] = "--fit-target" in help_txt
             # How to load the weights without keeping a memory-mapped copy:
             # newer builds take --load-mode, older ones --no-mmap.

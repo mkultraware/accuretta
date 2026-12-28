@@ -6,7 +6,7 @@ window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["live-events"] = ({
   $, AGENT_AVATAR_HTML, api, appendAgentLog, appendSandboxText, attackRailFinalize,
   collapseWorkBlock, decidedApprovals, ensureCompactionRow, ensureSkillSaveRow, esc,
-  finalizeToolGroup, finishCompactionRow, finishSkillSaveRow, foldBoundaryVisibleIdx, handleEvent,
+  finalizeToolGroup, finishCompactionRow, finishSkillSaveRow, foldBoundaryVisibleIdx, forgetChat, handleEvent,
   isRenderedMessage, leaveWelcome, loadChats, loadMemories, loadModels, loadSecurityOverview,
   loadSettings, loadSkills, loadWorkspace, mcpConnectEvent, openRequestedChat, osintCardFinalize,
   populateSettingsForm, receiveApproval, reflectApprovalInLiveTurn, refreshDesktopStatus,
@@ -92,7 +92,7 @@ window.Acc.sections["live-events"] = ({
     updateThinkLine(row, true, "Reconnected — continuing…");
     reconnectSSE();
     _adoptCheckTimer = setTimeout(() => syncForeignTurnOnWake(id), 4500);
-    appendAgentLog("Reconnected to running turn over live event stream.");
+    appendAgentLog("Reconnected to the running task.");
     return true;
   }
 
@@ -152,7 +152,7 @@ window.Acc.sections["live-events"] = ({
       state.streaming = true;
       state.abortCtl = new AbortController();
       setStreamingUI(true);
-      appendAgentLog("Turn started in the notch — mirroring it here.");
+      appendAgentLog("Task started from the notch overlay.");
     } finally {
       foreignStarting = false;
     }
@@ -262,6 +262,9 @@ window.Acc.sections["live-events"] = ({
           finishForeignTurn();
           return;
         }
+        // After Stop the list was read while the turn was still closing: read it again,
+        // or its row goes on saying "Approval required" or "working".
+        if (!state.streaming) loadChats().then(renderChatList).catch(() => {});
         // Another chat than the one on screen: say so, with a way there.
         const done = evt.chat_id && evt.chat_id !== state.chatId && state.chats?.chats?.[evt.chat_id];
         if (done) window.Acc.notice({
@@ -319,6 +322,8 @@ window.Acc.sections["live-events"] = ({
           c.title = evt.title;
           renderChatList();
         }
+      } else if (evt.type === "chat:deleted") {
+        if (state.chats?.chats?.[evt.chat_id]) forgetChat(evt.chat_id);
       } else if (evt.type === "ui:open-chat") {
         // The notch's "Open in main app" raised this window and asked for a session.
         // A backgrounded WebView can throttle this delivery, so the request is
@@ -455,7 +460,7 @@ window.Acc.sections["live-events"] = ({
         loadModels().then(renderModelPill);   // a model may have loaded meanwhile
         toast(
           `Connection dropped for too long — ${lost} event${lost === 1 ? "" : "s"} missed. ` +
-          `Reload the page if anything looks half-finished.`,
+          `Reload the page if anything is missing.`,
           "warn", 8000, "sse-gap"
         );
       } else if (evt.type === "llama:watchdog_restart") {
@@ -470,7 +475,7 @@ window.Acc.sections["live-events"] = ({
         );
       } else if (evt.type === "llama:watchdog_restored") {
         toast(
-          `Llama-server back up${evt.pid ? ` (pid ${evt.pid})` : ""} — keep going.`,
+          `Llama-server back up${evt.pid ? ` (pid ${evt.pid})` : ""}.`,
           "ok", 3000, "llama-watchdog"
         );
         // Refresh model pill / status since the loaded model is back.

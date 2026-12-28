@@ -7,11 +7,6 @@
 
 :root { --wb-statusbar-h: 24px; }
 
-/* transform + opacity only, so the compositor runs it without repaints */
-@keyframes wb-pulse {
-  from { transform: scale(.7); opacity: .9; }
-  to { transform: scale(1.9); opacity: 0; }
-}
 @keyframes wb-spin { to { transform: rotate(360deg); } }
 @keyframes wb-keycap-in {
   0% { opacity: 0; transform: translate(-50%, 8px) scale(.96); }
@@ -20,26 +15,15 @@
   100% { opacity: 0; transform: translate(-50%, 4px) scale(.98); }
 }
 
-/* ---- model dot (tabs, rows, reply head, status bar) ---- */
+/* ---- model dot (status bar) ---- */
 .wb-mdot {
   position: relative;
   width: 7px;
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--wb-dot);
   box-shadow: none;
 }
-.wb-mdot.live::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  border: 1.5px solid var(--wb-dot);
-  animation: wb-pulse 1.4s ease-out infinite;
-  pointer-events: none;
-}
-.wb-mdot.needs-you { --wb-dot: var(--warning); }
 .wb-spin { animation: wb-spin .9s linear infinite; display: inline-block; }
 
 /* ---- session tabs (desktop) ---- */
@@ -95,7 +79,6 @@
     color: var(--fg);
     font-weight: 500;
   }
-  .wb-tab .wb-mdot { width: 6px; height: 6px; box-shadow: none; }
   .wb-tab:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
   .wb-tab-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wb-tab-close {
@@ -288,7 +271,7 @@
 .wb-keycap-label { margin-left: var(--s8); color: var(--fg-muted); font: 500 var(--t-cap)/var(--l-cap) var(--font-sans); }
 @media (prefers-reduced-motion: reduce) {
   .wb-keycap.show { animation: none; }
-  .wb-mdot.live::after, .wb-spin { animation: none; }
+  .wb-spin { animation: none; }
 }
 
 /* ---- sidebar: one Sessions header, project groups, one-line rows ---- */
@@ -2996,7 +2979,7 @@ button.sb-section-empty:hover { background: color-mix(in srgb, var(--fg) 5%, tra
   display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-faint); font-size: var(--t-cap); line-height: var(--l-cap);
 }
 #app .strip-line.message-queue-head::after { content: "View"; flex: 0 0 auto; padding: 0 var(--s8); color: var(--fg-muted); font-size: var(--t-cap); line-height: var(--l-cap); }
-#app .strip-open > .strip-line.message-queue-head::after { content: "Hide"; }
+#app .strip-front.strip-open > .strip-line.message-queue-head::after { content: "Hide"; }
 
 /* A progress card (red-team, research) gets a short line of its own; Show
    opens the card above it. */

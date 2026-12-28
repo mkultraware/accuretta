@@ -16,9 +16,9 @@ window.Acc.sections["send-stream"] = ({
   function stoppedTurnMarkup() {
     return `<div class="turn-stopped" role="status">` +
       `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.25"/></svg>` +
-      `<strong>Stopped.</strong><small>What is done so far is kept.</small>` +
-      `<span class="turn-stopped-acts"><button type="button" class="btn accent sm" data-stopped="go">Go on</button>` +
-      `<button type="button" class="btn sm" data-stopped="undo">Undo the changes</button></span>` +
+      `<strong>Stopped.</strong><small>Completed work has been saved.</small>` +
+      `<span class="turn-stopped-acts"><button type="button" class="btn accent sm" data-stopped="go">Continue</button>` +
+      `<button type="button" class="btn sm" data-stopped="undo">Undo changes</button></span>` +
     `</div>`;
   }
 
@@ -100,7 +100,7 @@ window.Acc.sections["send-stream"] = ({
         permsBtn.dataset.goal = "1";
         if (lbl) lbl.textContent = "Goal";
         permsBtn.classList.add("on");
-        permsBtn.title = "Goal mode — this chat runs hands-free. Click to turn off. Deletions and destructive actions still ask.";
+        permsBtn.title = "Goal mode is on. Actions run without approval, except deletions and destructive actions. Click to turn off.";
         setPermsChipIcon("goal");
       } else if (permsBtn.dataset.goal) {
         delete permsBtn.dataset.goal;
@@ -133,7 +133,7 @@ window.Acc.sections["send-stream"] = ({
     const on = !!state.goalMode;
     row.classList.toggle("hidden", !on);
     if (!on) { row.innerHTML = ""; return; }
-    const text = state.goalText || "Hands-free until you turn it off";
+    const text = state.goalText || "Runs without approval until turned off";
     row.innerHTML = `<i class="ph ph-target" aria-hidden="true"></i><span class="composer-goal-label">Goal</span>`
       + `<span class="composer-goal-text" title="${esc(text)}">${esc(text)}</span>`
       + `<button type="button" class="composer-goal-off" title="End the goal" aria-label="End the goal"><i class="ph ph-x" aria-hidden="true"></i></button>`;
@@ -148,7 +148,7 @@ window.Acc.sections["send-stream"] = ({
       }).catch(() => {});
     }
     setGoalModeUI(false);
-    toast("Goal mode off — back to your standing permissions.", "info", 3200, "goal-toggle");
+    toast("Goal mode is off. Your permission mode applies again.", "info", 3200, "goal-toggle");
   }
 
   async function send(opts = {}) {
@@ -198,7 +198,7 @@ window.Acc.sections["send-stream"] = ({
       const isBareOn = rest === "" || /^(on|start)$/i.test(rest);
       if ((isOff || isBareOn) && !images.length && !files.length) {
         if (!state.chatId) {
-          if (isBareOn) toast("Start a hands-free run with “/goal <task>” — e.g. “/goal build and test the parser”.", "info", 4800, "goal-hint");
+          if (isBareOn) toast("Start an unattended run with “/goal <task>” — e.g. “/goal build and test the parser”.", "info", 4800, "goal-hint");
           if (fromComposer) { ta.value = ""; autoResize(ta); }
           return false;
         }
@@ -212,8 +212,8 @@ window.Acc.sections["send-stream"] = ({
         } catch (e) {}
         setGoalModeUI(active, { flourish: active });
         toast(active
-          ? "Goal mode on — this chat runs hands-free. Deletions and destructive actions still ask."
-          : "Goal mode off — back to your standing permissions.",
+          ? "Goal mode is on. Deletions and destructive actions still require approval."
+          : "Goal mode is off. Your permission mode applies again.",
           active ? "warn" : "info", 4200, "goal-toggle");
         if (fromComposer) {
           ta.value = "";
@@ -228,7 +228,7 @@ window.Acc.sections["send-stream"] = ({
     // re-emits update_plan if this task is multi-step.
     renderPlanPanel([]);
     if (!state.settings.model) {
-      toast("Pick a model in Settings first.", "warn", 3200, "no-model");
+      toast("Select a model in Settings first.", "warn", 3200, "no-model");
       openSettings();
       return false;
     }
@@ -712,7 +712,7 @@ window.Acc.sections["send-stream"] = ({
                 bubble.innerHTML =
                   `<i class="quiet-icon ph ph-info"></i>` +
                   `<div class="quiet-text">` +
-                    `<div>The model used its whole reply on thinking. This is where it ended:</div>` +
+                    `<div>The model reached its reply limit while thinking. Last thoughts:</div>` +
                     `<pre class="think-tail">${esc(tail)}</pre>` +
                   `</div>`;
               }

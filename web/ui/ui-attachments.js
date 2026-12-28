@@ -145,7 +145,7 @@ window.Acc.sections["attachments"] = ({
         continue;
       }
       if (state.pendingFiles.length >= 20) {
-        toast("Twenty files at once is plenty. The browser is not a moving van.", "warn", 3000);
+        toast("You can attach up to 20 files at a time.", "warn", 3000);
         break;
       }
       state.pendingFiles.push(file);
@@ -242,7 +242,7 @@ window.Acc.sections["attachments"] = ({
     if (!text && !images.length && !files.length) return false;
     if (!chatId) return false;
     if (!state.settings.model) {
-      toast("Pick a model in Settings first.", "warn", 3200, "no-model");
+      toast("Select a model in Settings first.", "warn", 3200, "no-model");
       openSettings();
       return false;
     }

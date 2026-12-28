@@ -267,7 +267,7 @@ class RunDownloadTests(unittest.TestCase):
         self._run(entry, lambda req, timeout: _Resp(blob, req, fail_after=8192))
         self.assertTrue((self.dir / "Tiny" / "part0.gguf.part").exists())
         self.assertEqual(mc.DOWNLOAD_STATE["status"], "failed")
-        self.assertIn("carry on", mc.DOWNLOAD_STATE["error"])
+        self.assertIn("Download again to resume", mc.DOWNLOAD_STATE["error"])
 
     def test_an_empty_models_folder_setting_is_saved_through_settings(self):
         blob = b"f" * 1_000

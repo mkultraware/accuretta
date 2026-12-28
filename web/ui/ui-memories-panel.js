@@ -24,11 +24,11 @@ window.Acc.sections["memories-panel"] = ({
         <div class="mem-text">${esc(m.text || "")}</div>
         <div class="mem-foot">
           <select class="mem-kind" aria-label="Memory type">
-            <option value="preference" ${m.kind === "preference" ? "selected" : ""}>Standing preference</option>
-            <option value="fact" ${m.kind === "fact" ? "selected" : ""}>Searchable fact</option>
+            <option value="preference" ${m.kind === "preference" ? "selected" : ""}>Preference</option>
+            <option value="fact" ${m.kind === "fact" ? "selected" : ""}>Fact</option>
           </select>
           ${tags}
-          <span class="mem-ts">${m.kind === "preference" ? "Always included" : "Retrieved when needed"}</span>
+          <span class="mem-ts">${esc(new Date((m.updated || m.created || 0) * 1000).toLocaleDateString(undefined, { dateStyle: "medium" }))}</span>
           <button class="btn ghost sm mem-edit" type="button">Edit</button>
           <button class="btn ghost sm mem-del" type="button" title="Forget" aria-label="Forget memory"><i class="ph ph-trash"></i></button>
         </div>`;
@@ -86,6 +86,18 @@ window.Acc.sections["memories-panel"] = ({
       if (status) status.textContent = `${profile.characters || 0} / ${profile.budget || 6000} preference characters. ${profile.warning || "Adding a note never removes another."}`;
       const count = $("#mem-count");
       if (count) count.textContent = `${(r.memories || []).length} saved`;
+      const old = $("#mem-summaries"), n = Number(r.session_notes) || 0;
+      if (old) {
+        old.hidden = !n;
+        old.querySelector(".hint").textContent = `${n} session ${n === 1 ? "summary" : "summaries"} from earlier versions. Used only for search.`;
+        $("#btn-mem-summaries").onclick = async () => {
+          if (!await confirmModal({ title: "Delete session summaries?", message: "Your chats and notes are not affected.", confirmText: "Delete", danger: true })) return;
+          try {
+            await api("/api/memories/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ summaries_only: true }) });
+            await loadMemories();
+          } catch (e) { toast("Couldn't delete the summaries: " + e.message, "error"); }
+        };
+      }
     } catch (e) {
       const host = $("#mem-list");
       if (host) host.innerHTML = `<div class="mem-empty">(failed: ${esc(e.message || String(e))})</div>`;

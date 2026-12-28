@@ -27,7 +27,7 @@ _HOST_TARGET_TOOL_NAMES = {
     "extract_archive", "project_map", "read_skeleton", "replace_ast_node",
     "find_references", "find_symbol", "check_syntax", "run_tests", "check_deps",
     "run_powershell", "run_python", "open_program", "network_snapshot", "parse_event_logs",
-    "persistence_hunt",
+    "persistence_hunt", "security_overview",
     # shows this PC's files and screen
     "show_image",
 }

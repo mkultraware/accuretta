@@ -34,7 +34,7 @@ window.Acc.sections["tool-card"] = ({
   // prefixes they share (read_bytes, sandbox_nmap). Unlisted tools (memory,
   // plans, skills) stay neutral.
   const TCARD_CATS = [
-    ["sec", /^(recon_|sandbox_(nmap|sqlmap)|yara_|binary_|binwalk_|ghidra_|disasm_|decompile_|scan_|jwt_|sql_injection|fuzz|cors_probe|audit_http|batch_probe|tcp_send|persistence_hunt|parse_ev|analyze_pcap|strings_dump|read_bytes|extract_squashfs|network_snapshot|file_inspect|carve_file|rt_|\w*finding)/],
+    ["sec", /^(recon_|sandbox_(nmap|sqlmap)|yara_|binary_|binwalk_|ghidra_|disasm_|decompile_|scan_|jwt_|sql_injection|fuzz|cors_probe|audit_http|batch_probe|tcp_send|persistence_hunt|security_overview|parse_ev|analyze_pcap|strings_dump|read_bytes|extract_squashfs|network_snapshot|file_inspect|carve_file|rt_|\w*finding)/],
     ["web", /^(web_|http_request|observe_response)/],
     ["write", /^(write_file|edit_file|patch_file|delete_file|replace_ast_node|remote_write_file|remote_file_|remote_copy_|extract_archive|git_(add|commit|reset|restore|checkout|branch|init))/],
     ["run", /^(run_|sandbox_run|remote_shell|open_program|session_|desktop_|check_syntax|check_deps|git_(push|pull|fetch|clone))/],
@@ -1263,14 +1263,14 @@ window.Acc.sections["tool-card"] = ({
       case "research_publish": return "Preparing the research presentation…";
       case "pin_note":       return `Pinning a session note…`;
       case "unpin_note":     return `Unpinning a session note…`;
-      case "remember":       return `Saving that to memory…`;
-      case "search_memories": return `Searching saved memories…`;
+      case "remember":       return `Saving to memory…`;
+      case "search_memories": return `Searching notes and earlier chats…`;
       case "edit_memory":    return `Updating a saved memory…`;
       case "forget":         return `Removing a saved memory…`;
       case "load_skill":     return `Loading skill${args.name ? ` ${args.name}` : ""}…`;
       case "save_skill":     return `Saving skill${args.name ? ` ${args.name}` : ""}…`;
       case "add_mcp_server": return `Adding MCP server${args.name ? ` ${args.name}` : ""}…`;
-      case "list_more_tools": return `Looking for more tools…`;
+      case "list_more_tools": return `Searching for tools…`;
       case "compact_history": return `Compacting the conversation…`;
       case "git_status":     return `Checking repository status…`;
       case "git_log":        return `Reading repository history…`;
@@ -1316,18 +1316,19 @@ window.Acc.sections["tool-card"] = ({
       }
       case "web_image_search": return `Searching for images${args.query ? ` of ${String(args.query).slice(0, 48)}` : ""}…`;
       case "network_snapshot": return `Scanning network…`;
+      case "security_overview": return args.item ? "Investigating security item…" : "Reading Security overview…";
       case "parse_event_logs": return `Reading Windows event logs…`;
-      case "persistence_hunt": return `Hunting for persistence…`;
+      case "persistence_hunt": return `Checking startup programs and services…`;
       case "record_finding": return `Recording a finding…`;
       case "list_findings":  return `Listing findings…`;
-      case "describe_screen": return `Looking at the screen…`;
+      case "describe_screen": return `Capturing the screen…`;
       case "screenshot":     return `Taking a screenshot…`;
       case "list_windows":   return `Listing open windows…`;
       case "desktop_snapshot": return `Inspecting the active window…`;
       case "desktop_click":  return `Clicking on screen…`;
       case "desktop_drag":   return `Dragging on screen…`;
       case "desktop_open_url": return `Opening a page in the browser…`;
-      case "view_image":     return `Looking at an image…`;
+      case "view_image":     return `Viewing an image…`;
       case "show_image":     return args.path ? `Showing ${shortPath(args.path)}…` : `Capturing the screen to show you…`;
       case "desktop_type_text": return `Typing on screen…`;
       case "desktop_press_keys": return `Pressing keys…`;
@@ -1402,6 +1403,10 @@ window.Acc.sections["tool-card"] = ({
       case "web_search":     return `Found ${(res.results || []).length} web result${(res.results || []).length === 1 ? "" : "s"}`;
       case "web_image_search": return `Found ${(res.results || []).length} image${(res.results || []).length === 1 ? "" : "s"}`;
       case "show_image":     return `Showed you ${res.image?.caption ? `“${String(res.image.caption).slice(0, 60)}”` : "a picture"}`;
+      case "security_overview": {
+        const item = res.finding?.title;
+        return item ? `Checked ${String(item).slice(0, 80)}` : "Read Security overview";
+      }
       case "network_snapshot": {
         const t = res.tcp_count || 0;
         const u = res.udp_count || 0;

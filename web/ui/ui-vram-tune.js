@@ -43,7 +43,7 @@ window.Acc.sections["vram-tune"] = ({
         const sel = $("#set-vram-tier");
         if (sel && Number(sel.value) === 0) _pickClosestVramTier(gb);
       } else {
-        hint.textContent = "No NVIDIA GPU detected — pick a VRAM tier manually if you want a suggestion";
+        hint.textContent = "No NVIDIA GPU detected. Select a VRAM budget manually.";
       }
     } catch (e) {
       hint.textContent = `Couldn't read the graphics card: ${e.message || e}`;
@@ -158,11 +158,11 @@ window.Acc.sections["vram-tune"] = ({
     const modelPath = ($("#set-model")?.value || "").trim();
     const tier = Number(sel?.value || 0);
     if (!modelPath) {
-      toast("Pick a model first — auto-tune needs to know its size", "warn", 3000);
+      toast("Select a model first", "warn", 3000);
       return;
     }
     if (!tier) {
-      toast("Pick a VRAM tier (or leave on Manual to skip auto-tune)", "warn", 3000);
+      toast("Select a VRAM budget", "warn", 3000);
       return;
     }
     // The tuner reads the saved floor and K/V cache choices, so persist edits first.
@@ -225,8 +225,8 @@ window.Acc.sections["vram-tune"] = ({
         && baseName(state.loadedModel) && baseName(state.loadedModel) === baseName(modelPath);
       renderAutoTuneNotes(notes, lines, sug,
         reload ? "Reloading the model with these settings…"
-          : applied ? "Saved — takes effect the next time this model loads."
-            : "Already using these settings.");
+          : applied ? "Saved. Applies the next time this model loads."
+            : "These settings are already in use.");
       if (reload) {
         const tid = "reload-llama";
         toast(`Reloading model (${changedLoadKeys.join(", ")})…`, "info", 60000, tid);
@@ -236,10 +236,10 @@ window.Acc.sections["vram-tune"] = ({
         try {
           await requestModelLoad(modelPath);
           toast("Model reloaded with the tuned settings", "ok", 3000, tid);
-          renderAutoTuneNotes(notes, lines, sug, "Applied — the model is running with these settings.");
+          renderAutoTuneNotes(notes, lines, sug, "Settings applied.");
         } catch (e) {
           toast("Reload failed: " + (e.message || e), "error", 6000, tid);
-          renderAutoTuneNotes(notes, lines, sug, "Saved, but the reload failed — load the model again to apply.");
+          renderAutoTuneNotes(notes, lines, sug, "Settings saved, but the reload failed. Load the model again to apply them.");
         } finally {
           state._reloading = false;
           renderStatus();

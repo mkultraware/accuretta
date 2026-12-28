@@ -97,7 +97,11 @@ window.Acc.sections["desktop-kill-switch"] = ({
       modal.querySelector('[data-act="confirm"]').addEventListener("click", () => finish(true));
       scrim.addEventListener("click", () => finish(false));
       document.addEventListener("keydown", onKey);
-      requestAnimationFrame(() => modal.querySelector('[data-act="confirm"]').focus());
+      // A keyboard goes on from the button that answers. On a touch screen that would only
+      // draw a ring around it, so the dialog itself takes the focus.
+      const touch = matchMedia("(pointer: coarse)").matches;
+      if (touch) { modal.tabIndex = -1; modal.style.outline = "none"; }
+      requestAnimationFrame(() => (touch ? modal : modal.querySelector('[data-act="confirm"]')).focus());
     });
   }
 
@@ -108,21 +112,45 @@ window.Acc.sections["desktop-kill-switch"] = ({
       title: `Delete “${chat?.title && chat.title !== "new session" ? chat.title : "New session"}”?`,
       message: `The chat, its previews and its undo steps are removed from this PC. ${folder ? `Files in ${folder} stay. ` : ""}This can’t be undone.`,
       confirmText: "Delete session",
-      cancelText: "Keep it",
+      cancelText: "Cancel",
       danger: true,
     });
     if (!ok) return;
-    await fetch(`/api/chats/${id}`, { method: "DELETE" });
-    localStorage.removeItem("accuretta:draft:" + id);
+    for (;;) {
+      const reply = await fetch(`/api/chats/${id}`, { method: "DELETE", signal: AbortSignal.timeout?.(10000) }).catch(() => null);
+      if (reply?.ok || reply?.status === 404) break;       // 404: deleted already, in another window
+      // A dialog, because a phone showing its list has no place for a notice.
+      if (!await confirmModal({
+        title: "Couldn’t delete the session",
+        message: "The app didn’t respond. Check the connection and try again.",
+        confirmText: "Try again",
+      })) return;
+    }
+    await forgetChat(id);
+  }
+
+  // A deleted session leaves this window, whichever window or phone deleted it. One left open
+  // would take messages the bridge no longer saves.
+  const forgotten = new Set();
+  async function forgetChat(id) {
+    if (forgotten.has(id)) return;
+    forgotten.add(id);
     state.messageQueues.delete(id);
-    if (state.queueEditId) state.queueEditId = null;
-    await loadChats();
+    await loadChats().catch(() => {                         // no connection: at least gone from here
+      delete state.chats.chats[id];
+      state.chats.order = state.chats.order.filter(other => other !== id);
+    });
     if (state.chatId === id) {
-      if (state.chats.order.length) selectChat(state.chats.order[0]);
-      else await newChat();
+      state.queueEditId = null;
+      state.stayOnList = state.mobileTab !== "chat";       // a phone keeps showing its list
+      try {
+        if (state.chats.order.length) await selectChat(state.chats.order[0]);
+        else await newChat();
+      } finally { state.stayOnList = false; }
     } else {
       renderChatList();
     }
+    localStorage.removeItem("accuretta:draft:" + id);      // last: leaving a session saves its draft
   }
-  return { refreshSessionDesktopState, toggleSessionDesktop, confirmModal, deleteChat };
+  return { refreshSessionDesktopState, toggleSessionDesktop, confirmModal, deleteChat, forgetChat };
 };

@@ -263,7 +263,7 @@ window.Acc.sections["task-progress"] = ({ esc, state }) => {
     const current = rows.find(r => r.classList.contains("is-active")) || rows.find(r => r.classList.contains("is-current-fallback"));
     for (const row of rows) {
       const note = row.querySelector(".plan-note");
-      const text = complete || row !== current ? "" : stopped ? "Stopped here" : waiting ? "Waiting for you" : "";
+      const text = complete || row !== current ? "" : stopped ? "Stopped" : waiting ? "Approval required" : "";
       if (note && note.textContent !== text) note.textContent = text;
     }
   }

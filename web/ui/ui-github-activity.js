@@ -117,7 +117,7 @@ window.Acc.sections["github-activity"] = ({
     const wrap = document.getElementById("gh-graph");
     if (!wrap) return;
     if (!weeks.length) {
-      wrap.innerHTML = `<span class="hint">no contribution data yet — make some commits!</span>`;
+      wrap.innerHTML = `<span class="hint">No contributions yet.</span>`;
       return;
     }
     // Month labels across the top (label spans the weeks it covers).
@@ -738,9 +738,9 @@ window.Acc.sections["github-activity"] = ({
     $("#usage-privacy").textContent = data.privacy || "Aggregate counters stay on this machine.";
     let rankedPosition = 0;
     const modelRows = models.slice(0, 10).map(model => {
-      const score = Math.round((Number(model.reliability) || 0) * 100);
+      const score = Math.round((Number(model.score) || 0) * 100);
       const rank = model.ranked ? String(++rankedPosition).padStart(2, "0") : "--";
-      const tag = best && model.model === best.model ? '<span class="usage-model-tag best"><svg class="usage-model-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z"/></svg>Best observed</span>'
+      const tag = best && model.model === best.model ? '<span class="usage-model-tag best"><svg class="usage-model-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z"/></svg>Best overall</span>'
         : attention && model.model === attention.model ? '<span class="usage-model-tag watch">Watch</span>' : "";
       return `<div class="usage-model-row">
         <span class="usage-model-rank">${rank}</span>
@@ -748,7 +748,7 @@ window.Acc.sections["github-activity"] = ({
         <span class="usage-model-tag-slot">${tag}</span>
         <div class="usage-model-meter"><span style="width:${score}%"></span></div>
         <strong class="usage-model-score">${score}</strong>
-        <dl><div><dt>Finished</dt><dd>${Math.round(model.completion_rate * 100)}%</dd></div><div><dt>Tool success</dt><dd>${model.tool_success == null ? "n/a" : `${Math.round(model.tool_success * 100)}%`}</dd></div><div><dt>Output speed</dt><dd>${Number(model.output_tok_s || 0).toFixed(1)} tok/s</dd></div></dl>
+        <dl><div><dt>Intelligence</dt><dd>${Number(model.intelligence) || 0}${model.intelligence_estimated ? " (estimated)" : ""}</dd></div><div><dt>Finished</dt><dd>${Math.round(model.completion_rate * 100)}%</dd></div><div><dt>Tool success</dt><dd>${model.tool_success == null ? "n/a" : `${Math.round(model.tool_success * 100)}%`}</dd></div><div><dt>Output speed</dt><dd>${Number(model.output_tok_s || 0).toFixed(1)} tok/s</dd></div></dl>
       </div>`;
     }).join("");
     const providerOptions = Object.entries(CLOUD_PRICING).map(([key, item]) => `<option value="${key}"${key === state.costProvider ? " selected" : ""}>${esc(item.label)}</option>`).join("");
@@ -794,9 +794,9 @@ window.Acc.sections["github-activity"] = ({
       </section>
 
       <section class="usage-panel usage-model-panel">
-        <div class="usage-section-head"><div><span class="usage-eyebrow">On this computer</span><h2>Model performance</h2></div><span class="usage-method">Score = tool success + finished turns + speed + track record</span></div>
+        <div class="usage-section-head"><div><span class="usage-eyebrow">On this computer</span><h2>Model performance</h2></div><span class="usage-method">Intelligence 50% · Tool success 25% · Speed 15% · Reliability 10%</span></div>
         <div class="usage-model-list">${modelRows || '<div class="usage-empty">No recorded usage for models currently on this computer.</div>'}</div>
-        <p class="usage-footnote">Only models with a verified local file appear here. Ranking starts after five turns; short runs are weighted toward the fleet average so proven workhorses outrank lucky streaks. Historical activity remains in your totals.</p>
+        <p class="usage-footnote">Only models with a verified local file appear here. Ranking starts after five turns. Intelligence is Accuretta’s own rating from 0 to 100, estimated from model size when a model has no rating. Speed above 100 tok/s adds no points. Reliability is finished turns and number of turns.</p>
       </section>
 
       <section class="usage-panel usage-interventions-panel">

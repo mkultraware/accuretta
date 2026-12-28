@@ -63,9 +63,12 @@ if (-not $MayaSource) { Fail "Maya checkout not found (pass -MayaSource)." }
 $MayaSource = (Resolve-Path $MayaSource).Path
 if (-not (Test-Path (Join-Path $MayaSource "src\ik2\ik2_main.cu"))) { Fail "$MayaSource is not a Maya checkout." }
 $HasNemochonk = Test-Path (Join-Path $MayaSource "src\nemochonk\nc_main.cpp")
-$LlamaDir = @((Join-Path $MayaSource "third_party\llama.cpp"), (Join-Path $MayaSource "third_party\llama.cpp-b12590")) |
-    Where-Object { Test-Path (Join-Path $_ "tools\mtmd") } | Select-Object -First 1
-if (-not $LlamaDir) { Fail "third_party\llama.cpp (with tools\mtmd) is missing under $MayaSource." }
+# maya-vision opens the text model too (Accuretta hands it over), so its llama.cpp must know Inkling 2.
+# Project Maya's own third_party\llama.cpp doesn't: built from it, Inkling with a projector never starts.
+$LlamaDir = @((Join-Path $MayaSource "third_party\llama.cpp-b12590"), (Join-Path $MayaSource "third_party\llama.cpp")) |
+    Where-Object { (Test-Path (Join-Path $_ "tools\mtmd")) -and (Select-String -Quiet -SimpleMatch '"inkling2"' (Join-Path $_ "src\llama-arch.cpp")) } |
+    Select-Object -First 1
+if (-not $LlamaDir) { Fail "no llama.cpp that knows Inkling 2 (third_party\llama.cpp-b12590, with tools\mtmd) under $MayaSource." }
 if (-not $CudaRoot) {
     $CudaRoot = Get-ChildItem "$env:ProgramFiles\NVIDIA GPU Computing Toolkit\CUDA" -Directory -Filter "v13.*" -ErrorAction SilentlyContinue |
         Sort-Object { [version]($_.Name.TrimStart("v")) } | Select-Object -Last 1 -ExpandProperty FullName
@@ -82,6 +85,7 @@ Write-Host "Maya:  $MayaSource (nemochonk=$HasNemochonk)"
 Write-Host "CUDA:  $CudaRoot ($CudaVersion)"
 Write-Host "MSVC:  $VsPath"
 Write-Host "Cards: $Archs"
+Write-Host "llama: $LlamaDir (for maya-vision)"
 
 # ---- 2. build ---------------------------------------------------------------------
 $EngineBuild = Join-Path $MayaSource "build-accuretta-pkg"
@@ -97,7 +101,7 @@ call "$VcVars" x64 >nul || exit /b 1
 cd /d "$MayaSource"
 cmake -S . -B "$EngineBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMAYA_ENABLE_CUDA=ON -DSTRATA_BUILD_TESTS=OFF -DMAYA_PORTABLE=ON "-DCMAKE_CUDA_ARCHITECTURES=$Archs" "-DCUDAToolkit_ROOT=$CudaRoot" "-DCMAKE_CUDA_COMPILER=$nvcc" || exit /b 2
 cmake --build "$EngineBuild" --target $EngineTargets || exit /b 3
-cmake -S tools/vision -B "$VisionBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DLLAMA_DIR=$LlamaDir" -DMAYA_PORTABLE=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded || exit /b 4
+cmake -S tools/vision -B "$VisionBuild" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DLLAMA_DIR=$LlamaDir" -DMAYA_PORTABLE=ON -DMAYA_VISION_FULL=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded || exit /b 4
 cmake --build "$VisionBuild" --target maya-vision || exit /b 5
 "@ | Set-Content -Encoding ascii $bat
     Invoke-Native { & cmd /c $bat }
@@ -172,6 +176,10 @@ if ($NemochonkExe) {
     if ($ncUsage -notmatch "usage: maya-nemochonk") { Fail "the staged maya-nemochonk.exe didn't start: $ncUsage" }
     Write-Host "maya-nemochonk starts: ok"
 }
+# (a maya-vision without it stops Inkling from loading: that shipped once, in 2026.12.21.1449)
+$visionBytes = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Join-Path $Stage "build-vision\bin\maya-vision.exe")))
+if (-not $visionBytes.Contains("inkling2")) { Fail "the staged maya-vision.exe doesn't know Inkling 2." }
+Write-Host "maya-vision knows Inkling 2: ok"
 $pyTag = "cp" + (& python -c "import sys; print(f'{sys.version_info[0]}{sys.version_info[1]}')")
 $env:PYTHONPATH = (Join-Path $Stage "pylib\common") + ";" + (Join-Path $Stage "pylib\$pyTag")
 Invoke-Native { & python -I -c "import sys; sys.path[:0] = __import__('os').environ['PYTHONPATH'].split(';'); import jinja2, markupsafe, regex; print('python libraries: ok', jinja2.__version__, regex.__version__)" }
@@ -183,6 +191,16 @@ if ($TestModel) {
     Remove-Item -Recurse -Force $tok
 }
 Remove-Item Env:PYTHONPATH
+# The tests above leave Python's cache files, and a compiler writes source paths into a program: both carry the
+# builder's Windows user name (2026.11.24.1643 and 2026.12.21.1449 shipped with it).
+Get-ChildItem $Stage -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+foreach ($f in Get-ChildItem $Stage -Recurse -File | Where-Object { $_.Name -notlike "cublas*" }) {
+    $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($f.FullName))
+    if ($text.IndexOf("\$env:USERNAME\", [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or $text.IndexOf("/$env:USERNAME/", [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        Fail "$($f.Name) contains your Windows user folder: build from a folder outside C:\Users."
+    }
+}
+Write-Host "no user folder in any file: ok"
 
 # ---- 6. manifest and zip ------------------------------------------------------------
 Step "manifest and zip"

@@ -17,7 +17,7 @@ Package it into a single windowed .exe (no console) with PyInstaller:
     pyinstaller --noconfirm --windowed --name Accuretta ^
         --add-data "index.html;." --add-data "accuretta-notch.html;." ^
         --add-data "web;web" --add-data "assets;assets" ^
-        --add-data "ghidra_worker.py;." --add-data "manifest.webmanifest;." ^
+        --add-data "ghidra_worker.py;." --add-data "speech_worker.py;." --add-data "manifest.webmanifest;." ^
         --icon assets/icons/accuretta.ico accuretta_app.py
 
 Note: the bridge serves its static files relative to its own directory. When
@@ -236,7 +236,7 @@ def _read_app_version() -> str:
             return m.group(1)
     except Exception:
         pass
-    return "2.0.9"
+    return "2.1.0"
 
 
 def _build_splash_html(failed: bool = False) -> str:
@@ -352,6 +352,13 @@ class DesktopWindowApi:
         # dialog's buttons, the bridge stopping) or before the app's UI is up.
         self._allow_close = False
         self._app_loaded = False
+        self._microphone_ok = False
+
+    def allow_microphone(self):
+        """The page asked in Accuretta's own words and the user said yes: the
+        window's own popup ("127.0.0.1:8787 wants to ...") has nothing left to ask."""
+        self._microphone_ok = True
+        return True
 
     def close_window(self):
         if self._window is not None:
@@ -407,6 +414,38 @@ def _ask_before_closing(win, api: DesktopWindowApi) -> bool:
 
     threading.Thread(target=ask, daemon=True).start()
     return False
+
+
+def _microphone_answer(api: DesktopWindowApi, kind: str, address: str) -> bool:
+    """True when the window may hand over the microphone without its own popup:
+    the user allowed it in the app, and it is the app's own page that asks."""
+    return (api._microphone_ok and kind == "Microphone"
+            and address.rstrip("/") == f"http://127.0.0.1:{PORT}")
+
+
+def _answer_microphone(win, api: DesktopWindowApi) -> None:
+    """Windows: answer WebView2's microphone question for the app's own page.
+    Everything else (another page, the camera) keeps the window's own popup."""
+    if sys.platform != "win32":
+        return
+    try:
+        from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState
+        from System import Action
+
+        def asked(_sender, args) -> None:
+            if _microphone_answer(api, str(args.PermissionKind), str(args.Uri)):
+                args.State = CoreWebView2PermissionState.Allow
+                # The page asks again after every start, so nothing is kept in the profile.
+                args.SavesInProfile = False
+
+        def attach() -> None:
+            view = win.native.browser.webview
+            view.CoreWebView2.PermissionRequested += asked
+
+        win.native.Invoke(Action(attach))      # WebView2 only talks to the window's thread
+    except Exception as exc:
+        # The window's own popup asks instead.
+        print(f"  microphone: using the window's own question ({type(exc).__name__}: {exc})", flush=True)
 
 
 def _watch_bridge(win, api: DesktopWindowApi) -> None:
@@ -501,7 +540,7 @@ def main() -> int:
             threading.Thread(target=_run_bridge, daemon=True).start()
         else:
             _stage("Already running, connecting", 40)
-        _stage("Getting your workspace ready", 60)
+        _stage("Starting", 60)
         if _wait_ready():
             _stage("Opening", 100)
             # Measure from the splash document's final script, not from Python's
@@ -518,6 +557,7 @@ def main() -> int:
             except Exception:
                 elapsed = time.monotonic() - splash_created_at
             time.sleep(max(0.38, 1.45 - elapsed))
+            _answer_microphone(win, desktop_api)
             win.load_url(f"http://127.0.0.1:{PORT}")
             desktop_api._app_loaded = True
             threading.Thread(target=_watch_bridge, args=(win, desktop_api), daemon=True).start()

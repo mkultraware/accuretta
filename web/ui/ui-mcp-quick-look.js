@@ -113,7 +113,7 @@ window.Acc.sections["mcp-quick-look"] = ({
         return `<i style="width:${Math.max(0.8, t / cap * 100).toFixed(2)}%" title="${esc(s.name)} · ≈${wbFmtTokens(t)} tokens"></i>`;
       }).join("") + `</div>`;
     if (!servers.length) {
-      list.innerHTML = `<p class="mcp-pop-empty"><strong>No MCP servers yet</strong>They give the agent extra tools: a browser, a database, Blender and so on.</p>`;
+      list.innerHTML = `<p class="mcp-pop-empty"><strong>No MCP servers yet</strong>Connect external tools such as browsers, databases and Blender.</p>`;
       return;
     }
     list.innerHTML = servers.map(s => {

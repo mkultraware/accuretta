@@ -13,6 +13,9 @@ import re
 # The same text over and over, word for word, for this many characters (at least
 # four times over): far past any table or list a file really needs.
 _SAME_TEXT_CHARS = 20_000
+# Thinking is never kept, so a stuck thought is stopped sooner. Still far past a name
+# that repeats itself, such as the web address of a project named like its owner.
+THINKING_SAME_TEXT_CHARS = 4_000
 # The same line again and again where only the numbers change ("Item 41", "Item 42").
 # A table of real data looks like that too, so it takes far more than any table.
 _COUNTING_CHARS = 250_000
@@ -41,7 +44,8 @@ def _block_length(text: str, need: int) -> int:
 
 
 class RepeatGuard:
-    def __init__(self) -> None:
+    def __init__(self, same_text_chars: int = _SAME_TEXT_CHARS) -> None:
+        self._same_text_chars = same_text_chars
         self._text = ""
         self._unchecked = 0
         self._uncounted = 0
@@ -54,7 +58,7 @@ class RepeatGuard:
             return False
         self._uncounted += self._unchecked
         self._unchecked = 0
-        if _block_length(self._text, _SAME_TEXT_CHARS):
+        if _block_length(self._text, self._same_text_chars):
             return True
         if self._uncounted < _CHECK_COUNTING_EVERY:
             return False

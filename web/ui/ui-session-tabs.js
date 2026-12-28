@@ -27,6 +27,23 @@ window.Acc.sections["session-tabs"] = ({
     wbRenderContextRow();
     if (wb.ready) wbRefreshGitForChat();
   }
+  // ---- the working sign: one turning square, the same on the tab and in the sidebar ----
+  // Both places are rebuilt often, so the sign's state lives here and not in the page.
+  const signs = new Map(), SIGN_END_MS = 600;
+  function wbSign(id, st) {
+    let s = signs.get(id);
+    if (!s || s.st !== st) signs.set(id, s = { st, from: s?.st || "", at: Math.round(performance.now()) });
+    const ending = !st && s.from === "live" && performance.now() - s.at < SIGN_END_MS;
+    const cls = st || (ending ? "done" : "");
+    return { ending, at: s.at, html: cls ? `<span class="wb-sign ${cls}"${ending ? ` data-at="${s.at}"` : ""} aria-hidden="true"><i></i></span>` : "" };
+  }
+  // Every sign turns on the page's own clock, so a rebuilt one carries on where it was
+  // and the tab and the sidebar move together. An ending one counts from when the work ended.
+  function wbSyncSigns(root) {
+    for (const el of root.querySelectorAll(".wb-sign.live > i, .wb-sign.done > i, [data-at]")) {
+      for (const a of el.getAnimations({ subtree: el.tagName === "I" })) a.startTime = Number(el.dataset.at) || 0;
+    }
+  }
   function wbRenderTabs() {
     const host = $("#wb-tabs");
     if (!host) return;
@@ -52,13 +69,14 @@ window.Acc.sections["session-tabs"] = ({
       const st = needsYou ? "needs-you" : working ? "live" : "";
       const title = c.title && c.title !== "new session" ? c.title : "New session";
       return `<div class="wb-tab${id === state.chatId ? " active" : ""}" role="tab" tabindex="0" aria-selected="${id === state.chatId}" data-id="${esc(id)}" title="${esc(title)}">`
-        + `<span class="wb-mdot${st ? " " + st : ""}"></span>`
+        + wbSign(id, st).html
         + `<span class="wb-tab-title">${esc(title)}</span>`
         + `<button class="wb-tab-close" type="button" tabindex="-1" aria-label="Close ${esc(title)}" title="Close tab"><i class="ph ph-x"></i></button></div>`;
     }).join("");
     if (strip._wbHtml === html) return;
     strip._wbHtml = html;
     strip.innerHTML = html;
+    wbSyncSigns(strip);
     // Scroll the strip itself; scrollIntoView would also scroll (and force a
     // layout of) every scrollable ancestor.
     const active = strip.querySelector(".wb-tab.active");
@@ -85,5 +103,5 @@ window.Acc.sections["session-tabs"] = ({
     if (next && state.chats?.chats?.[next]) await selectChat(next);
     else await newChat();
   }
-  return { wbOnChatSelected, wbRenderTabs, wbCycleTab, wbCloseTab };
+  return { wbOnChatSelected, wbRenderTabs, wbCycleTab, wbCloseTab, wbSign, wbSyncSigns };
 };

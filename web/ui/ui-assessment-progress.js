@@ -53,14 +53,14 @@ window.Acc.sections["assessment-progress"] = ({
   // Confirmed ones count as findings; the rest wait for proof and say so.
   function findingRow(f) {
     const sure = CONFIRMED.has(f.status);
-    return { text: f.title, strong: sure, result: sure ? f.severity : "to confirm",
+    return { text: f.title, strong: sure, result: sure ? f.severity : "unconfirmed",
       tone: sure ? (serious(f) ? "hot" : "") : "warm" };
   }
   function count(card) {
     const all = [...card.findings.values()];
     const sure = all.filter(f => CONFIRMED.has(f.status));
     if (sure.length) card.sum(stepCard.plural(sure.length, "finding"), sure.some(serious) ? "hot" : "");
-    else card.sum(all.length ? `${all.length} to confirm` : "", "warm");
+    else card.sum(all.length ? `${all.length} unconfirmed` : "", "warm");
   }
   function finding(card, result) {
     const f = result?.finding;
@@ -82,8 +82,8 @@ window.Acc.sections["assessment-progress"] = ({
     const found = [...card.findings.values()].sort((a, b) => rank(a) - rank(b));
     const rows = found.slice(0, LIST_MAX).map(findingRow);
     if (found.length > LIST_MAX) rows.push({ text: `And ${found.length - LIST_MAX} more`, result: "in the report" });
-    if (card.access) rows.unshift({ text: "Got in, with proof", strong: true, tone: "hot", result: card.access > 1 ? `${card.access} times` : "" });
-    if (!rows.length) rows.push({ text: "Nothing confirmed" });
+    if (card.access) rows.unshift({ text: "Access confirmed", strong: true, tone: "hot", result: card.access > 1 ? `${card.access} times` : "" });
+    if (!rows.length) rows.push({ text: "No confirmed findings" });
     card.settle([...rows, last], state);
   }
 
@@ -100,10 +100,10 @@ window.Acc.sections["assessment-progress"] = ({
     if (!card) return;
     if (name === "record_finding") { finding(card, result); return; }
     card.finish(stepCard.outcome(name, result), { key: callId, tool: name });
-    if (result?.scope_blocked) card.state("Held back by the rules");
+    if (result?.scope_blocked) card.state("Blocked by scope rules");
     if (name === "rt_generate_report" && result?.mission_status === "closed") {
       const open = Math.max(0, Number(result.unresolved_planned_checks) || 0);
-      settle(card, { text: "Report ready", result: open ? `${stepCard.plural(open, "check")} left open` : "" }, "Report ready");
+      settle(card, { text: "Report ready", result: open ? `${stepCard.plural(open, "check")} unresolved` : "" }, "Report ready");
     }
   }
   function attackRailMission(row, mission) {
@@ -116,14 +116,14 @@ window.Acc.sections["assessment-progress"] = ({
   function attackRailFinalize(row) {
     if (!isAttackRailEnabled(row)) return;
     const card = cardOf(row);
-    if (card && !card.done) settle(card, { text: "Stopped, no report yet" }, "Stopped, no report yet");
+    if (card && !card.done) settle(card, { text: "Stopped before report" }, "Stopped before report");
   }
   function attackRailBreach(row, stage) {
     if (!isAttackRailEnabled(row)) return;
     const card = cardOf(row);
     if (!card) return;
     card.access = Math.max(card.access, parseInt(stage, 10) || 1);
-    card.note("Got in, with proof", { strong: true, tone: "hot", result: "" });
+    card.note("Access confirmed", { strong: true, tone: "hot", result: "" });
   }
   function attackRailNote(row, text) {
     ensureAttackRail(row)?.note(text);

@@ -5,12 +5,12 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["security-overview"] = ({
-  $, $$, api, autoResize, closeSettings, closeUsageStats, createDotBoard, esc, hideToast, loadChats, selectChat, toast,
+  $, $$, api, autoResize, closeSettings, closeUsageStats, createDotBoard, esc, hideToast, loadChats, selectChat, send, toast,
 }) => {
   // How long each source stays on the display: time for its picture, or just for its word
   // when a scan runs on schedule while the page happens to be open.
   const SHOW_MS = 680, WORD_MS = 430;
-  const LEVELS = { low: [1, "Worth a look"], medium: [2, "Check this"], high: [3, "Act now"], critical: [3, "Act now"] };
+  const LEVELS = { low: [1, "Low severity"], medium: [2, "Medium severity"], high: [3, "High severity"], critical: [3, "Critical severity"] };
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let data = null, board = null, pollTimer = null, playTimer = null, wired = false;
   let played = 0, playing = false, wasScanning = false, asked = "", wantShow = false, looked = false;
@@ -69,16 +69,16 @@ window.Acc.sections["security-overview"] = ({
   function sayLine() {
     const n = (data?.alerts || []).length, state = data?.risk?.state;
     if (!n) return data?.risk?.detail || "";
-    if (state === "critical") return n === 1 ? "Look at this now." : "Look at the first one now.";
-    if (state === "elevated") return n === 1 ? "This one needs a decision from you." : "Start with the first one.";
-    return "Nothing urgent, just worth a look.";
+    if (state === "critical") return n === 1 ? "Critical issue found." : "Critical issues found.";
+    if (state === "elevated") return n === 1 ? "1 item needs your attention." : `${n} items need your attention.`;
+    return n === 1 ? "1 low-severity item to review." : `${n} low-severity items to review.`;
   }
   function restingWord() {
     const n = (data?.alerts || []).length, state = data?.risk?.state;
     if (data?.scan?.status === "error") return ["STOPPED", "amber"];
     if (!data?.generated_at) return ["READY", "fg"];
-    if (state === "critical") return ["ACT NOW", "red"];
-    return n ? [`${n} TO CHECK`, state === "elevated" ? "amber" : "fg"] : ["ALL CLEAR", "fg"];
+    if (state === "critical") return ["CRITICAL", "red"];
+    return n ? [`${n} TO REVIEW`, state === "elevated" ? "amber" : "fg"] : ["ALL CLEAR", "fg"];
   }
   function rest(withWave) {
     const [word, tone] = restingWord();
@@ -127,7 +127,7 @@ window.Acc.sections["security-overview"] = ({
     const scan = data?.scan || {}, total = scan.total || Math.max(done, 10);
     const ticks = Array.from({ length: total }, (_, i) =>
       `<i class="${i < done ? (scan.done?.[i]?.ok === false ? "bad" : "on") : waiting && i === done ? "now" : ""}"></i>`).join("");
-    setLine($("#so-say"), esc(label || "Getting ready"));
+    setLine($("#so-say"), esc(label || "Starting scan"));
     const when = $("#so-when");
     if (when) { when._html = ""; when.classList.remove("is-new"); when.innerHTML = `<span class="so-ticks" aria-hidden="true">${ticks}</span><span>${Math.max(1, Math.min(done + (waiting ? 1 : 0), total))} of ${total}</span>`; }
   }
@@ -139,11 +139,11 @@ window.Acc.sections["security-overview"] = ({
     const text = alert.command ? String(alert.detail || "").split("Command: ")[0] : alert.detail;
     return `<div><div class="so-in">
       <span class="so-dots" role="img" aria-label="${words}">${marks}</span>
-      <div><h2>${esc(alert.title || "Something to check")}</h2>${text ? `<p>${esc(text)}</p>` : ""}
+      <div><h2>${esc(alert.title || "Security alert")}</h2>${text ? `<p>${esc(text)}</p>` : ""}
         ${alert.command ? `<code>${esc(alert.command.slice(0, 360))}</code>` : ""}
-        ${alert.opinion ? `<p>Your model says: ${esc(alert.opinion)}</p>` : ""}${from ? `<p>From the chat ${from}</p>` : ""}</div>
-      <div class="so-acts">${alert.server ? '<button type="button" class="is-main" data-act="stop">Stop it</button>' : ""}
-        <button type="button" data-act="ask">Ask a model</button>
+        ${alert.opinion ? `<p>Model assessment: ${esc(alert.opinion)}</p>` : ""}${from ? `<p>Chat: ${from}</p>` : ""}</div>
+      <div class="so-acts">${alert.server ? '<button type="button" class="is-main" data-act="stop">Stop server</button>' : ""}
+        <button type="button" data-act="ask">Investigate</button>
         ${alert.whitelistable ? '<button type="button" data-act="allow">Allow</button>' : ""}</div>
     </div></div>`;
   }
@@ -175,19 +175,18 @@ window.Acc.sections["security-overview"] = ({
 
   // ---------- the rows that unfold ----------
   const none = text => `<p class="so-none">${text}</p>`;
+  const ask = row => (row.id ? `<button type="button" class="so-link" data-ask="${esc(row.id)}" aria-label="Investigate: ${esc(row.title || row.label)}">Investigate</button>` : "");
   const line = (i, main, side = "") => `<div class="so-line" style="--i:${i}"><span>${main}</span><span>${side}</span></div>`;
 
   function knownRow() {
     const known = data?.known || [], allowed = data?.whitelist || [];
     const rows = known.map((row, i) => line(i,
-      `${esc(row.title)}<small>${[row.reason, row.detail].filter(Boolean).map(esc).join(" ")}${row.chat_title ? ` From the chat ${chatLink(row)}` : ""}</small>`,
-      row.server ? `<button type="button" class="so-link" data-stop="${esc(row.id)}">Stop it</button>` : ""));
+      `${esc(row.title)}<small>${[row.reason, row.detail].filter(Boolean).map(esc).join(" ")}${row.chat_title ? ` Chat: ${chatLink(row)}` : ""}</small>`,
+      (row.server ? `<button type="button" class="so-link" data-stop="${esc(row.id)}">Stop server</button>` : "") + ask(row)));
     allowed.forEach((row, i) => rows.push(line(known.length + i,
-      `${esc(String(row.label || "").split(/[\\/]/).pop() || "Allowed")}<small>You allowed this${row.reason ? `: ${esc(row.reason)}` : ""}.</small>`,
-      `<button type="button" class="so-link" data-disallow="${esc(row.id)}">Undo</button>`)));
-    const names = known.slice(0, 2).map(row => row.title), more = rows.length - names.length;
-    if (names[1]) names[1] = names[1].charAt(0).toLowerCase() + names[1].slice(1);
-    return [names.length ? names.join(", ") + (more > 0 ? ` and ${more} more` : "") : plural(rows.length, "thing"), rows.join("") || none("Nothing here yet.")];
+      `${esc(String(row.label || "").split(/[\\/]/).pop() || "Allowed")}<small>Allowed by you${row.reason ? `: ${esc(row.reason)}` : ""}.</small>`,
+      `<button type="button" class="so-link" data-disallow="${esc(row.id)}">Remove</button>`)));
+    return [plural(rows.length, "item"), rows.join("") || none("No items.")];
   }
   function dayChart(rows) {
     const now = Date.now(), hours = Array(24).fill(0);
@@ -198,28 +197,28 @@ window.Acc.sections["security-overview"] = ({
   }
   function dayRow() {
     const rows = data?.timeline || [];
-    if (!rows.length) return ["Quiet", none("Nothing worth writing down.")];
-    return [rows[0].label, dayChart(rows) + rows.map((row, i) => line(i,
-      `${esc(row.label)}${row.count > 1 ? `, ${row.count} times` : ""}${row.chat_title ? `<small>From the chat ${chatLink(row)}</small>` : ""}`,
-      `<time>${esc(stampWords(row.time))}</time>`)).join("")];
+    if (!rows.length) return ["No events", none("No recent events.")];
+    return [plural(rows.length, "event"), dayChart(rows) + rows.map((row, i) => line(i,
+      `${esc(row.label)}${row.count > 1 ? `, ${row.count} times` : ""}${row.chat_title ? `<small>Chat: ${chatLink(row)}</small>` : ""}`,
+      `<time>${esc(stampWords(row.time))}</time>${ask(row)}`)).join("")];
   }
   const WATCH_WORDS = {
-    running: "any time it runs", network: "it uses the network", new_listener: "it starts accepting connections",
-    unsigned: "no known company signed it", outside_hours: "it runs outside set hours",
+    running: "running", network: "using the network", new_listener: "listening for connections",
+    unsigned: "unsigned", outside_hours: "running outside set hours",
   };
   function watchRow() {
     const rows = data?.watchlist || [];
-    const add = '<button type="button" class="so-more" id="btn-watch-add">Watch a program</button>';
-    return [rows.length ? rows.map(row => row.label).join(", ") : "No programs", rows.map((row, i) => line(i,
-      `${esc(row.label || row.process_key)}<small>Tells you when ${esc((row.conditions?.when || ["running"]).map(w => WATCH_WORDS[w] || w).join(", or "))}.</small>`,
-      `<button type="button" class="so-link" data-unwatch="${esc(row.id)}">Stop watching</button>`)).join("")
-      + (rows.length ? "" : none("Pick a program and you'll hear about it when it runs.")) + add];
+    const add = '<button type="button" class="so-more" id="btn-watch-add">Add program</button>';
+    return [rows.length ? rows.map(row => row.label).join(", ") : "None", rows.map((row, i) => line(i,
+      `${esc(row.label || row.process_key)}<small>Alert when: ${esc((row.conditions?.when || ["running"]).map(w => WATCH_WORDS[w] || w).join(", "))}</small>`,
+      `<button type="button" class="so-link" data-unwatch="${esc(row.id)}">Remove</button>`)).join("")
+      + (rows.length ? "" : none("Add a program to get an alert when it runs.")) + add];
   }
   function checkedRow() {
     const rows = data?.coverage || [], ok = rows.filter(row => row.state === "available").length;
     const missing = rows.filter(row => row.state !== "available").map(row => row.label);
-    return [!rows.length ? "Nothing yet" : missing.length ? `Everything but ${missing.join(" and ").toLowerCase()}` : `All ${ok} places`,
-      rows.map((row, i) => line(i, `<span class="so-src"><i class="${row.state === "available" ? "" : esc(row.state)}"></i><span>${esc(row.label || row.source)}${row.note ? `<small>${esc(row.note)}</small>` : ""}</span></span>`)).join("") || none("Scan to see.")];
+    return [!rows.length ? "No scan yet" : missing.length ? `${ok} of ${rows.length} sources, not available: ${missing.join(", ").toLowerCase()}` : `All ${ok} sources`,
+      rows.map((row, i) => line(i, `<span class="so-src"><i class="${row.state === "available" ? "" : esc(row.state)}"></i><span>${esc(row.label || row.source)}${row.note ? `<small>${esc(row.note)}</small>` : ""}</span></span>`)).join("") || none("Run a scan to see the sources.")];
   }
   function showRow(name, [sum, body]) {
     const head = $(`#so-${name}-head`), box = $(`#so-${name}`);
@@ -230,16 +229,16 @@ window.Acc.sections["security-overview"] = ({
 
   function show(animate = false) {
     const scan = data?.scan || {}, failed = scan.status === "error";
-    setLine($("#so-say"), esc(failed ? "The scan stopped before it was done." : sayLine()));
+    setLine($("#so-say"), esc(failed ? "Scan failed" : sayLine()));
     const coverage = data?.coverage || [], ok = coverage.filter(row => row.state === "available").length;
     setLine($("#so-when"), failed ? esc(scan.error || "Try again.")
-      : data?.generated_at ? `Checked ${esc(ago(data.generated_at))}` + (coverage.length ? `, ${ok} of ${coverage.length} places` : "") : "");
+      : data?.generated_at ? `Last scan: ${esc(ago(data.generated_at))}` + (coverage.length ? `, ${ok} of ${coverage.length} sources` : "") : "");
     rest(animate);
     showItems(data?.alerts || [], animate);
     const model = $("#so-model"), byModel = data?.summary?.source === "model";
     if (model) {
       model.hidden = !byModel;
-      model.innerHTML = byModel ? `<b>Your model says</b> ${esc(data.summary.situation || data.summary.headline || "")}` : "";
+      model.innerHTML = byModel ? `<b>Summary</b> ${esc(data.summary.situation || data.summary.headline || "")}` : "";
     }
     const sum = $("#btn-security-analyze");
     if (sum) sum.hidden = byModel || !(data?.alerts || []).length;
@@ -261,8 +260,8 @@ window.Acc.sections["security-overview"] = ({
     const waiting = (data.alerts || []).length, mark = $("#sb-sec-count");
     if (mark) {
       mark.hidden = !waiting;
-      mark.innerHTML = `${waiting}<span class="sr-only"> to check</span>`;
-      mark.parentElement.title = waiting ? `Security overview, ${waiting} to check` : "Security overview";
+      mark.innerHTML = `${waiting}<span class="sr-only"> to review</span>`;
+      mark.parentElement.title = waiting ? `Security overview, ${waiting} to review` : "Security overview";
     }
     const refresh = $("#btn-refresh-security");
     if (refresh) refresh.disabled = scanning;
@@ -281,7 +280,7 @@ window.Acc.sections["security-overview"] = ({
       renderSecurityOverview(next);
       return next;
     } catch (error) {
-      setLine($("#so-say"), "The overview can't be read right now.");
+      setLine($("#so-say"), "Couldn't load the security overview.");
       setLine($("#so-when"), esc(error.message || String(error)));
       return null;
     }
@@ -296,7 +295,7 @@ window.Acc.sections["security-overview"] = ({
       await loadSecurityOverview();
     } catch (error) {
       if (refresh) refresh.disabled = false;
-      tell(`Security scan: ${error.message || error}`, "warn", 4200);
+      tell(`Scan failed: ${error.message || error}`, "warn", 4200);
     }
   }
   // Every button on the page: do it, show the new state, say so.
@@ -306,7 +305,7 @@ window.Acc.sections["security-overview"] = ({
     if (/stop$/.test(path)) button.textContent = "Stopping";
     try {
       const result = await post(path, body);
-      if (!result?.ok) throw new Error(result?.error || "That didn't work.");
+      if (!result?.ok) throw new Error(result?.error || "Action failed. Try again.");
       renderSecurityOverview(result.overview);
       if (done) tell(done, "ok", 2800);
     } catch (error) {
@@ -321,30 +320,32 @@ window.Acc.sections["security-overview"] = ({
     const id = button.closest("[data-id]")?.dataset.id || "", set = button.dataset;
     if (button.classList.contains("so-head")) {
       button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
-    } else if (set.act === "stop" || set.stop) act(button, "/api/security/server/stop", { alert_id: set.stop || id }, "Stopped.");
-    else if (set.act === "allow") act(button, "/api/security/whitelist", { alert_id: id }, "Allowed. You can undo it under Known and fine.");
-    else if (set.act === "ask") openSecurityInvestigation(id, button);
-    else if (set.disallow) act(button, "/api/security/whitelist/remove", { id: set.disallow }, "It will show up again.");
-    else if (set.unwatch) act(button, "/api/security/watchlist/remove", { id: set.unwatch }, "Not watching it any more.");
+    } else if (set.act === "stop" || set.stop) act(button, "/api/security/server/stop", { alert_id: set.stop || id }, "Server stopped.");
+    else if (set.act === "allow") act(button, "/api/security/whitelist", { alert_id: id }, "Allowed. Manage allowed items under No action needed.");
+    else if (set.act === "ask" || set.ask) openSecurityInvestigation(set.ask || id, button);
+    else if (set.disallow) act(button, "/api/security/whitelist/remove", { id: set.disallow }, "Removed from allowed items.");
+    else if (set.unwatch) act(button, "/api/security/watchlist/remove", { id: set.unwatch }, "Removed from watched programs.");
     else if (button.id === "btn-security-analyze") act(button, "/api/security/summarize", {});
     else if (button.id === "btn-watch-add") openSecurityWatchDialog();
     else if (set.chat) { closeSecurityOverview(); selectChat(set.chat); }
   }
 
-  // A chat with the finding in it, so a model can look into it.
+  // A new chat about one row of the page. It starts with the question, so the agent looks into
+  // it right away; with no model chosen the question waits in the message box.
   async function openSecurityInvestigation(alertId, button) {
     if (!alertId || button?.disabled) return;
     const label = button?.textContent;
     if (button) { button.disabled = true; button.textContent = "Opening"; }
     try {
       const chat = await post("/api/chats", { origin: "security", security_alert_id: alertId });
-      if (!chat?.id) throw new Error(chat?.error || "The chat could not be opened.");
+      if (!chat?.id) throw new Error(chat?.error || "Couldn't open the chat.");
       closeSecurityOverview();
       await loadChats();
       await selectChat(chat.id);
-      const input = $("#composer-input");
-      if (input) { input.value = ""; autoResize(input); input.focus(); }
-      tell("The finding is in this chat. Ask what you want to know.", "ok", 2600);
+      if (await send({ prompt: chat.question, mode: "agent" }) === false) {
+        const input = $("#composer-input");
+        if (input && !input.value) { input.value = chat.question; autoResize(input); }
+      }
     } catch (error) {
       tell(error.message || String(error), "warn", 4200);
     } finally {
@@ -364,10 +365,10 @@ window.Acc.sections["security-overview"] = ({
     const one = alerts.length === 1 ? alerts[0] : null;
     window.Acc.notice({
       kind: "ask", key: "security-attention",
-      text: one ? one.title || "Something on this PC to check" : `${alerts.length} things on this PC to check`,
+      text: one ? `Security alert: ${one.title || "review needed"}` : `${alerts.length} new security alerts`,
       acts: [
-        { label: "Show me", run: openSecurityOverview },
-        ...(one ? [{ label: "Ask a model", run: () => { ackSecurityAttention(); openSecurityInvestigation(one.id, null); } }] : []),
+        { label: "View", run: openSecurityOverview },
+        ...(one ? [{ label: "Investigate", run: () => { ackSecurityAttention(); openSecurityInvestigation(one.id, null); } }] : []),
       ],
       onClose: ackSecurityAttention,
     });
@@ -396,8 +397,8 @@ window.Acc.sections["security-overview"] = ({
     const rows = [...new Map((programs || []).map(p => [String(p.name || "").toLowerCase(), p])).values()]
       .filter(p => p.name && (!query || `${p.name} ${p.path || ""}`.toLowerCase().includes(query)));
     list.innerHTML = rows.slice(0, 250).map(p => `<button type="button" role="radio" aria-checked="${picked === p.name}" data-program="${esc(p.name)}">
-        <strong>${esc(p.name)}</strong><span>${esc(p.path || "Part of Windows")}</span></button>`).join("")
-      || `<p class="so-none">${!programs ? "Looking at what is running" : programs.length ? "No running program has that name." : "The running programs can't be read right now."}</p>`;
+        <strong>${esc(p.name)}</strong><span>${esc(p.path || "Windows system process")}</span></button>`).join("")
+      || `<p class="so-none">${!programs ? "Loading running programs" : programs.length ? "No matching programs" : "Couldn't load running programs."}</p>`;
     syncWatchDialog();
   }
   async function openSecurityWatchDialog() {
@@ -429,10 +430,10 @@ window.Acc.sections["security-overview"] = ({
         process_key: `name:${picked.toLowerCase()}`, label: picked, acknowledge_compute: true,
         conditions: { when, ...(when.includes("outside_hours") ? { hours: { start: hour("#watch-from"), end: hour("#watch-to") } } : {}) },
       });
-      if (!result?.ok) throw new Error(result?.error || "It can't be watched right now.");
+      if (!result?.ok) throw new Error(result?.error || "Couldn't add the program.");
       closeSecurityWatchDialog();
       renderSecurityOverview(result.overview);
-      tell(`Watching ${picked}.`, "ok", 2600);
+      tell(`${picked} added to watched programs.`, "ok", 2600);
     } catch (error) {
       tell(error.message || String(error), "warn", 4200);
     }

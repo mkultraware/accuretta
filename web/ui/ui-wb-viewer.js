@@ -96,7 +96,7 @@ window.Acc.sections["wb-viewer"] = ({
     img.alt = name;
     img.className = "wb-image";
     img.onload = () => { banner.innerHTML = head([img.naturalWidth ? `${img.naturalWidth} × ${img.naturalHeight}` : ""]); };
-    img.onerror = () => { banner.className = "doc-preview-banner err"; banner.textContent = "This picture is no longer stored."; };
+    img.onerror = () => { banner.className = "doc-preview-banner err"; banner.textContent = "This image is no longer available."; };
     img.src = url;
     const view = document.createElement("div");
     view.className = "wb-image-view fit";

@@ -40,14 +40,14 @@ class ServerTests(unittest.TestCase):
     def test_a_folder_only_this_pc_can_open_is_fine(self):
         [row] = judge(server(reach="pc"))
         self.assertEqual(row["severity"], "known")
-        self.assertIn("sharing the folder bakery on port 8766", row["title"])
-        self.assertEqual(row["reason"], "Only this PC can open it.")
+        self.assertIn("file server on port 8766: the folder bakery", row["title"])
+        self.assertEqual(row["reason"], "Accessible from this PC only.")
         self.assertEqual((row["chat_id"], row["server"]), ("c1", {"port": 8766, "pid": 4242}))
 
     def test_a_folder_open_to_the_network_is_shown_and_can_be_stopped(self):
         [row] = judge(server())
         self.assertEqual(row["severity"], "low")
-        self.assertEqual(row["title"], "The folder bakery can be opened from your network")
+        self.assertEqual(row["title"], "The folder bakery is shared on your network")
         self.assertEqual(row["server"]["pid"], 4242)
 
     def test_a_folder_with_keys_or_a_whole_personal_folder_matters_more(self):
@@ -55,17 +55,17 @@ class ServerTests(unittest.TestCase):
         [desktop] = judge(server(folder_label="your whole Desktop"))
         self.assertEqual((keys["severity"], desktop["severity"]), ("medium", "medium"))
         self.assertIn(".env", keys["detail"])
-        self.assertTrue(desktop["title"].startswith("Your whole Desktop can be opened"))
+        self.assertTrue(desktop["title"].startswith("Your whole Desktop is shared"))
 
     def test_the_firewall_keeping_others_out_is_fine(self):
         [row] = judge(server(reach="blocked"))
         self.assertEqual(row["severity"], "known")
-        self.assertIn("firewall keeps others out", row["reason"])
+        self.assertIn("Blocked from the network", row["reason"])
 
     def test_a_web_app_under_test_is_only_worth_a_look(self):
         [row] = judge(server(kind="app", command="node vite.js --host"))
         self.assertEqual(row["severity"], "low")
-        self.assertIn("running a web app on port 8766", row["title"])
+        self.assertIn("web app on port 8766", row["title"])
 
     def test_a_tunnel(self):
         tunnel = server(kind="tunnel", name="ngrok", port=0)
@@ -117,7 +117,7 @@ class ServedFolderTests(unittest.TestCase):
             self.assertIn(".env", served.folder_reach(temp, {})[1])
             personal = {os.path.normcase(os.path.normpath(temp)): "Desktop"}
             self.assertEqual(served.folder_reach(temp, personal)[0], "your whole Desktop")
-            self.assertIn("own keys", served.folder_reach(temp, {}, temp)[1])
+            self.assertIn("API keys", served.folder_reach(temp, {}, temp)[1])
 
 
 class FirewallTests(unittest.TestCase):
@@ -169,17 +169,17 @@ class StartupTests(unittest.TestCase):
 
     def test_nothing_that_cannot_run_is_an_alarm(self):
         self.assertEqual(self.one(value="Disabled")["severity"], "known")
-        self.assertIn("leftover", self.one(gone=True)["reason"])
+        self.assertIn("Inactive", self.one(gone=True)["reason"])
 
     def test_new_settled_and_temporary(self):
         self.assertEqual(self.one()["severity"], "low")
         self.assertEqual(self.one(note=noted(8))["severity"], "known")
         self.assertEqual(self.one(note=noted(80), value="C:\\Windows\\Temp\\x.exe")["severity"], "medium")
-        self.assertIn("A model made", self.one(chat_id="c1", chat_title="Setup")["title"])
+        self.assertIn("Agent added", self.one(chat_id="c1", chat_title="Setup")["title"])
 
     def test_a_new_entry_is_named_once_and_not_on_the_first_scan(self):
         data = {"all_entries": [self.item(category="run_key", evidence_score=0)]}
-        self.assertIn("starts by itself", rules.judge_startup(data, noted(), NOW)[0]["title"])
+        self.assertIn("startup program: ", rules.judge_startup(data, noted(), NOW)[0]["title"])
         self.assertEqual(rules.judge_startup(data, noted(baseline=True), NOW), [])
         self.assertEqual(rules.judge_startup(data, noted(2), NOW), [])
 
@@ -199,7 +199,7 @@ class CommandTests(unittest.TestCase):
 
     def test_what_the_user_or_the_job_already_allowed(self):
         self.assertEqual(self.one(self.PULL)["severity"], "high")
-        self.assertEqual(self.one(self.PULL, approved=1)["reason"], "You approved it.")
+        self.assertEqual(self.one(self.PULL, approved=1)["reason"], "Approved by you.")
         self.assertEqual(self.one(self.PULL, assessment=True)["severity"], "known")
         self.assertEqual(self.one(self.PULL, ok=False)["severity"], "medium")
         self.assertEqual(self.one("certutil -urlcache -f https://files.example.com/a.zip a.zip", ok=False)["severity"], "known")
@@ -209,7 +209,7 @@ class CommandTests(unittest.TestCase):
             return "powershell -EncodedCommand " + base64.b64encode(text.encode("utf-16-le")).decode()
         self.assertIsNone(self.one(encoded("Get-ChildItem C:\\work | Sort-Object Name")))
         self.assertEqual(self.one(encoded(self.PULL))["severity"], "high")
-        self.assertIn("hides what it does", self.one("powershell -enc " + "QUJD" * 9 + "/+//")["title"])
+        self.assertIn("hidden or encoded", self.one("powershell -enc " + "QUJD" * 9 + "/+//")["title"])
 
 
 class EventTests(unittest.TestCase):
@@ -231,6 +231,13 @@ class EventTests(unittest.TestCase):
         rows = rules.build_timeline(crash, [started], NOW)
         self.assertEqual([(r["label"], r["count"]) for r in rows], [(started["label"], 1), ("player.exe crashed", 3)])
         self.assertEqual(rows[0]["chat_id"], "c1")
+
+    def test_defender_items_stay_for_a_week_under_recent_events(self):
+        threat = {"label": "Threat blocked by Windows Defender: Example", "time": self.stamp(6 * DAY), "source": "protection"}
+        self.assertEqual([r["label"] for r in rules.build_timeline([], [threat], NOW)], [threat["label"]])
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn("AddDays(-7)", (root / "accuretta/tools/security_facts.py").read_text(encoding="utf-8"))
+        self.assertIn('<span class="so-name">Recent events</span>', (root / "index.html").read_text(encoding="utf-8"))
 
     def test_a_driver_from_temp_and_a_program_from_temp(self):
         def installed(name):
@@ -273,7 +280,7 @@ class ServiceTests(unittest.TestCase):
         service = self.make([old])
         self.assertEqual(self.scan(service)["alerts"], [])
         self.servers.append({**old, "name": "widget", "path": "C:\\Tools\\widget.exe", "pid": 9})
-        self.assertEqual([a["title"] for a in self.scan(service)["alerts"]], ["widget is new and accepts connections"])
+        self.assertEqual([a["title"] for a in self.scan(service)["alerts"]], ["New listening program: widget"])
 
     def test_the_model_adds_words_never_a_severity(self):
         calls = []
@@ -327,7 +334,7 @@ class ServiceTests(unittest.TestCase):
         service.summarizer = lambda kind, evidence: None
         service.model_ready = lambda: False
         self.scan(service)
-        self.assertIn("No model is running", service.summarize_now()["error"])
+        self.assertIn("No model is loaded", service.summarize_now()["error"])
 
     def test_a_server_started_again_after_stop_is_told_again(self):
         row = server(folder_risk="It holds .env, which can contain keys or passwords.")

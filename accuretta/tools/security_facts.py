@@ -335,7 +335,7 @@ def _security_stop_server(port: int, pid: int) -> dict:
     if not row:
         return {"ok": True, "gone": True}
     if row["owner"] != "model" or pid == os.getpid():
-        return {"ok": False, "error": "A model did not start this one, so Accuretta leaves it alone."}
+        return {"ok": False, "error": "This server was not started by the agent and can't be stopped here."}
     started = _proc_create_time(pid)
     taskkill = _trusted_windows_binary("taskkill.exe") if os.name == "nt" else None
     try:
@@ -350,7 +350,7 @@ def _security_stop_server(port: int, pid: int) -> dict:
         if _proc_create_time(pid) != started:
             return {"ok": True}
         time.sleep(0.1)
-    return {"ok": False, "error": "It did not stop."}
+    return {"ok": False, "error": "The server did not stop."}
 
 
 # -- commands, and what the user said to them ------------------------------------------------------

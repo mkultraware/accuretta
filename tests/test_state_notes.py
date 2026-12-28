@@ -8,6 +8,7 @@ one is added only when the text changes, so within a task each request is an
 exact extension of the previous one.
 """
 import json
+import random
 import shutil
 import tempfile
 import unittest
@@ -138,8 +139,13 @@ class StateNotesTests(unittest.TestCase):
     def test_the_safety_net_grows_with_the_context(self):
         limit = bridge._state_note_hard_limit
         self.assertEqual(limit(0), bridge._STATE_NOTE_KEEP_TOKENS)
-        self.assertEqual(limit(32768), bridge._STATE_NOTE_KEEP_TOKENS)
-        self.assertEqual(limit(262144), int(262144 * 0.15))
+        self.assertEqual(limit(8192), bridge._STATE_NOTE_KEEP_TOKENS)
+        # Half the context: a fold comes first at every size (its trigger is
+        # never under half), and takes the notes with it. At 15% a chat of many
+        # messages was read again for its notes alone: 209,000 tokens (2026-12-27).
+        for ctx in (32768, 262144, 400128):
+            self.assertEqual(limit(ctx), ctx // 2)
+            self.assertLessEqual(limit(ctx), bridge._summary_trigger_limit(ctx))
         notes, _, rewrites = self.long_task(40, 0)
         self.assertGreater(rewrites, 0)
         self.assertLess(notes.kept_tokens(), 2 * bridge._STATE_NOTE_KEEP_TOKENS)
@@ -192,6 +198,163 @@ class OnceSectionTests(unittest.TestCase):
         for one in sent:
             self.assertEqual(sum(big in str(m.get("content")) for m in one), 1)
             self.assertIn(big, str(one[-1].get("content")))
+
+
+class NewsOnlyTests(unittest.TestCase):
+    """A note carries what the kept notes don't say yet. Every plan step and
+    every message used to send all of it again: 1,400 tokens, most of them in the
+    prompt already, until the pile was dropped and the chat read again whole."""
+
+    BRIEF = ["=== TASK STATE (unchanged; the notes above still apply) ===\n- active: x"]
+    PINS = "=== PINNED FOR THIS SESSION (facts) ===\n- the port is 8799"
+    GOAL = "=== OBJECTIVE (what this is about) ===\noriginal ask: build it"
+
+    def setUp(self):
+        bridge._CARRIED_STATE_NOTES.clear()
+        self.addCleanup(bridge._CARRIED_STATE_NOTES.clear)
+        self.notes_dir = Path(tempfile.mkdtemp()) / "state_notes"
+        self.addCleanup(shutil.rmtree, self.notes_dir.parent, True)
+        patcher = bridge_patch("_STATE_NOTES_DIR", self.notes_dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def plan(step):
+        return f"=== ACTIVE PLAN (progress) ===\n- active: step {step}"
+
+    @staticmethod
+    def ledger(first, last):
+        return "\n".join(["=== RECENT TOOL LEDGER (outcomes) ==="] + [f"- ok: call {i}" for i in range(first, last + 1)])
+
+    def apply(self, notes, conv, sections, r, brief=BRIEF):
+        return notes.apply(list(conv), HEADER, sections, "user", r, brief=brief, ctx=262144)
+
+    def test_a_plan_step_sends_the_plan_and_the_new_ledger_lines(self):
+        notes, conv = bridge._StateNotes(), [{"role": "user", "content": "do it"}]
+        first = self.apply(notes, conv, [VERIFY, self.PINS, self.plan(1), self.ledger(1, 5), self.GOAL], 0)
+        conv += [asst(1), tool(1)]
+        second = self.apply(notes, conv, [VERIFY, self.PINS, self.plan(2), self.ledger(3, 7), self.GOAL], 1)
+        self.assertEqual(second[:len(first)], first)
+        note = second[-1]["content"]
+        self.assertIn("step 2", note)
+        self.assertEqual([i for i in range(1, 8) if f"call {i}" in note], [6, 7])
+        for old in (VERIFY, "8799", "original ask"):
+            self.assertNotIn(old, note)
+        self.assertIn(token_budget._STATE_NOTE_NEWS_LINE, note)
+
+    def test_an_engagement_keeps_whole_notes(self):
+        # No brief: the mission and its scope go out with every note, as before.
+        notes, conv = bridge._StateNotes(), [{"role": "user", "content": "do it"}]
+        self.apply(notes, conv, [self.PINS, self.plan(1)], 0, brief=None)
+        out = self.apply(notes, conv + [asst(1), tool(1)], [self.PINS, self.plan(2)], 1, brief=None)
+        self.assertIn("8799", out[-1]["content"])
+
+    def test_a_section_that_is_gone_brings_a_whole_note(self):
+        # A finished plan or a removed pin still stands in an older note: only a
+        # whole one says it no longer holds.
+        notes, conv = bridge._StateNotes(), [{"role": "user", "content": "do it"}]
+        self.apply(notes, conv, [VERIFY, self.PINS, self.plan(1)], 0)
+        out = self.apply(notes, conv + [asst(1), tool(1)], [VERIFY, self.plan(1)], 1)
+        self.assertIn(VERIFY, out[-1]["content"])
+        self.assertIn("step 1", out[-1]["content"])
+        self.assertNotIn(token_budget._STATE_NOTE_NEWS_LINE, out[-1]["content"])
+
+    def test_the_ledger_goes_on_where_it_stopped(self):
+        notes = bridge._StateNotes()
+        same = "=== RECENT TOOL LEDGER ===\n" + "\n".join(["- ok: update_plan"] * 16)
+        for before, now, want in [
+                (self.ledger(1, 16), self.ledger(4, 19), [17, 18, 19]),
+                (self.ledger(1, 3), self.ledger(1, 3), []),
+                (self.ledger(1, 16), self.ledger(40, 55), list(range(40, 56)))]:
+            told = [{"body": "", "full": True, "parts": token_budget._note_parts([before])}]
+            texts, urgent, gone = notes._news([now], told)
+            self.assertEqual([int(x.rsplit(" ", 1)[1]) for t in texts for x in t.split("\n")[1:]], want)
+            self.assertFalse(urgent or gone)        # the ledger alone waits for the refresh
+        told = [{"body": "", "full": True, "parts": token_budget._note_parts([same])}]
+        self.assertEqual(notes._news([same], told)[0], [])
+
+    def turn(self, conv, sections_of, n_rounds):
+        conv, notes, sent = [dict(m) for m in conv], bridge._StateNotes("chat-n", carry=True), []
+        for r in range(n_rounds):
+            if r:
+                conv += [asst(len(conv)), tool(len(conv))]
+            sent.append(self.apply(notes, conv, sections_of(r), r))
+        return sent, conv + [{"role": "assistant", "content": "done"}]
+
+    def test_a_new_message_brings_only_what_is_new(self):
+        base = [VERIFY, self.PINS, self.plan(1)]
+        sent1, stored = self.turn([{"role": "user", "content": "first"}], lambda r: base + [self.ledger(1, 1 + r)], 3)
+        sent2, _ = self.turn(stored + [{"role": "user", "content": "second"}],
+                             lambda r: base + [self.ledger(1, 3), self.GOAL], 1)
+        self.assertEqual(sent2[0][:len(sent1[-1])], sent1[-1])
+        note = sent2[0][-1]["content"]
+        self.assertEqual([i for i in range(1, 4) if f"call {i}" in note], [2, 3])
+        self.assertIn("original ask", note)
+        self.assertNotIn("8799", note)
+
+    def test_nothing_new_sends_nothing_and_the_refresh_counts_across_messages(self):
+        every, whole = bridge._STATE_NOTE_REFRESH_EVERY, bridge._STATE_NOTE_FULL_EVERY
+        stored, kinds = [], []
+        for i in range(whole + 2):                   # one-round turns
+            sent, stored = self.turn(stored + [{"role": "user", "content": f"message {i}"}], lambda r: [VERIFY], 1)
+            tail = sent[0][-1]["content"]
+            kinds.append("whole" if VERIFY in tail else "brief" if "TASK STATE" in tail else "")
+        self.assertEqual([i for i, k in enumerate(kinds) if k == "whole"], [0, whole])
+        self.assertEqual([i for i, k in enumerate(kinds) if k == "brief"], list(range(every, whole, every)))
+
+    def test_a_file_from_an_older_version_still_only_adds(self):
+        sent1, stored = self.turn([{"role": "user", "content": "first"}], lambda r: [VERIFY, self.PINS], 2)
+        bridge._CARRIED_STATE_NOTES.clear()
+        path = self.notes_dir / "chat-n.json"
+        row = json.loads(path.read_text(encoding="utf-8"))
+        for note in row["notes"]:
+            del note["parts"]
+        path.write_text(json.dumps(row), encoding="utf-8")
+        sent2, _ = self.turn(stored + [{"role": "user", "content": "second"}], lambda r: [VERIFY, self.PINS], 1)
+        self.assertEqual(sent2[0][:len(sent1[-1])], sent1[-1])
+        self.assertIn("8799", sent2[0][-1]["content"])        # unknown what it was told: a whole note
+
+    def test_whatever_happens_the_newest_text_of_every_section_is_in_the_prompt(self):
+        rng = random.Random(20261228)
+        for _ in range(60):
+            conv, notes, before = [{"role": "user", "content": "start"}], bridge._StateNotes("chat-n", carry=True), []
+            bridge._CARRIED_STATE_NOTES.clear()
+            state, calls = {"plan": 0, "pins": 0, "goal": 0, "skill": 0}, 1
+            for r in range(60):
+                kept = True
+                what = rng.random()
+                if r and what < 0.12:               # a new message, maybe after a restart
+                    conv = [dict(m) for m in conv] + [{"role": "assistant", "content": "done"},
+                                                      {"role": "user", "content": f"message {r}"}]
+                    if what < 0.04:
+                        bridge._CARRIED_STATE_NOTES.clear()
+                    notes = bridge._StateNotes("chat-n", carry=True)
+                elif r and what < 0.16 and len(conv) > 8:     # folded, or an old message edited
+                    cut, kept = rng.randrange(1, len(conv) - 4), False
+                    conv = [{"role": "user", "content": f"summary {r}"}] + conv[cut:]
+                elif r:
+                    conv, calls = conv + [asst(r), tool(r)], calls + 1
+                for key in state:
+                    if rng.random() < 0.15:
+                        state[key] = rng.randrange(4)         # 0: the section is not there
+                sections = [VERIFY] + [t for t in (
+                    state["skill"] and f"=== ACTIVE SKILL: s{state['skill']} ===\nrule",
+                    state["pins"] and f"=== PINNED FOR THIS SESSION ===\n- fact {state['pins']}",
+                    state["plan"] and self.plan(state["plan"]),
+                    self.ledger(max(1, calls - 15), calls),
+                    state["goal"] and f"=== OBJECTIVE ===\ncurrent task: {state['goal']}") if t]
+                out = self.apply(notes, conv, sections, r)
+                if kept:
+                    self.assertEqual(out[:len(before)], before)       # nothing sent earlier changed
+                before = out
+                text = "\n".join(str(m["content"]) for m in out)
+                for s in sections:
+                    if s.startswith("=== RECENT"):
+                        continue
+                    self.assertIn(s, text)
+                    if not s.startswith("=== ACTIVE SKILL"):          # and none after it is older
+                        head = s.split("\n")[0]
+                        self.assertEqual(text.rfind(head), text.rfind(s))
 
 
 class CarriedNotesTests(unittest.TestCase):

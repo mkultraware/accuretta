@@ -29,25 +29,36 @@ UPDATE = "_head_update"       # on a user message: what changed with it
 _NONE = "none"
 
 
-def hold_prompt_head(chat: dict, device: str = "", project: str = "", rules: tuple = ("", "")) -> dict:
+def hold_prompt_head(chat: dict, device: str = "", project: str = "", rules: tuple = ("", ""),
+                     memory: tuple = ("", ""), recall=None) -> dict:
     """The date, device block, project paragraph and project instructions for
     this chat's system prompt, and the note on its newest message when one of
     them differs from what the model was told last. `rules` is project_rules():
-    the text and the id that tells whether the files changed. Call it with the
+    the text and the id that tells whether the files changed. `memory` is
+    memory_prompt(): the saved notes this chat starts with, and the preferences
+    among them, which are told again when they change. `recall` gives the line on
+    earlier chats for a first message (past_chats.recall_hint). Call it with the
     new message already in the chat, save after."""
     t = time.localtime()
     now = {"date": time.strftime("%A, %B %d, %Y", t), "iso": time.strftime("%Y-%m-%d", t),
            "device": str(device or ""), "project": str(project or ""),
-           "rules": str(rules[0] or ""), "rules_id": str(rules[1] or "")}
+           "rules": str(rules[0] or ""), "rules_id": str(rules[1] or ""),
+           "memory": str(memory[0] or ""), "prefs": str(memory[1] or "")}
     msgs = chat.get("messages") or []
     last = msgs[-1] if msgs and isinstance(msgs[-1], dict) and msgs[-1].get("role") == "user" else None
     held = chat.get(HELD)
+    if isinstance(held, dict):
+        for k in ("memory", "prefs"):       # a chat from before 2026-12-27
+            held.setdefault(k, now[k])
     if (len(msgs) < 2 or not isinstance(held, dict)
             or not all(isinstance(held.get(k), str) for k in now)):
         # A chat's first message, or one from before this: it starts here.
         chat[HELD] = now
         if last is not None:
             last.pop(UPDATE, None)
+            hint = recall(last.get("content")) if recall and len(msgs) < 2 else ""
+            if hint:
+                last[UPDATE] = {"recall": hint}
         return dict(now)
     # What the model was told last, in the part of the chat it still reads: an
     # update folded into the summary is gone, and is told again if it still holds.
@@ -57,7 +68,7 @@ def hold_prompt_head(chat: dict, device: str = "", project: str = "", rules: tup
         if m is not last and isinstance(m, dict) and isinstance(m.get(UPDATE), dict):
             told.update(m[UPDATE])
     changed = {k: now[k] for k in ("date", "device") if now[k] and now[k] != told.get(k)}
-    for k in ("project", "rules_id"):
+    for k in ("project", "rules_id", "prefs"):
         value = now[k] or _NONE
         if value != (told.get(k) or _NONE):
             changed[k] = value
@@ -88,6 +99,7 @@ def carry_head_update(chat: dict, gone: list, start: int) -> None:
     for m in gone or ():
         if isinstance(m, dict) and isinstance(m.get(UPDATE), dict):
             told.update(m[UPDATE])
+    told.pop("recall", None)                # it was about the first message
     if not told:
         return
     for m in (chat.get("messages") or [])[start:]:
@@ -114,6 +126,12 @@ def head_update_text(update: dict) -> str:
         lines.append("These project instructions replace any earlier ones:\n" + str(update["rules"]))
     elif update.get("rules_id") == _NONE:
         lines.append("The earlier project instructions (AGENTS.md) no longer apply.")
+    if update.get("prefs") == _NONE:
+        lines.append("The user removed their standing preferences.")
+    elif update.get("prefs"):
+        lines.append("The user's standing preferences changed. These replace the earlier ones:\n" + str(update["prefs"]))
+    if update.get("recall"):
+        lines.append(str(update["recall"]))
     return ("\n\n[automatic update from the app, not written by the user]\n" + "\n".join(lines)) if lines else ""
 
 

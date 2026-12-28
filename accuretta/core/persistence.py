@@ -117,6 +117,19 @@ def _file_stamp(path: Path, name: Path | None = None) -> tuple:
     return (str(name or path), st.st_mtime_ns, st.st_size)
 
 
+def _replace_file(tmp: Path, path: Path) -> None:
+    """Put the new file in place. Windows refuses while anything has the old one
+    open (a virus scanner, a backup), and those let go within moments."""
+    for pause in (0.02, 0.05, 0.1, 0.2, 0.4, None):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if pause is None:
+                raise
+            time.sleep(pause)
+
+
 def _write_json_atomic_unlocked(path: Path, value: Any) -> tuple:
     """Write the file and return its stamp (see _file_stamp)."""
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -135,7 +148,7 @@ def _write_json_atomic_unlocked(path: Path, value: Any) -> tuple:
         except Exception:
             pass
     stamp = _file_stamp(tmp, name=path)   # a rename keeps the time and size
-    tmp.replace(path)
+    _replace_file(tmp, path)
     return stamp
 
 

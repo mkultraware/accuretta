@@ -182,7 +182,7 @@
   );
 
   // ---------- chat link autolinker + hover preview ----------
-  const { autolinkChatHtml } = Acc.sections["autolinker"]({ state });
+  const { autolinkChatHtml } = Acc.sections["autolinker"]();
 
   // ---- hover popover -----------------------------------------------------
   const { highlightHTML } = Acc.sections["hover-popover"]({ esc, state });
@@ -245,7 +245,7 @@
       $, api, app, applyMobileTab: (...args) => applyMobileTab(...args),
       autoResize: (...args) => autoResize(...args),
       closeSecurityOverview: (...args) => closeSecurityOverview(...args),
-      confirmModal: (...args) => confirmModal(...args), esc, foldBoundaryVisibleIdx,
+      confirmModal: (...args) => confirmModal(...args), currentClientHint, esc, foldBoundaryVisibleIdx,
       isMobile, isNarrowShell, isRenderedMessage,
       leaveWelcome: (...args) => leaveWelcome(...args), loadChats,
       loadVersions: (...args) => loadVersions(...args),
@@ -273,7 +273,7 @@
 
   // ---------- session-scoped desktop kill switch ----------
   const {
-    refreshSessionDesktopState, toggleSessionDesktop, confirmModal, deleteChat,
+    refreshSessionDesktopState, toggleSessionDesktop, confirmModal, deleteChat, forgetChat,
   } = Acc.sections["desktop-kill-switch"](
     {
       $, esc, loadChats, newChat, renderChatList: (...args) => renderChatList(...args), selectChat,
@@ -332,8 +332,9 @@
       wbPaletteFiles: (...args) => wbPaletteFiles(...args), wbReplyLine: (...args) => wbReplyLine(...args),
       wbRenderTabs: (...args) => wbRenderTabs(...args),
       wbSaveCollapsedGroups: (...args) => wbSaveCollapsedGroups(...args),
-      wbShortTime: (...args) => wbShortTime(...args),
+      wbShortTime: (...args) => wbShortTime(...args), wbSign: (...args) => wbSign(...args),
       wbSyncCollapseAll: (...args) => wbSyncCollapseAll(...args),
+      wbSyncSigns: (...args) => wbSyncSigns(...args),
     }
   );
 
@@ -465,6 +466,9 @@
   // ---------- parts of a reply open and fold without a jump ----------
   Acc.sections["steady"]({ $, state });
 
+  // ---------- your message is as wide as its longest line ----------
+  Acc.sections["bubble-fit"]();
+
   // ---------- the model's words under the step they are about ----------
   const {
     stepIsNote, fitsNote, addNote, paintWorkNote, endWorkNote, resetWorkNote,
@@ -572,7 +576,7 @@
     {
       $, $$, api, autoResize: (...args) => autoResize(...args),
       closeSettings: (...args) => closeSettings(...args), closeUsageStats, createDotBoard, esc,
-      hideToast, loadChats, selectChat, toast,
+      hideToast, loadChats, selectChat, send, toast,
     }
   );
 
@@ -668,7 +672,7 @@
       appendSandboxText: (...args) => appendSandboxText(...args), attackRailFinalize,
       collapseWorkBlock, decidedApprovals, ensureCompactionRow, ensureSkillSaveRow, esc,
       finalizeToolGroup, finishCompactionRow, finishSkillSaveRow, foldBoundaryVisibleIdx,
-      handleEvent, isRenderedMessage, leaveWelcome, loadChats,
+      forgetChat, handleEvent, isRenderedMessage, leaveWelcome, loadChats,
       loadMemories: (...args) => loadMemories(...args), loadModels, loadSecurityOverview,
       loadSettings, loadSkills: (...args) => loadSkills(...args), loadWorkspace, mcpConnectEvent,
       openRequestedChat,
@@ -1013,7 +1017,7 @@
 
   // ---- session tabs ----
   const {
-    wbOnChatSelected, wbRenderTabs, wbCycleTab, wbCloseTab,
+    wbOnChatSelected, wbRenderTabs, wbCycleTab, wbCloseTab, wbSign, wbSyncSigns,
   } = Acc.sections["session-tabs"](
     {
       $, WB_TABS_KEY, esc, newChat, selectChat, state, wb,
@@ -1359,6 +1363,10 @@
       renderCtxGauge();
     }
   }, 3000);
+
+  // ---- talk instead of typing ----
+  // An app that was running before this file existed doesn't serve it until it restarts.
+  if (Acc.sections.speech) Acc.sections["speech"]({ $, esc, state, toast });
 
   // ---- first-run setup ----
   Acc.sections["setup"]({

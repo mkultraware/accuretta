@@ -400,6 +400,27 @@ class ContinuityNoteTests(unittest.TestCase):
         self.assertNotIn("goal: the checkup", shown)
         self.assertIn("goal: the checkup", hidden)
 
+    def test_facts_the_same_note_already_shows_are_not_said_twice(self):
+        # The ledger, pins and plan sections stand right above this one.
+        call = {"tool": "edit_file", "status": "ok", "target": "C:\\w\\a.py", "detail": ""}
+        failed = {"tool": "run_python", "status": "exit 1", "target": "", "detail": "boom"}
+        earlier = dict(call, target="C:\\w\\earlier.py")
+        plan = [{"title": "test it", "status": "active"}]
+        state = bridge._build_continuity_state(
+            {"pins": ["port 8799"], "mission": {"target": "lab.local"},
+             "verification_debt": [{"path": "C:\\w\\a.py", "status": "unchecked", "via": "edit_file"}]},
+            activity=[earlier, call, failed], plan=plan)
+        alone = bridge._render_continuity_state(state, 129024)
+        for fact in ("earlier.py", "completed (tool-backed): edit_file: C:\\w\\a.py", "boom", "port 8799", "test it"):
+            self.assertIn(fact, alone)
+        text = bridge._render_continuity_state(state, 129024, beside=bridge._build_continuity_state(
+            {"pins": ["port 8799"]}, activity=[call, failed], plan=plan))
+        for fact in ("completed (tool-backed): edit_file: C:\\w\\a.py", "boom", "port 8799", "test it"):
+            self.assertNotIn(fact, text)
+        # What only this section knows stays: an older call, the scope, unverified files.
+        for fact in ("earlier.py", "lab.local", "verification required: C:\\w\\a.py"):
+            self.assertIn(fact, text)
+
     def test_unverified_files_list_the_latest_few(self):
         text = bridge._render_continuity_state(self.state(), 129024)
         self.assertIn("Unverified files: 12", text)
@@ -410,7 +431,7 @@ class ContinuityNoteTests(unittest.TestCase):
 class BriefRefreshTests(unittest.TestCase):
     HEADER = "[task state]"
     FULL = ["=== ACTIVE PLAN ===\n- active: step two", "=== STRUCTURED CONTINUITY ===\n" + "x " * 1500]
-    BRIEF = ["=== TASK STATE (unchanged; the full note above still applies) ===\n- active: step two"]
+    BRIEF = ["=== TASK STATE (unchanged; the notes above still apply) ===\n- active: step two"]
 
     def run_rounds(self, n, brief):
         notes = bridge._StateNotes()
@@ -441,7 +462,7 @@ class BriefRefreshTests(unittest.TestCase):
         bodies = [m["content"] for m in sent[-1] if self.HEADER in str(m.get("content"))]
         self.assertTrue(all("STRUCTURED CONTINUITY" in b for b in bodies))
 
-    def test_changed_note_is_sent_whole(self):
+    def test_changed_note_carries_what_changed(self):
         notes = bridge._StateNotes()
         conv = [{"role": "user", "content": "do it"}]
         notes.apply(list(conv), self.HEADER, self.FULL, "user", 0, brief=self.BRIEF)
@@ -450,8 +471,10 @@ class BriefRefreshTests(unittest.TestCase):
                  {"role": "tool", "tool_call_id": "c1", "content": "r1"}]
         changed = ["=== ACTIVE PLAN ===\n- active: step three", self.FULL[1]]
         out = notes.apply(list(conv), self.HEADER, changed, "user", 1, brief=self.BRIEF)
-        self.assertIn("STRUCTURED CONTINUITY", out[-1]["content"])
         self.assertIn("step three", out[-1]["content"])
+        # The rest is still there, once, in the note above.
+        self.assertNotIn("STRUCTURED CONTINUITY", out[-1]["content"])
+        self.assertEqual(sum("STRUCTURED CONTINUITY" in str(m["content"]) for m in out), 1)
 
 
 class NoThinkPrefillTests(unittest.TestCase):

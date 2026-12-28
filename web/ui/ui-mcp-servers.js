@@ -107,7 +107,7 @@ window.Acc.sections["mcp-servers"] = ({
   const MCP_UNSANDBOXED_WARNING = `<div class="mcp-warn" role="note"><i class="ph ph-warning" aria-hidden="true"></i><div>`
     + `<strong>This server's browser isn't sandboxed</strong>`
     + `<p>It runs with <code>--no-sandbox</code>, so every page it opens has the same access to this PC as you do. `
-    + `A malicious or hacked site that exploits a browser bug could then read or change your files, take saved logins and API keys, and run programs, `
+    + `A malicious site that exploits a browser vulnerability could read or change your files, steal saved credentials and run programs, `
     + `instead of being stuck inside the browser. Pages the agent visits on its own are the riskiest.</p>`
     + `<p>Remove <code>--no-sandbox</code> from its arguments unless it runs inside a container or VM that needs it.</p></div></div>`;
   function wbMcpRenderStatus() {
@@ -131,7 +131,7 @@ window.Acc.sections["mcp-servers"] = ({
     const isNew = mcpUi.selected === "__new";
     if (!s && !isNew) {
       box.innerHTML = `<div class="mcp-empty"><i class="ph ph-plugs" aria-hidden="true"></i><strong>No MCP servers yet</strong>`
-        + `<p>MCP servers give the agent extra tools: a browser, a database, Blender, an OSINT API and so on. Add one by its command, paste its setup from its README, or just ask the agent in a chat, like “add the Stripe MCP”.</p>`
+        + `<p>Connect external tools such as browsers, databases and Blender. Add a server by command, paste its configuration, or ask the agent, for example “add the Stripe MCP”.</p>`
         + (data.can_edit === false ? "" : `<button type="button" class="btn accent sm" data-mcp="new"><i class="ph ph-plus"></i>Add server</button>`) + `</div>`;
       return;
     }
@@ -145,7 +145,7 @@ window.Acc.sections["mcp-servers"] = ({
       + (canEdit ? "" : `<p class="mcp-note"><i class="ph ph-lock-simple"></i>Servers can only be changed on the machine running Accuretta.</p>`)
       + `<div class="mcp-status-slot">${wbMcpStatusHtml(s)}</div>`
       + (isNew && mcpUi.paste
-        ? `<label class="mcp-field"><span>Setup from the server's README</span><textarea class="mcp-input mcp-paste" name="paste" rows="10" spellcheck="false" placeholder='{\n  "mcpServers": {\n    "playwright": {\n      "command": "npx",\n      "args": ["@playwright/mcp@latest"]\n    }\n  }\n}'></textarea><small>A JSON block, a command like npx -y @vendor/server, a claude mcp add line or the server's URL. Several servers at once are fine; a name that already exists is replaced, keeping its saved keys.</small></label>`
+        ? `<label class="mcp-field"><span>Setup from the server's README</span><textarea class="mcp-input mcp-paste" name="paste" rows="10" spellcheck="false" placeholder='{\n  "mcpServers": {\n    "playwright": {\n      "command": "npx",\n      "args": ["@playwright/mcp@latest"]\n    }\n  }\n}'></textarea><small>A JSON block, a command like npx -y @vendor/server, a claude mcp add line or the server's URL. Multiple servers are supported. An existing server with the same name is replaced and keeps its saved keys.</small></label>`
         : `<label class="mcp-field"><span>Name</span><input class="mcp-input" name="name" value="${esc(s?.name || "")}" placeholder="playwright" spellcheck="false" maxlength="40" required${ro}><small>Tools show up as mcp_&lt;name&gt;_&lt;tool&gt;. Letters, numbers, - and _.</small></label>`
         + `<label class="mcp-field"><span>Command</span><input class="mcp-input mono" name="command" value="${esc(s?.command || "")}" placeholder="npx" spellcheck="false" required${ro}><small>The program that starts the server, like npx, uvx, python or a full path.</small></label>`
         + `<label class="mcp-field"><span>Arguments</span><textarea class="mcp-input mono" name="args" rows="3" spellcheck="false" placeholder="-y&#10;@playwright/mcp@latest"${ro}>${esc((s?.args || []).join("\n"))}</textarea><small>One per line.</small></label>`

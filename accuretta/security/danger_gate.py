@@ -52,13 +52,13 @@ def _danger_gate(text: str, title: str, *, code: str = "", target: str = "host")
     level, why = hit
     if level == "block":
         _log_gate_decision({"kind": "security"}, {"status": "blocked"}, 0.0, reason=why)
-        return {"error": (f"refused: this {why}. Accuretta never does this for an agent; "
-                          "run it yourself if you truly mean to."),
+        return {"error": (f"refused: this {why}. This action is always blocked for agents; "
+                          "run it yourself if it is intended."),
                 "blocked": True, "not_executed": True, "executed": False}
     approval = request_approval(
         title=title, command=text,
         details={"kind": "security_change", "critical": True, "target": target,
-                 "critical_note": f"This {why}. It never auto-approves: press and HOLD to confirm.",
+                 "critical_note": f"This {why}. Press and hold to confirm.",
                  "soft_reasons": [why]},
     )
     if approval.get("decision") != "approve":

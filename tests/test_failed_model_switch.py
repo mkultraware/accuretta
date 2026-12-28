@@ -180,9 +180,10 @@ class FailedSwitchRestoresSettingsTests(unittest.TestCase):
 
         class FakeLlama:
             running = False
+            loaded = ""
 
             def loaded_model(self):
-                return ""
+                return self.loaded
 
             def is_running(self):
                 return self.running
@@ -231,6 +232,31 @@ class FailedSwitchRestoresSettingsTests(unittest.TestCase):
         self.assertEqual(after["model_path"], self.qwen)
         for key, value in self.QWEN_SETUP.items():
             self.assertEqual(after[key], value, key)
+
+    def _page_names_the_target_first(self):
+        # loadModelByPath saves the pick, then asks for the load.
+        s = bridge.get_settings()
+        s.update({"model_path": self.inkling, "model": "inkling"})
+        bridge.save_json(bridge.SETTINGS_FILE, s)
+
+    def test_the_next_start_does_not_try_the_failed_model_again(self):
+        # 2026-12-25: a file that can't run alone was picked, the load failed, and
+        # settings kept its name with the previous model's context and projector.
+        for still_up in (False, True):
+            with self.subTest(previous_still_running=still_up):
+                self._page_names_the_target_first()
+                self.llama.loaded, self.llama.running = self.qwen, still_up
+                self._switch()
+                after = bridge.get_settings()
+                self.assertEqual((after["model_path"], after["model"]), (self.qwen, "qwen"))
+                for key, value in self.QWEN_SETUP.items():
+                    self.assertEqual(after[key], value, key)
+
+    def test_a_first_model_that_fails_keeps_its_name(self):
+        # Nothing ran before, so there is nothing to go back to.
+        self._page_names_the_target_first()
+        self._switch()
+        self.assertEqual(bridge.get_settings()["model_path"], self.inkling)
 
     def test_a_model_still_loading_is_left_alone(self):
         # Timed out but alive: the target may still come up with its own tune.

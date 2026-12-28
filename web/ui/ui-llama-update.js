@@ -14,7 +14,7 @@ window.Acc.sections["llama-update"] = ({ api, confirmModal, refreshModels, toast
 
   function progressText(job) {
     switch (job.status) {
-      case "checking": return "Looking up the newest llama.cpp…";
+      case "checking": return "Checking for updates…";
       case "downloading": {
         const pct = job.bytes_total ? Math.floor((100 * (job.bytes_written || 0)) / job.bytes_total) : 0;
         return `Downloading ${job.release || "llama.cpp"}… ${pct}%${job.speed ? ` · ${job.speed}` : ""}`;
@@ -48,14 +48,14 @@ window.Acc.sections["llama-update"] = ({ api, confirmModal, refreshModels, toast
       : st.available ? `Update to ${st.latest}` : "Check for update";
     let text = "";
     if (running) text = progressText(job);
-    else if (!st.supported) text = "Updating from the app works on Windows.";
+    else if (!st.supported) text = "In-app updates are available on Windows only.";
     else if (st.offline) text = "Offline mode is on.";
-    else if (!st.path) text = "No llama.cpp found. The setup downloads one.";
+    else if (!st.path) text = "llama.cpp not found. Open First-run setup to install it.";
     else if (["done", "failed", "up_to_date"].includes(job.status) && job.message) text = job.message;
     else if (st.check_error) text = `Couldn't check for updates: ${st.check_error}`;
-    else if (st.available) text = `${st.latest} is out. Updating tests it first and keeps your current build`
-      + (st.folder ? ` beside it. It goes into ${st.folder}.` : " if your model doesn't start on it.");
-    else if (st.latest) text = "This is the newest llama.cpp.";
+    else if (st.available) text = `${st.latest} is available. Your current build is kept`
+      + (st.folder ? ` as a backup next to ${st.folder}.` : " as a backup.");
+    else if (st.latest) text = "llama.cpp is up to date.";
     hint.textContent = text;
     hint.classList.toggle("err", job.status === "failed" && !running);
   }
@@ -96,16 +96,16 @@ window.Acc.sections["llama-update"] = ({ api, confirmModal, refreshModels, toast
     if (RUNNING.has(st.job?.status)) { watchJob(); return; }
     if (!st.available) {
       toast(st.check_error ? `Couldn't check for updates: ${st.check_error}`
-        : st.latest ? `llama.cpp is up to date (${st.latest}).` : "Couldn't find a newer llama.cpp.",
+        : st.latest ? `llama.cpp is up to date (${st.latest}).` : "No newer llama.cpp version found.",
       st.check_error ? "warn" : "info", 5000, "llama-update");
       return;
     }
     const size = st.download_mb ? ` (about ${Math.round(st.download_mb)} MB)` : "";
     const ok = await confirmModal({
       title: `Update llama.cpp to ${st.latest}?`,
-      message: `This downloads the official ${st.latest} build${size}, tests it, and restarts your model on it `
-        + "once any reply in progress has finished. If your model doesn't start on it, your current build comes back."
-        + (st.folder ? ` It goes into ${st.folder}, and your current build is kept in a folder beside it.` : ""),
+      message: `This downloads the official ${st.latest} build${size}, tests it, and restarts your model `
+        + "after the current reply finishes. If the model fails to start, the current build is restored."
+        + (st.folder ? ` It is installed in ${st.folder}. The current build is backed up next to it.` : ""),
       confirmText: "Update",
       icon: "ph-arrow-circle-up",
     });

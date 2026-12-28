@@ -37,8 +37,8 @@ window.Acc.sections["exposure-rail"] = ({ stepCard }) => {
     if (name !== "scan_js_secrets" || !isFrontendSecretAudit(row)) return;
     const card = ensureSecretRail(row);
     if (!card) return;
-    card.start({ text: "Reading scripts, chunks and source maps" }, { tool: name });
-    card.state("Reading the site's scripts");
+    card.start({ text: "Scanning scripts and source maps" }, { tool: name });
+    card.state("Scanning scripts");
   }
   // The list can hold uncertain ones too: only files with a real key are named.
   const SURE = new Set(["verified_structure", "high_confidence"]);
@@ -54,7 +54,7 @@ window.Acc.sections["exposure-rail"] = ({ stepCard }) => {
     const card = ensureSecretRail(row);
     if (!card || card.done) return;
     if (!result || result.error) {
-      card.settle([{ text: "The scan didn't finish", result: "no result", tone: "warm" }], "Incomplete");
+      card.settle([{ text: "Scan failed", result: "no result", tone: "warm" }], "Incomplete");
       return;
     }
     const n = (value) => Math.max(0, Number(value) || 0);
@@ -63,20 +63,20 @@ window.Acc.sections["exposure-rail"] = ({ stepCard }) => {
     const files = n(result.files_scanned);
     const endpoints = n(result.endpoint_count);
     const rows = [keys
-      ? { text: "Keys anyone can read", result: fileNames(result.findings) || String(keys), tone: "hot", strong: true }
+      ? { text: "Exposed keys", result: fileNames(result.findings) || String(keys), tone: "hot", strong: true }
       : { text: "No exposed keys" }];
-    if (maybe) rows.push({ text: "Possible keys to check yourself", result: String(maybe), tone: "warm" });
+    if (maybe) rows.push({ text: "Possible keys (unverified)", result: String(maybe), tone: "warm" });
     const extra = (text, value, tone) => { if (n(value)) rows.push({ text, result: String(n(value)), tone }); };
-    extra("Public ids, meant to be seen", result.public_identifier_count);
-    extra("Source files rebuilt from maps", result.source_map_reconstruction?.recovered_file_count);
-    extra("Files that didn't load", Array.isArray(result.fetch_errors) ? result.fetch_errors.length : 0, "warm");
+    extra("Public identifiers", result.public_identifier_count);
+    extra("Source files recovered from source maps", result.source_map_reconstruction?.recovered_file_count);
+    extra("Files that failed to load", Array.isArray(result.fetch_errors) ? result.fetch_errors.length : 0, "warm");
     rows.push(endpoints
       ? { text: `Endpoints mapped, from ${stepCard.plural(files, "file")}`, result: String(endpoints) }
-      : { text: "Files read", result: String(files) });
+      : { text: "Files scanned", result: String(files) });
     card.sum(keys ? stepCard.plural(keys, "exposed key") : "", "hot");
-    card.settle(rows, keys ? stepCard.plural(keys, "exposed key") : maybe ? `${maybe} to check` : "No exposed keys");
+    card.settle(rows, keys ? stepCard.plural(keys, "exposed key") : maybe ? `${maybe} to review` : "No exposed keys");
   }
-  const stop = (card) => card.settle([{ text: "Stopped before the scan finished", result: "no result" }], "Stopped");
+  const stop = (card) => card.settle([{ text: "Scan stopped", result: "no result" }], "Stopped");
   function secretRailMission(row, mission) {
     if (!row || mission?.engagement !== "frontend_secrets") return;
     row._rtEngagement = "frontend_secrets";

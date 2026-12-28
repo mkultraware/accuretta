@@ -147,7 +147,7 @@ def add_phone(subscription) -> dict:
     except ValueError:
         public = auth = b""
     if not _endpoint_ok(endpoint) or len(public) != 65 or public[0] != 4 or len(auth) != 16:
-        return {"ok": False, "error": "This phone's notification address isn't one Accuretta can use."}
+        return {"ok": False, "error": "This phone's push service is not supported."}
     with _store_lock:
         data = _load()
         phones = [p for p in data["phones"] if p["endpoint"] != endpoint]
@@ -281,9 +281,9 @@ def _send_all(message: dict, ttl: int, topic: str) -> bool:
 def send_test(endpoint: str) -> dict:
     phone = next((p for p in _load()["phones"] if p["endpoint"] == str(endpoint or "")), None)
     if not phone:
-        return {"ok": False, "error": "This phone isn't signed up. Turn the switch off and on again."}
+        return {"ok": False, "error": "This phone is not registered. Turn notifications off and on again."}
     time.sleep(_TEST_DELAY_S)
-    ok, error = _deliver(phone, {"title": "Accuretta", "body": "This is where you'll hear from your agent.", "tag": "test"}, 60)
+    ok, error = _deliver(phone, {"title": "Accuretta", "body": "Notifications are working.", "tag": "test"}, 60)
     if ok:
         note_step("test sent")
     return {"ok": ok, "error": error}
@@ -347,9 +347,13 @@ def _tell_when_away(chat_id: str, over, send, limit_s: float) -> None:
 
 # ---- what is worth a message ---------------------------------------------
 
-def _named(what: str, chat_id: str) -> str:
+# A message reads like one from any chat app: the chat's name, then what was said. An iPhone
+# puts "from <the icon's name>" on a line of its own between the two, and no app can turn
+# that off (WebKit, WebPushDaemon.mm), so the app's name is not repeated here.
+
+def _chat_name(chat_id: str) -> str:
     title = str(((get_chats().get("chats") or {}).get(chat_id) or {}).get("title") or "").strip()
-    return what if not title or title.lower() in ("new session", "new chat") else f"{what}: {title[:60]}"
+    return "Accuretta" if not title or title.lower() in ("new session", "new chat") else title[:60]
 
 
 def _plain(text: str, limit: int = 160) -> str:
@@ -365,13 +369,8 @@ def _announce_approval_wait(entry: dict) -> None:
     aid, chat_id = str(entry.get("id") or ""), str(entry.get("chat_id") or "")
 
     def send() -> bool:
-        # What is asked and why, never the command: it can hold a password.
-        details = entry.get("details") or {}
-        reasons = [str(r) for r in (details.get("soft_reasons") or [])]
-        body = str(entry.get("title") or "The agent wants to do something")
-        if reasons:
-            body += f". It asks because it {reasons[0]}."
-        return _send_all({"title": _named("Needs your OK", chat_id), "body": body[:220], "tag": f"ok:{chat_id}",
+        # Only that it waits. Never the command: it can hold a password.
+        return _send_all({"title": _chat_name(chat_id), "body": "Approval required", "tag": f"ok:{chat_id}",
                           "chat": chat_id, "badge": len(list_approvals())}, 600, f"ok:{chat_id}")
 
     _tell_when_away(chat_id, lambda: all(str(a.get("id")) != aid for a in list_approvals()), send, _APPROVAL_AFTER_S)
@@ -383,8 +382,8 @@ def _announce_end(chat_id: str, turn: dict, ended: float) -> None:
         return
 
     def send() -> bool:
-        what = "Stopped with an error" if turn["error"] else "Finished"
-        return _send_all({"title": _named(what, chat_id), "body": _plain(turn["error"] or turn["text"]) or "Tap to open it.",
+        body = f"Stopped with an error. {_plain(turn['error'])}" if turn["error"] else _plain(turn["text"])
+        return _send_all({"title": _chat_name(chat_id), "body": body.strip() or "The reply is ready.",
                           "tag": f"end:{chat_id}", "chat": chat_id, "badge": len(list_approvals())}, 4 * 3600, f"end:{chat_id}")
 
     _tell_when_away(chat_id, lambda: chat_id in _running or _seen_at >= ended, send, _DONE_AFTER_S)

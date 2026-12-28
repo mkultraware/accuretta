@@ -95,6 +95,11 @@
   /* beside Stop there is room for the arrow alone, or nothing is left of the model's name */
   #app .wb-act[data-state="steer"] > #btn-send { width: var(--ctl); padding: 0; }
   #app .wb-act[data-state="steer"] > #btn-send > .wb-steer-label { display: none; }
+  /* the microphone's place comes from the arrow beside the model's name, and from the
+     whole name while you talk to a model at work */
+  #app .composer .model-pill > .model-pill-caret { display: none; }
+  #app .composer #btn-mic:not([data-state="on"], [data-state="ending"]):has(+ .wb-act[data-state="steer"]) { display: none; }
+  #app .composer:has(#btn-mic:is([data-state="on"], [data-state="ending"]) + .wb-act[data-state="steer"]) .wb-model-group { display: none; }
   body.wb-composer #app .composer-wrap > .composer { row-gap: 0; }
   #app .composer :is(.composer-tools, .composer-foot) { gap: 0; }
   #app .composer .wb-model-group #ctx-gauge, #app .composer .wb-model-group .effort-pill, #app .composer .model-pill-vision { display: none; }
@@ -139,6 +144,10 @@
   /* asking, notices */
   /* another chat asking: its question and where it comes from; a tap shows what it wants, with the buttons */
   #app .strip-stack .strip-line { flex-wrap: nowrap; }
+  /* an update that wasn't delivered: its text, then what happened and the buttons under it */
+  #app .strip-stack .queued-message[data-status="failed"] { row-gap: 0; }
+  #app .strip-stack .queued-message[data-status="failed"] > .queued-message-body { flex-basis: 100%; }
+  #app .strip-stack .queued-message[data-status="failed"] > .task-update-status { margin: 0 auto 0 0; }
   #app .strip-line :is(.perm-head-actions, .approval-stack-count, .grow), #app .has-more .strip-line .revealer-card-stats { display: none; }
   #app .strip-line .revealer-card-toggle { margin-left: auto; }
   #app .strip-line .revealer-card-title { flex: 0 1 auto; }
@@ -169,6 +178,10 @@
   /* pages */
   :is(.security-page, .faq-page, .usage-page), #app.sidebar-collapsed ~ :is(.security-page, .faq-page, .usage-page) { inset: 0 0 var(--tabbar) 0; padding: env(safe-area-inset-top, 0px) 0 0; }
   .so-bar > #btn-close-security { display: none; }
+  .so-head { grid-template-columns: minmax(0, 1fr) 16px; gap: 0 var(--s16); padding: var(--s12) 0; }
+  .so-head .so-sum { padding: 0; }
+  .so-line > span:last-child { flex-direction: column; align-items: flex-end; }
+  .so-line button.so-link { min-height: 32px; }
 
   /* settings: the list of pages, then one page over it */
   #settings-drawer.settings-window { inset: 0 0 var(--tabbar) 0; display: none; grid-template-columns: minmax(0, 1fr); padding: env(safe-area-inset-top, 0px) 0 0; }

@@ -83,6 +83,29 @@ _NO_THINK_SAMPLING_PRESETS: tuple[tuple[re.Pattern, dict], ...] = (
 )
 
 
+# Models that never took a wrong tool for one described at the end of the chat
+# (steady_tools). Only what was measured: the same request asked 20 to 25 times per
+# case on the real model, tools late against tools on top, then whole jobs
+# (2026-12-28). A model that isn't here gets every tool on top, and reads the chat
+# again when some are loaded. Glimmer and Qwen3.8 are as sure as with the list on
+# top; Nano sometimes lists the tools or plans first, and got every job right.
+# Qwen4 is left out on purpose: several messages later it named the right
+# tool in its thinking and then called run_powershell: 48 of 145 tries went wrong
+# against 1 of 40 with the list on top, whatever the wording. A fine-tune is
+# another model.
+_LATE_TOOLS_PRESETS: tuple[re.Pattern, ...] = (
+    re.compile(r"^muse[-_ ]?glimmer[-_ ]?1[._]5(?!\d)", re.I),
+    re.compile(r"^qwen[-_ ]?3[._]8[-_ ]?27b", re.I),
+    re.compile(r"^nemochonk[-_ ]?nano", re.I),
+)
+_FINE_TUNE_NAME = re.compile(r"ablit|uncensor|heretic|derestrict|fine-?tun|distill|merge|lora", re.I)
+
+
+def _calls_late_tools(model_path: str) -> bool:
+    name = Path(str(model_path or "")).name
+    return not _FINE_TUNE_NAME.search(name) and any(p.search(name) for p in _LATE_TOOLS_PRESETS)
+
+
 def _model_no_think_preset(model_path: str) -> dict:
     name = Path(str(model_path or "")).name
     for pattern, sampling in _NO_THINK_SAMPLING_PRESETS:

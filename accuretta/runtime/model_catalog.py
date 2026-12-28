@@ -62,10 +62,10 @@ MODEL_CATALOG = [
         "id": "muse-glimmer-1.5-30b",
         "name": "Muse Glimmer 1.5 30B",
         "maker": "Meta",
-        "blurb": "The strongest open model that fits one 24 GB card. Comes with its drafter, "
-                 "which writes code about four times faster, and its picture reader.",
-        "short": "Quick at code, reads pictures.",
-        "short_best": "The strongest that fits your card. Quick at code, reads pictures.",
+        "blurb": "Highest quality for a single 24 GB card. Includes a draft model that speeds up "
+                 "code generation about four times, and vision support.",
+        "short": "Fast at code. Supports images.",
+        "short_best": "Highest quality for your card. Fast at code, supports images.",
         "arch": {"general.architecture": "muse-glimmer", "tokenizer.ggml.model": "gpt2",
                  "tokenizer.ggml.pre": "inkling2"},
         "repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
@@ -89,11 +89,11 @@ MODEL_CATALOG = [
         "id": "qwen4-35b-a3b-gsq-rco-iq3-s",
         "name": "Qwen4 35B-A3B",
         "maker": "Qwen",
-        "blurb": "A strong all-rounder that also runs on 8 GB cards: what doesn't fit on the card "
-                 "stays in RAM. Same quality as the usual 4-bit file in less space, with its "
-                 "picture reader.",
-        "short": "A strong all-rounder, also reads pictures.",
-        "short_best": "The strongest that fits your card. A good all-rounder, also reads pictures.",
+        "blurb": "General-purpose model for 8 GB cards and up. Layers that don't fit in VRAM run "
+                 "from RAM. Matches standard 4-bit quality at a smaller size and includes "
+                 "vision support.",
+        "short": "General purpose. Supports images.",
+        "short_best": "Highest quality for your card. General purpose, supports images.",
         "arch": {"general.architecture": "qwen4exp", "tokenizer.ggml.model": "gpt2",
                  "tokenizer.ggml.pre": "qwen4"},
         "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
@@ -119,9 +119,9 @@ MODEL_CATALOG = [
         "id": "nanbeige4.3-3b-q8-0",
         "name": "Nanbeige4.3 3B",
         "maker": "Nanbeige",
-        "blurb": "The best small model. For 6 GB cards and laptops, and quick on anything bigger.",
-        "short": "Small and quick.",
-        "short_best": "The best small model, and the right size for your card.",
+        "blurb": "Small, fast model for 6 GB cards and laptops.",
+        "short": "Small and fast.",
+        "short_best": "Recommended for your card. Small and fast.",
         "arch": {"general.architecture": "nanbeige", "tokenizer.ggml.model": "llama"},
         "repo": "Nanbeige/Nanbeige4.3-3B-GGUF",
         "revision": "fe50591c889c2beeb957f0bc39a9bec23783846f",
@@ -362,10 +362,10 @@ def _run_download(entry: dict) -> None:
         broadcast_event({"type": "models:update"})
     except _Cancelled:
         _set(status="cancelled", speed="", finished_at=int(time.time()),
-             message="Stopped. Download again to carry on where it stopped.")
+             message="Download paused. Download again to resume.")
     except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
         _set(status="failed", speed="", finished_at=int(time.time()), reason=download_reason(exc),
-             error=f"Download stopped: {exc}. Download again to carry on where it stopped.")
+             error=f"Download stopped: {exc}. Download again to resume.")
     except Exception as exc:
         _set(status="failed", speed="", finished_at=int(time.time()), error=str(exc),
              reason=download_reason(exc))

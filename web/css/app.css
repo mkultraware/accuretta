@@ -3,7 +3,7 @@
    Accuretta app — layout + components on top of the design system.
    Imports: /web/css/colors_and_type.css
    ============================================================ */
-@import url("/web/css/colors_and_type.css?v=18");
+@import url("/web/css/colors_and_type.css?v=19");
 /* Everything in "app" gives way to design.css, which is in no layer: that file has the last word on
    sizes, colours and surfaces. The shared values are in colors_and_type.css. */
 @layer app {
@@ -8545,58 +8545,6 @@ body,
 .doc-preview-pane.doc-source-mode .pycheck-code {
   border-radius: 0;
   height: 100%;
-}
-
-.chat-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s4);
-  padding: 0 var(--s4) 0 var(--s4);
-  margin: 0 var(--s2);
-  font-family: inherit;
-  font-size: inherit;
-  color: var(--accent-ink);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--r8);
-  text-decoration: none;
-  vertical-align: baseline;
-  max-width: min(320px, 100%);
-  transition: all var(--dur-fast) var(--ease-fluid);
-}
-
-.chat-link:hover {
-  color: var(--fg);
-  background: var(--bg-inset);
-  border-color: var(--accent-ink);
-  text-decoration: none;
-}
-
-.chat-link-fav {
-  width: 14px;
-  height: 14px;
-  border-radius: var(--r4);
-  flex-shrink: 0;
-  object-fit: contain;
-}
-
-.chat-link-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  max-width: 280px;
-}
-
-.bubble.user .chat-link {
-  color: var(--mine-ink);
-  background: var(--hover);
-  border-color: var(--line);
-}
-
-.bubble.user .chat-link:hover {
-  background: var(--hover);
-  border-color: var(--line);
 }
 
 .chat-link-popover {

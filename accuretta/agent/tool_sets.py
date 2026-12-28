@@ -109,6 +109,7 @@ _RED_TEAM_TOOL_NAMES = _RT_RECON_TOOL_NAMES | _RT_EXPLOIT_TOOL_NAMES
 _RT_MISSION_HIDDEN_TOOLS = {
     "check_syntax", "project_map", "save_skill", "verification_guidance", "run_tests",
     "review_finding", "git_status", "git_diff", "web_watch_video", "web_image_search",
+    "security_overview",
 }
 
 
@@ -128,7 +129,7 @@ _CORE_TOOL_NAMES = {
     # interactive sessions
     "session_start", "session_send", "session_read", "session_stop", "session_list",
     # host visibility
-    "network_snapshot", "parse_event_logs", "persistence_hunt",
+    "network_snapshot", "parse_event_logs", "persistence_hunt", "security_overview",
     # HTTP header audit — ungated today; keeping it always-visible preserves
     # existing behavior (scope-guarding would change how it runs).
     "audit_http_headers",
@@ -163,7 +164,7 @@ _BALANCED_CORE_TOOL_NAMES = {
     "run_powershell", "run_python", "update_plan", "pin_note", "unpin_note", "list_more_tools",
     "compact_history", "save_skill", "switch_execution_target", "git_status",
     "git_diff", "search_memories", "web_search", "web_fetch", "web_view_image", "web_render", "web_watch_video",
-    "show_image",
+    "show_image", "security_overview",
 }
 
 
@@ -188,7 +189,7 @@ _TOOL_BUNDLES: dict[str, set[str] | None] = {
     "web": {"web_search", "web_image_search", "web_fetch", "web_view_image", "web_render", "web_watch_video", "audit_http_headers"},
     "memory": {"remember", "forget", "edit_memory", "search_memories", "pin_note", "unpin_note"},
     "sessions": {"session_start", "session_send", "session_read", "session_stop", "session_list"},
-    "host": {"network_snapshot", "parse_event_logs", "persistence_hunt"},
+    "host": {"security_overview", "network_snapshot", "parse_event_logs", "persistence_hunt"},
     "git": {
         "git_status", "git_diff", "git_log", "git_branch", "git_show", "git_remote",
         "git_add", "git_commit", "git_push",

@@ -45,7 +45,6 @@ from accuretta.agent.llama_request import _is_ctx_overflow
 from accuretta.agent.llama_request import _is_model_loading
 from accuretta.agent.llama_request import _is_transient_server_error
 from accuretta.agent.llama_request import _no_think_prefill
-from accuretta.agent.llama_request import _without_effort
 from accuretta.agent.llama_request import llama_options
 from accuretta.agent.llama_request import llama_post_stream
 from accuretta.agent.native_tools import _TURN_BOUNDARY_RE
@@ -53,13 +52,18 @@ from accuretta.agent.native_tools import _mark_native_tools_broken
 from accuretta.agent.native_tools import _mark_turn_boundary_runaway
 from accuretta.agent.native_tools import _turn_boundary_stops
 from accuretta.agent.reasoning_probe import template_shows_earlier_reasoning
+from accuretta.agent.request_head import finish_template_kwargs
+from accuretta.agent.request_head import head_key
+from accuretta.agent.request_head import head_of
+from accuretta.agent.request_head import template_kwargs
+from accuretta.agent.request_head import top_level_effort
 from accuretta.agent.research_runs import _research_context
 from accuretta.agent.research_runs import _research_store
 from accuretta.agent.rolling_summary import _log_compact
+from accuretta.agent import steady_tools
 from accuretta.agent.skills import _active_skill_section
 from accuretta.agent.project_rules import rules_for_touched_folder
 from accuretta.agent.steady_head import HELD as _PROMPT_HEAD
-from accuretta.agent.steady_head import template_takes_date
 from accuretta.agent.system_prompt import _rt_mode_line
 from accuretta.agent.system_prompt import _text_tool_lines
 from accuretta.agent.thinking_recovery import _REASONING_CLEANUP_KEEP_ROUNDS
@@ -139,7 +143,6 @@ from accuretta.agent.visible_text import _prior_thinking_mode
 from accuretta.agent.visible_text import _thinking_wire_view
 from accuretta.agent.visible_text import _visible_final_answer
 from accuretta.agent.wire_messages import _sanitize_messages_for_openai
-from accuretta.agent.wire_messages import _verification_wanted
 from accuretta.agent.wire_replay import _clamp_image_data_url
 from accuretta.agent.wire_replay import _replay_wire_msg
 from accuretta.tools.tool_images import allow_native_tool_images
@@ -184,12 +187,13 @@ from accuretta.redteam.mission_panel import _rt_mission_render
 from accuretta.redteam.network_scope import _RT_EXPLOIT_TOOL_NAMES
 from accuretta.redteam.network_scope import _rt_incl_exploit_for
 from accuretta.runtime import kv_disk
+from accuretta.runtime import read_ahead
 from accuretta.runtime.llama_http import _conversation_token_scale
 from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_process import _CTX_EST_CACHE
 from accuretta.runtime.llama_process import _last_prompt_tokens_by_chat
 from accuretta.runtime.llama_process import _llama
-from accuretta.agent.repeat_guard import RepeatGuard, without_repeats
+from accuretta.agent.repeat_guard import THINKING_SAME_TEXT_CHARS, RepeatGuard, without_repeats
 from accuretta.runtime.llama_process import _reply_reserve
 from accuretta.runtime.maya import nemochonk_max_tokens
 from accuretta.runtime.llama_process import _llama_props_ctx
@@ -204,9 +208,7 @@ from accuretta.runtime.model_sampling import _model_keeps_its_sampling
 from accuretta.runtime.model_sampling import _model_no_think_sampling
 from accuretta.runtime.model_sampling import _model_no_tools_sampling
 from accuretta.runtime.reasoning_capability import _reasoning_capability
-from accuretta.runtime.reasoning_capability import _with_thinking_switch
 from accuretta.runtime.reasoning_request import _resolve_reasoning_request
-from accuretta.runtime.tuning_math import _reasoning_payload_overrides
 from accuretta.security.approvals import _chat_in_goal_mode
 from accuretta.security.approvals import _steering
 from accuretta.security.blocked_writes import _FILE_IN_PARTS
@@ -605,8 +607,12 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         and _sys_text.count(_rt_mode_sent) == 1):
                     _sys0["content"] = _sys_text.replace(_rt_mode_sent, _mode_now)
                     _rt_mode_sent = _mode_now
+            # The loop guard's last reply may not call tools, but they stay in the
+            # prompt (tool_choice "none", as for the round limit): without them the
+            # model read the whole chat again for it, 100,000 tokens (2026-12-28).
+            _tools_sent = native_tools and (use_tools or refused_broke)
             tools_overhead = 0
-            if use_tools and native_tools:
+            if _tools_sent:
                 try:
                     _round_tools = tools_for_llama(_rt_incl_exploit, chat_id)
                     _tools_json = json.dumps(_round_tools, ensure_ascii=False)
@@ -614,6 +620,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 except Exception:
                     _round_tools = []
                     tools_overhead = 4096  # conservative fallback
+                _shown_tools = _round_tools
             # Floor the messages budget at 2048 tokens (room for at least system + last
             # user), plus a 768-token margin because the tools overhead is an estimate
             # and --no-context-shift hard-errors a prompt that slips over ctx.
@@ -801,9 +808,19 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 _session_long_now = _session_long
             _tail_secs: list = []
             _mission_shown = False
+            _mtxt = (_rt_mission_render(_rt_chat)
+                     if _rt_on and settings.get("rt_mission_state", True) else "")
+            if _tools_sent:
+                # Tools loaded in the middle of a chat are described at the end of it,
+                # in the note below; the list on top stays as the model read it
+                # (steady_tools). An engagement's tools follow its mode, always on top.
+                _top = conversation[0] if conversation else {}
+                _shown_tools, _late_tools = steady_tools.arrange(
+                    chat_id, _round_tools,
+                    str(_top.get("content") or "") if _top.get("role") == "system" else "",
+                    sum(_count_msg_tokens(_m) for _m in trimmed[1:]) * token_scale,
+                    hold=not _mtxt)
             if use_tools:
-                _mtxt = (_rt_mission_render(_rt_chat)
-                         if _rt_on and settings.get("rt_mission_state", True) else "")
                 if not _mtxt:
                     _tail_secs.append("Verification: for a bug fix, capture a reproducing check before editing and rerun it afterward. Match verification to the requested behavior; use verification_guidance for UI/startup changes. A trivial label or color edit needs only a focused check. Report untested behavior honestly.")
                 if _mtxt:
@@ -813,6 +830,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                     _mission_shown = True
                 if _skill_tail:
                     _tail_secs.append(_skill_tail)
+                if _tools_sent:
+                    _tail_secs += _late_tools
                 if _pins_tail:
                     _tail_secs.append(
                         "=== PINNED FOR THIS SESSION (established facts/fixes — do NOT undo or repeat) ===\n"
@@ -843,7 +862,9 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         and isinstance(_m.get("content"), str))
                     _continuity_text = _render_continuity_state(
                         _continuity_state, ctx_limit=ctx_limit, wire_text=_wire_user_text,
-                        objective_shown=bool((not _mission_shown) and (_objective or _current_task)))
+                        objective_shown=bool((not _mission_shown) and (_objective or _current_task)),
+                        beside=_build_continuity_state(
+                            {"pins": _pins_tail}, activity=_activity_tail, plan=_plan_tail[:12]))
                     if _continuity_text:
                         _tail_secs.append(
                             "=== STRUCTURED CONTINUITY (harness-owned facts; authoritative over a prose "
@@ -890,10 +911,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             # prompt only grows within a task and the cache is reused whole.
             # Neutral wording: "re-sent every turn" made models open their reasoning
             # with "Session state has been resent" (30 of 368 logged rounds).
-            # The periodic refresh of an unchanged note is a short reminder: the
-            # open plan steps, the current task and the clock. An authorized
-            # engagement keeps the whole note on every refresh, so its mission
-            # and scope stay at the recency end.
+            # A changed note carries only what is new, and the periodic refresh of
+            # an unchanged one is a short reminder: the open plan steps, the
+            # current task and the clock. An authorized engagement keeps the whole
+            # note every time, so its mission and scope stay at the recency end.
             _brief: list[str] | None = None
             if not _mission_shown:
                 _brief_lines = [f"- {str(_p.get('status') or 'pending')}: {str(_p.get('title') or '').strip()}"
@@ -902,7 +923,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                                 and str(_p.get("status") or "pending") != "done"][:4]
                 if not _brief_lines and _current_task:
                     _brief_lines = ["current task: " + _current_task[:240]]
-                _brief = ["=== TASK STATE (unchanged; the full note above still applies) ==="
+                _brief = ["=== TASK STATE (unchanged; the notes above still apply) ==="
                           + ("\n" + "\n".join(_brief_lines) if _brief_lines else "")]
                 _brief += [s for s in _tail_secs
                            if s.startswith(("=== GOAL CLOCK", "=== ROUND BUDGET"))]
@@ -986,21 +1007,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # Vendors with separate chat sampling (Nanbeige4.3: temp 0.6 for
                 # reasoning/chat vs 1.0 agentic) get it on turns without tools.
                 payload.update(_model_no_tools_sampling())
-            # Reasoner-family chat_template_kwargs: llama-server forwards these into the
-            # Jinja template, toggling thinking per request and capping thinking tokens.
-            tpl_kwargs: dict = {}
+            tpl_kwargs = template_kwargs(_reasoning_cfg, reasoning_capability, _head_date)
             enable_thinking = _reasoning_cfg.get("enabled")
-            if enable_thinking is not None:
-                tpl_kwargs["enable_thinking"] = bool(enable_thinking)
-            if _reasoning_cfg.get("native_effort"):
-                # llama.cpp exposes model-native effort through template kwargs
-                # using the exact variable declared by that model's template.
-                # Muse Glimmer, for example, calls it `reasoning_strength`.
-                _native_param = str(
-                    reasoning_capability.get("native_parameter") or "reasoning_effort")
-                tpl_kwargs[_native_param] = _reasoning_cfg["native_effort"]
-            if _head_date and template_takes_date():
-                tpl_kwargs["current_date"] = _head_date
             # Templates without the switch ignore it, so a round that should not think
             # gets a tighter thinking guard below.
             no_think_forced = False
@@ -1016,13 +1024,6 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # model that thinks by default.
                 tpl_kwargs["enable_thinking"] = False
                 no_think_forced = True
-            tb = _reasoning_cfg.get("budget")
-            try:
-                tb_int = int(tb) if tb is not None else 2048
-            except Exception:
-                tb_int = 2048
-            if tb_int >= 0:
-                tpl_kwargs["thinking_budget"] = tb_int
             # A no-think round on a template whose switch rewrites the system
             # block: keep the turn's flags and prefill an empty think block
             # instead (see _no_think_prefill), so the cached prompt survives.
@@ -1038,35 +1039,17 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 _no_think_msg = _no_think_prefill(_normal_kwargs)
                 if _no_think_msg:
                     tpl_kwargs = _normal_kwargs
-            # Thinking off with an effort level beside it is a contradiction:
-            # Qwen4's template refuses the pair and the request fails. A round
-            # that must not think drops the level (here and at top level below).
             _thinking_off = tpl_kwargs.get("enable_thinking") is False
-            if _thinking_off:
-                tpl_kwargs = _without_effort(tpl_kwargs)
-            # Templates with their own switch instead of enable_thinking (Kimi's
-            # `thinking`, DeepSeek V3.2's `thinking_mode`, Mistral Medium's
-            # reasoning_effort none/high) get it too, so on and off reach them.
-            tpl_kwargs = _with_thinking_switch(tpl_kwargs, reasoning_capability)
-            # Sage-A1.5 Verification Mode: the template appends its trained
-            # trigger to the system message. The self-review happens inside
-            # the reasoning, so it only applies to rounds that think, and the
-            # template rejects it without a non-empty leading system message.
-            _first_msg = (payload.get("messages") or [{}])[0]
-            if (_first_msg.get("role") == "system"
-                    and str(_first_msg.get("content") or "").strip()
-                    and tpl_kwargs.get("enable_thinking") is not False
-                    and _verification_wanted(settings, _reasoning_cfg.get("effort"),
-                                             str(settings.get("model_path") or ""))):
-                tpl_kwargs["verification"] = True
+            tpl_kwargs = finish_template_kwargs(
+                tpl_kwargs, (payload.get("messages") or [{}])[0], _reasoning_cfg,
+                reasoning_capability, settings)
             if tpl_kwargs:
                 payload["chat_template_kwargs"] = tpl_kwargs
             if _no_think_msg:
                 payload["messages"] = list(payload["messages"]) + [dict(_no_think_msg)]
                 payload["continue_final_message"] = "content"
                 payload["add_generation_prompt"] = False
-            _top_overrides = _reasoning_payload_overrides(_reasoning_cfg, reasoning_capability)
-            payload.update(_without_effort(_top_overrides) if _thinking_off else _top_overrides)
+            payload.update(top_level_effort(_reasoning_cfg, reasoning_capability, _thinking_off))
             # A round that doesn't think (thinking off, or an empty think block
             # prefilled) runs on the vendor's non-thinking sampling where one is
             # published (Qwen4: temp 0.7, top_p 0.8, presence 1.5).
@@ -1079,9 +1062,15 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             _stops = _turn_boundary_stops()
             if _stops:
                 payload["stop"] = _stops
-            if use_tools and native_tools:
+            if _tools_sent:
                 payload["tools"] = _round_tools
-                payload["tool_choice"] = "none" if final_answer_round else "auto"
+                _no_calls = final_answer_round or refused_broke
+                payload["tool_choice"] = "none" if _no_calls else "auto"
+                # The template prints this list, not the one above (steady_tools). Maya
+                # prints no tools at all on "none" unless it is told which.
+                if len(_shown_tools) != len(_round_tools) or (
+                        _no_calls and steady_tools.engine_shows_given_tools()):
+                    payload["chat_template_kwargs"] = {**tpl_kwargs, "tools": _shown_tools}
 
             # Lead the context gauge: push the assembled prompt size before the round
             # starts. /api/ctx-stats only knows the last completed round, so the gauge
@@ -1123,8 +1112,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             try:
                 # After a restart or model reload, a long chat comes back from disk
                 # instead of being read again from the start.
-                kv_disk.claim(chat_id, kv_disk.prompt_signature(payload.get("messages") or [],
-                                                                payload.get("tools")))
+                kv_disk.claim(chat_id, kv_disk.prompt_signature(
+                    payload.get("messages") or [],
+                    _shown_tools if _tools_sent else None))
+                read_ahead.slot_taken(head_key(payload), _llama.pid(), head_of(payload))
             except Exception:
                 pass
             for _ctx_attempt in range(4):
@@ -1273,8 +1264,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             think_chars = 0
             think_overflow = False
             think_stop_reason = ""
-            _loop_buf: list[str] = []
-            _loop_hits = 0
+            thinking_guard = RepeatGuard(THINKING_SAME_TEXT_CHARS)
             repeat_guard = RepeatGuard()
             repeat_stopped = False   # the answer or a call only repeated itself
             # Live progress for a tool call whose arguments are still streaming:
@@ -1371,18 +1361,12 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         # The thinking budget is a soft target passed to the template; this is only
                         # a runaway guard, firing at _think_ceiling tokens.
                         think_chars += len(rpiece)
-                        # Degeneration loop detector: a stuck model (often a quantized MoE reasoner)
-                        # repeats its own reasoning verbatim. Cheap immediate-repeat test on the last
-                        # 24 chunks, only past 400 chars so "1. 2. 3." lists can't trip it. Loop cuts
-                        # count toward thinking_only_streak like budget cuts, so a model that keeps
-                        # looping ends the turn.
-                        _loop_buf.append(rpiece)
-                        if len(_loop_buf) > 24:
-                            _loop_buf.pop(0)
-                        if len(_loop_buf) == 24 and _loop_buf[-6:] == _loop_buf[-12:-6]:
-                            _loop_hits += 1
-                        _in_loop = ((_loop_hits >= 3 and think_chars > 400)
-                                    or repeat_guard.feed(rpiece))
+                        # A stuck model (often a quantized MoE reasoner) repeats its own reasoning
+                        # word for word. Judged on the text, not on the stream's pieces: a few pieces
+                        # that came twice are also a web address like owner/owner, which ended good
+                        # turns (2026-12-27). Loop cuts count toward thinking_only_streak like budget
+                        # cuts, so a model that keeps looping ends the turn.
+                        _in_loop = thinking_guard.feed(rpiece)
                         _over_budget = (
                             _think_cap > 0
                             and think_chars / CHARS_PER_TOKEN > _think_ceiling)
@@ -2005,6 +1989,10 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                             "Do not claim the presentation exists before the tool succeeds."})
                         rounds += 1
                         continue
+                if refused_broke and not parsed_calls:
+                    # It still sees its tools: a call written as text is no answer.
+                    assistant_msg["content"] = _strip_unparsed_tool_markup(
+                        assistant_msg.get("content") or "")
                 _final_text = _visible_final_answer(assistant_msg.get("content") or "")
                 if research_id and not parsed_calls and not _final_text:
                     notebook = _research_store.get(research_id, chat_id)
@@ -2031,19 +2019,24 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 if final_answer_round or (parsed_calls and rounds >= max_tool_rounds):
                     # The answer round (or the loop guard's forced final reply): any
                     # call it still wrote does not run, and the answer says the turn
-                    # stopped at the limit.
+                    # stopped at the limit. (The loop guard's notice said why already.)
                     assistant_msg["tool_calls"] = []
                     parsed_calls = []
                     # Call syntax it wrote as text anyway is not part of the answer.
                     assistant_msg["content"] = _strip_unparsed_tool_markup(
                         assistant_msg.get("content") or "")
                     _final_text = _visible_final_answer(assistant_msg.get("content") or "")
-                    if _final_text:
+                    if _final_text and refused_broke:
+                        assistant_msg["content"] = (assistant_msg.get("content") or "").rstrip()
+                    elif _final_text:
                         assistant_msg["content"] = (assistant_msg.get("content") or "").rstrip() + (
                             f"\n\n_(Stopped at this turn's tool-round limit of {max_tool_rounds}; "
                             f"the last tool call did not run.)_")
                     else:
                         assistant_msg["content"] = (
+                            "The same tool call was refused several times, so this turn ended "
+                            "without an answer."
+                            if refused_broke else
                             "I reached the tool-round limit before the final tool call could run. "
                             "That call was not executed."
                         )

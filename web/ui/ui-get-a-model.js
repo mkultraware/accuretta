@@ -36,7 +36,7 @@ window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast 
     if (st.offline) return "Offline mode is on.";
     if (st.error) return st.error;
     const free = st.free_bytes == null ? "" : ` · ${gb(st.free_bytes)} free`;
-    return st.models_dir ? `Each model goes into its own folder in ${st.models_dir}${free}.` : "Choose a models folder first.";
+    return st.models_dir ? `Downloads to ${st.models_dir}, one folder per model${free}.` : "Choose a models folder first.";
   }
 
   function actionButton(entry, st) {
@@ -71,7 +71,7 @@ window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast 
         + `<div class="gam-meta"><span>${esc(entry.maker)} · ${esc(entry.license)}</span>`
         + `<span>${gb(entry.size)}${files}</span>`
         + `<span class="gam-fit${entry.fits === false ? " no-fit" : ""}">${esc(fitText(entry, st))}</span>`
-        + (entry.best ? `<span class="gam-fit">Best fit for this PC</span>` : "")
+        + (entry.best ? `<span class="gam-fit">Recommended for this PC</span>` : "")
         + `</div>`
         + actionButton(entry, st)
         + (busy ? `<div class="gam-progress"><span style="width:${pct(job)}%"></span></div>` : "")
@@ -113,11 +113,11 @@ window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast 
   async function download(entry) {
     const left = Math.max(0, (entry.size || 0) - (entry.have || 0));
     const what = entry.files > 1 ? `${entry.files} files` : "one file";
-    const free = last?.free_bytes == null ? "" : ` ${gb(last.free_bytes)} is free there.`;
+    const free = last?.free_bytes == null ? "" : ` Free space: ${gb(last.free_bytes)}.`;
     const ok = await confirmModal({
       title: `${entry.have > 0 ? "Resume" : "Download"} ${entry.name}?`,
       message: `This downloads ${what} (${gb(left)}) from Hugging Face into ${entry.folder_path}.${free} `
-        + "Each file is checked against its published checksum. The model shows up in Chat model when it's done.",
+        + "Files are verified against their published checksums. When the download finishes, the model is listed under Chat model.",
       confirmText: entry.have > 0 ? "Resume" : "Download",
       icon: "ph-download-simple",
     });

@@ -41,9 +41,9 @@ window.Acc.sections["shortcuts"] = ({
       el.title = keys ? `${base} (${keys})` : base;
     };
     hint($("#btn-palette"), "Command palette", "open_palette");
-    hint($("#btn-toggle-preview"), "Show or hide the second pane", "toggle_preview");
+    hint($("#btn-toggle-preview"), "Toggle preview pane", "toggle_preview");
     syncSidebarToggle();
-    hint($("#btn-wb-explorer"), "Show or hide the workspace folders", "toggle_explorer");
+    hint($("#btn-wb-explorer"), "Toggle workspace", "toggle_explorer");
     hint($("#wb-sb-terminal"), "Toggle terminal", "toggle_terminal");
     const searchKbd = $("#btn-search-sessions kbd");
     if (searchKbd) searchKbd.textContent = wbChordText("open_palette");

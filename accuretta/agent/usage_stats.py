@@ -25,6 +25,7 @@ from accuretta.runtime.model_advisor import _sanitize_interventions
 from accuretta.runtime.model_config import _models_config
 from accuretta.runtime.model_files import _is_mmproj_name
 from accuretta.runtime.model_files import scan_gguf_dir
+from accuretta.runtime.model_rating import model_rating
 from error_log import ErrorStore
 from pathlib import Path
 
@@ -48,7 +49,7 @@ def _usage_stats() -> dict:
     telemetry_enabled = bool(settings.get("passive_model_telemetry", True))
     profiles = _model_runtime_profiles().get("models") or {}
     models_dir = str(settings.get("models_dir") or "").strip()
-    installed_models: set[str] = set()
+    installed_models: dict[str, str] = {}   # file name or stem -> its path
     known_paths = set(_models_config())
     known_paths.add(str(settings.get("model_path") or ""))
     if models_dir and safe_exists(models_dir) and safe_is_dir(models_dir):
@@ -58,11 +59,16 @@ def _usage_stats() -> dict:
         path = Path(model_path)
         if (model_path and path.suffix.lower() == ".gguf" and safe_exists(path)
                 and not safe_is_dir(path) and not _is_mmproj_name(path.name)):
-            installed_models.add(path.name.casefold())
-            installed_models.add(path.stem.casefold())
+            installed_models[path.name.casefold()] = str(path)
+            installed_models[path.stem.casefold()] = str(path)
     # --- model scoring (two passes) -------------------------------------
-    # Score = 0.40 * tool_success + 0.30 * completion + 0.15 * speed
-    #         + 0.15 * evidence.
+    # Score = 0.50 * intelligence + 0.25 * tool success + 0.15 * speed
+    #         + 0.05 * completion + 0.05 * evidence.
+    # Intelligence comes first (model_rating.py). Before 2026-12-27 it wasn't in the
+    # score, and as nearly every model has 92-99% on tools and finished turns, the
+    # fastest one won: a 9B model led the list.
+    # Tools: 50% success is worth nothing, so every failed call counts double.
+    # Speed: a fixed scale, full from 100 tok/s; faster than that is not better work.
     # Rates are Bayesian-smoothed toward the volume-weighted fleet mean. The
     # evidence term (turn count, diminishing returns) is what keeps a lucky
     # 5-turn 100% run from outranking a 200-turn 95% regular; smoothing alone
@@ -112,16 +118,15 @@ def _usage_stats() -> dict:
                                 / (m["calls"] + _TOOL_PRIOR_CALLS))
         m["smooth_speed"] = ((m["speed"] * m["turns"] + _prior_speed * _SPEED_PRIOR_TURNS)
                              / (m["turns"] + _SPEED_PRIOR_TURNS))
-    _speeds = [m["smooth_speed"] for m in _raw_models]
-    _smin, _smax = (min(_speeds), max(_speeds)) if _speeds else (0.0, 0.0)
-    _sspread = _smax - _smin
     models = []
     for m in _raw_models:
         turns = m["turns"]
-        speed_norm = 1.0 if _sspread <= 0 else (m["smooth_speed"] - _smin) / _sspread
+        rating = model_rating(m["model"], installed_models.get(m["model"].casefold(), ""))
+        tool_points = max(0.0, m["smooth_tool"] * 2 - 1)
+        speed_points = min(1.0, (m["smooth_speed"] / 100.0) ** 0.5)
         evidence = turns / (turns + 10.0)  # 5->0.33, 25->0.71, 200->0.95
-        reliability = (0.40 * m["smooth_tool"] + 0.30 * m["smooth_completion"]
-                       + 0.15 * speed_norm + 0.15 * evidence)
+        score = (0.50 * rating["score"] / 100 + 0.25 * tool_points + 0.15 * speed_points
+                 + 0.05 * m["smooth_completion"] + 0.05 * evidence)
         models.append({
             "model": m["model"],
             "turns": turns,
@@ -132,11 +137,13 @@ def _usage_stats() -> dict:
             "output_tok_s": float(m["observed"].get("output_tok_s", 0) or 0),
             "avg_elapsed_ms": round(max(0.0, float(m["row"].get("elapsed_s", 0) or 0)) * 1000 / turns, 1),
             "compactions": max(0, int(m["observed"].get("compactions", 0) or 0)),
-            "reliability": round(min(1.0, max(0.0, reliability)), 3),
+            "score": round(min(1.0, max(0.0, score)), 3),
+            "intelligence": rating["score"],
+            "intelligence_estimated": rating["estimated"],
             "confidence": "high" if turns >= 25 else "medium" if turns >= 8 else "warming_up",
             "ranked": turns >= 5,
         })
-    models.sort(key=lambda item: (item["ranked"], item["reliability"], item["turns"]), reverse=True)
+    models.sort(key=lambda item: (item["ranked"], item["score"], item["turns"]), reverse=True)
 
     chat_data = get_chats()
     chat_titles = {}

@@ -36,14 +36,14 @@ window.Acc.sections["cmd-history"] = ({
     const body = $("#cmd-history-body");
     if (!body) return;
     if (!entries.length) {
-      body.innerHTML = `<div class="cmd-history-empty">No commands yet. They show up here once they have really started.</div>`;
+      body.innerHTML = `<div class="cmd-history-empty">No commands yet.</div>`;
       return;
     }
     const chatsMap = (state.chats && state.chats.chats) || {};
     const chevSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
     body.innerHTML = entries.map((e, idx) => {
       const okClass = e.spawn_error ? "fail" : (e.timed_out ? "warn" : (e.ok ? "ok" : "fail"));
-      const exitLabel = e.spawn_error ? "Not started" : (e.timed_out ? "Too slow" : (e.ok ? "Done" : `Exit ${e.exit ?? "?"}`));
+      const exitLabel = e.spawn_error ? "Not started" : (e.timed_out ? "Timed out" : (e.ok ? "Done" : `Exit ${e.exit ?? "?"}`));
       const cmdPreview = (String(e.command || "").split("\n").find(line => line.trim()) || "").trim().slice(0, 240);
       // ts comes from the bridge as milliseconds (Python int(time.time() * 1000));
       // relTime expects seconds, so divide.
@@ -149,12 +149,12 @@ window.Acc.sections["cmd-history"] = ({
     if (!hint) return;
     if (mode === "off") {
       hint.textContent = state.visionCapable
-        ? "native vision is currently active; save settings to unload it."
-        : "projector off. no mmproj will load, even if one is beside the model.";
+        ? "Vision is active. Save settings to unload it."
+        : "Vision is off. No projector will be loaded.";
     } else if (mode === "auto") {
-      hint.textContent = "The app will choose a matching projector beside this model when it reloads.";
+      hint.textContent = "A matching projector next to the model is loaded automatically on reload.";
     } else if (input?.value.trim()) {
-      hint.textContent = "Manual projector selected. save settings to load it.";
+      hint.textContent = "Projector selected. Save settings to load it.";
     } else {
       hint.textContent = "Choose or paste a projector .gguf path, then save settings.";
     }

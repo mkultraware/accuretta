@@ -114,7 +114,7 @@ def start_setup(body: dict) -> tuple[int, dict]:
     pick = str(body.get("model") or "").strip()
     entry = model_catalog.find_entry(pick)
     if not entry and not (pick.lower().endswith(".gguf") and safe_exists(pick)):
-        return 400, {"ok": False, "error": "That model isn't here any more. Pick another one."}
+        return 400, {"ok": False, "error": "The model file was not found. Select another model."}
     folder = str(body.get("folder") or "").strip()
     if folder and not str(get_settings().get("models_dir") or "").strip() and Path(folder).is_dir():
         # The folder the found models are in: the model menu lists what's in it.
@@ -124,11 +124,11 @@ def start_setup(body: dict) -> tuple[int, dict]:
     to_download = bool(entry) and not model_catalog._installed(entry)
     if not engine["found"]:
         if _offline_active:
-            return 409, {"ok": False, "error": "Offline mode is on, so llama.cpp can't be downloaded."}
+            return 409, {"ok": False, "error": "llama.cpp can't be downloaded in offline mode."}
         if os.name != "nt":
             return 409, {"ok": False, "error": "Install llama.cpp first, then open the setup again."}
     if to_download and _offline_active:
-        return 409, {"ok": False, "error": "Offline mode is on, so the model can't be downloaded."}
+        return 409, {"ok": False, "error": "Models can't be downloaded in offline mode."}
     had = model_catalog._have_bytes(entry) if entry else 0
     size = model_catalog.entry_size(entry) if entry else model_catalog_size(pick)
     problem = _room_problem(size - had if to_download else 0, "" if engine["found"] else hw["kind"])

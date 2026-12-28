@@ -15,9 +15,11 @@ from accuretta.core.safe_fs import safe_rglob_files
 from accuretta.core.settings import _normalized_mmproj_mode
 from accuretta.core.settings import get_settings
 from accuretta.runtime.gguf import read_gguf_metadata
+from accuretta.runtime.gguf_split import gguf_split_index
 from accuretta.runtime.gguf_split import gguf_split_parts
 from accuretta.runtime.gguf_split import gguf_split_size
 from accuretta.runtime.gguf_split import is_secondary_split
+from accuretta.runtime.gguf_split import read_gguf_tensor_sizes
 from pathlib import Path
 
 
@@ -174,6 +176,22 @@ _SPEC_FINGERPRINT_CACHE_MAX = 64
 def _is_draft_name(name: str) -> bool:
     """Filename hint that a .gguf is a speculative draft rather than a chat model."""
     return bool(_DRAFT_NAME_RE.search((name or "").lower()))
+
+
+_MTP_NAME_RE = re.compile(r"(^|[^a-z0-9])mtp(?![a-z0-9])", re.IGNORECASE)
+
+
+def _is_mtp_side_file(path: str | Path) -> bool:
+    """A file that holds only a model's multi-token-prediction layer
+    ("mtp-NemoChonk-Nano-95B-....gguf"). It belongs to the full model beside it and
+    engines refuse it alone. Its header reads like a full model's, so the tensor
+    list decides: no first layer (blk.0). A full model with MTP in its name has
+    one, and a file that can't be read stays in the list."""
+    p = Path(path)
+    if not _MTP_NAME_RE.search(p.stem) or gguf_split_index(p.name)[1] > 1:
+        return False
+    names = read_gguf_tensor_sizes(str(p))
+    return bool(names) and not any(n.startswith("blk.0.") for n in names)
 
 
 def _spec_fingerprint(path: str | Path) -> dict:
@@ -380,8 +398,9 @@ def list_spec_drafts(model_path: str = "") -> list[dict]:
 
 def scan_gguf_dir(root: str, include_drafts: bool = False) -> list[dict]:
     """List selectable .gguf models under root (recursive). Vision projectors
-    (mmproj) and speculative drafts (DFlash/DSpark) are excluded — both are
-    companions of another model, not something you can load on their own.
+    (mmproj), speculative drafts (DFlash/DSpark) and files with only a model's
+    MTP layer are excluded — all are companions of another model, not something
+    you can load on their own.
     Returns [{name,path,size,modified_at}]."""
     if not root:
         return []
@@ -393,7 +412,7 @@ def scan_gguf_dir(root: str, include_drafts: bool = False) -> list[dict]:
     for p in files:
         if _is_mmproj_name(p.name):
             continue
-        if not include_drafts and _is_draft_name(p.name):
+        if not include_drafts and (_is_draft_name(p.name) or _is_mtp_side_file(p)):
             continue
         entry = _model_file_entry(p)
         if entry:
@@ -499,6 +518,8 @@ def find_all_gguf_files() -> list[dict]:
             for p in found:
                 if _is_mmproj_name(p.name):
                     continue   # vision projector, not a selectable model
+                if _is_mtp_side_file(p):
+                    continue   # one layer of another model
                 p_abs = str(p.resolve())
                 if p_abs not in seen_files:
                     seen_files.add(p_abs)

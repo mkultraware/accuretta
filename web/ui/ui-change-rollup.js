@@ -158,12 +158,12 @@ window.Acc.sections["change-rollup"] = ({
       const latest = turns[0];
       const checks = latest?.verification || { status: "unchecked", checks: [] };
       const debt = chat.verification_debt || [];
-      const outcome = {working:"Working", "needs-you":"Needs you", interrupted:"Interrupted", stopped:"Stopped", failed:"Failed", finished:"Finished", ready:"Ready"}[chat.task_state] || "Saved task";
+      const outcome = {working:"Working", "needs-you":"Approval required", interrupted:"Interrupted", stopped:"Stopped", failed:"Failed", finished:"Finished", ready:"Ready"}[chat.task_state] || "Saved task";
       body.innerHTML = `<p class="workflow-kicker">${esc(outcome)} · ${esc(chat.title || "Session")}</p>
         <div class="workflow-sections">
           <section><h3>Changes</h3><p>${latest ? `${latest.files.length} file(s) in the latest recorded task` : "No recorded file edits."}</p><div class="workflow-turns"></div></section>
           <section><h3>Checks</h3><p>${esc({passed:"Recorded checks passed",failed:"Recorded checks failed",partial:"Some edits were checked",unchecked:"No checks recorded for file edits"}[checks.status] || "No checks recorded")}</p><ul>${(checks.checks || []).map(c => `<li>${esc(c.label)}: ${esc(c.status)}${c.detail ? `<p>${esc(c.detail)}</p>` : ""}</li>`).join("")}</ul></section>
-          <section><h3>Needs attention</h3>${debt.length ? `<ul>${debt.map(d => `<li>${esc(d.path || d.file || d.reason || JSON.stringify(d))}</li>`).join("")}</ul>` : '<p>No outstanding verification items recorded. This is not a guarantee that everything was tested.</p>'}</section>
+          <section><h3>Needs attention</h3>${debt.length ? `<ul>${debt.map(d => `<li>${esc(d.path || d.file || d.reason || JSON.stringify(d))}</li>`).join("")}</ul>` : '<p>No outstanding verification items recorded.</p>'}</section>
         </div><div class="workflow-actions"></div>`;
       const turnList = body.querySelector(".workflow-turns");
       turns.forEach((turn, i) => {
@@ -228,7 +228,7 @@ window.Acc.sections["change-rollup"] = ({
     const button = document.createElement("button"); button.type="button";
     // Phones show only the stopped and failed ones under a reply (phone.css).
     button.className = "task-handoff" + (row._notificationCancelled ? " is-stopped" : row._notificationFailed ? " is-failed" : "");
-    button.textContent = row._notificationCancelled || row._notificationFailed ? "See what was saved" : "Task details";
+    button.textContent = row._notificationCancelled || row._notificationFailed ? "View saved results" : "Task details";
     button.onclick=()=>showTaskDetails(chatId);
     (row.querySelector(".bubble-col") || row).appendChild(button);
   }
@@ -489,7 +489,7 @@ window.Acc.sections["change-rollup"] = ({
       nameEl.title = file.path || file.name;
       const notes = [file.created ? "Created" : file.removed ? "Deleted" : "Modified"];
       if (file.before_size != null && file.after_size != null) notes.push(`${humanBytes(file.before_size)} → ${humanBytes(file.after_size)}`);
-      if (file.changed_since) notes.push("The file changed again after this task. This is what the task did.");
+      if (file.changed_since) notes.push("The file has changed since this task. Showing the task's changes only.");
       if (file.notice) notes.push(file.notice);
       if (file.truncated) notes.push("Only the first part of a long change is shown.");
       status.textContent = notes.join(" · ");
@@ -538,7 +538,7 @@ window.Acc.sections["change-rollup"] = ({
         diffHost.replaceChildren();
         const empty = document.createElement("div");
         empty.className = "dw-empty";
-        empty.innerHTML = `<i class="ph ph-file-x" aria-hidden="true"></i><div class="h">No text diff for this file</div><div class="s">Binary, oversized, or unreadable content keeps no recorded text.</div>`;
+        empty.innerHTML = `<i class="ph ph-file-x" aria-hidden="true"></i><div class="h">No text diff for this file</div><div class="s">Text is not recorded for binary, large or unreadable files.</div>`;
         diffHost.appendChild(empty);
       }
 
@@ -565,7 +565,7 @@ window.Acc.sections["change-rollup"] = ({
         diffHost.replaceChildren();
         const empty = document.createElement("div");
         empty.className = "dw-empty";
-        empty.innerHTML = `<i class="ph ph-file" aria-hidden="true"></i><div class="h">No recorded file changes</div><div class="s">This task only ran commands, reads, or checks.</div>`;
+        empty.innerHTML = `<i class="ph ph-file" aria-hidden="true"></i><div class="h">No recorded file changes</div><div class="s">This task did not edit any files.</div>`;
         diffHost.appendChild(empty);
         sub.textContent = "0 files · from this task";
       }

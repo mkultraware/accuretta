@@ -95,8 +95,8 @@ class PhonePushTests(unittest.TestCase):
         self.assertTrue(push.send_test(PHONE)["ok"])
         endpoint, body, headers = self.posted[0]
         self.assertEqual(endpoint, PHONE)
-        self.assertNotIn(b"agent", body)
-        self.assertIn("agent", self.read(body)["body"])
+        self.assertNotIn(b"Notifications", body)
+        self.assertIn("Notifications", self.read(body)["body"])
         token, public = re.fullmatch(r"vapid t=(\S+), k=(\S+)", headers["Authorization"]).groups()
         head, claims, signature = token.split(".")
         raw = push._unb64(signature)
@@ -142,12 +142,11 @@ class PhonePushTests(unittest.TestCase):
         self.waiting = [entry]
         push._announce_approval_wait(entry)
 
-    def test_an_approval_says_what_and_why_but_never_the_command(self):
+    def test_an_approval_says_only_that_and_never_the_command(self):
         push.add_phone(self.subscription())
         self.ask(soft_reasons=["deletes files it did not create"])
         message = self.read(self.posted[0][1])
-        self.assertEqual(message["title"], "Needs your OK: Site redesign")
-        self.assertEqual(message["body"], "Command on Windows host. It asks because it deletes files it did not create.")
+        self.assertEqual((message["title"], message["body"]), ("Site redesign", "Approval required"))
         self.assertEqual((message["chat"], message["badge"]), ("c1", 1))
         self.assertNotIn("hunter2", json.dumps(message))
 
@@ -221,7 +220,13 @@ class PhonePushTests(unittest.TestCase):
         self.assertEqual(self.posted, [])
         self.finish()
         message = self.read(self.posted[0][1])
-        self.assertEqual((message["title"], message["body"]), ("Finished: Site redesign", "All done."))
+        self.assertEqual((message["title"], message["body"]), ("Site redesign", "All done."))
+
+    def test_an_error_says_so_and_a_chat_without_a_name_uses_the_apps(self):
+        push.add_phone(self.subscription())
+        self.finish(_failed=True)
+        self.assertEqual(self.read(self.posted[0][1])["body"], "Stopped with an error. All done.")
+        self.assertEqual(push._chat_name("unknown"), "Accuretta")
 
     def test_the_reply_is_shortened_to_plain_words(self):
         self.assertEqual(push._plain("<think>hm</think>## Result\n\n- [parser.js](file:///c:/x) `drops` it\n\n| A | B |\n|---|---|\n| 1 | 2 |"),

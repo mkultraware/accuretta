@@ -174,7 +174,7 @@ window.Acc.sections["render-helpers"] = ({
     }
     const modelGroup = document.querySelector(".wb-model-group");
     const addBtn = document.getElementById("wb-add");
-    const actBtn = document.getElementById("wb-act");
+    const actBtn = document.getElementById("btn-mic") || document.getElementById("wb-act");
     if (modelGroup && addBtn && actBtn) {
       if (mobile && modelGroup.previousElementSibling !== addBtn) addBtn.after(modelGroup);
       else if (!mobile && modelGroup.nextElementSibling !== actBtn) actBtn.before(modelGroup);
@@ -431,7 +431,7 @@ window.Acc.sections["render-helpers"] = ({
           const n = (r && r.folded) || 0;
           toast(n > 0
             ? `Compacted ${n} message${n === 1 ? "" : "s"} into the session summary.`
-            : "Context is already compact — nothing to fold.", "ok", 2400, "summary-fold");
+            : "Nothing to compact.", "ok", 2400, "summary-fold");
           state._ctxSource = "";
           renderCtxGauge();
           if (ctxPopoverOpen()) renderCtxBreakdown();
@@ -518,15 +518,6 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-close-shutdown")?.addEventListener("click", closeShutdown);
     $("#shutdown-scrim")?.addEventListener("click", closeShutdown);
     
-    $("#btn-shutdown-no-save")?.addEventListener("click", async () => {
-      window.__allowClose = true;
-      // The body must be a JSON string: a plain object went out as
-      // "[object Object]", the bridge refused it, and only the desktop
-      // window's own close ever quit the app (never from a remote browser).
-      try { await api("/api/shutdown", { method: "POST", body: JSON.stringify({ save: false }) }); } catch (e) {}
-      closeAfterShutdown();
-    });
-
     // The desktop window closes itself. A browser tab the page didn't open
     // can't, so say plainly that the app on the other computer has stopped.
     function closeAfterShutdown() {
@@ -540,7 +531,7 @@ window.Acc.sections["render-helpers"] = ({
       }, 400);
     }
     
-    // While it saves, one line stands where the buttons were, so the window keeps its size.
+    // While it closes, one line stands where the buttons were, so the window keeps its size.
     function shutdownState(icon, text) {
       const line = $("#shutdown-state"), busy = icon === "ph-circle-notch wb-spin";
       if (!line) return;
@@ -550,19 +541,18 @@ window.Acc.sections["render-helpers"] = ({
       for (const btn of document.querySelectorAll("#shutdown-actions .btn")) btn.disabled = line.dataset.state !== "failed";
     }
 
-    $("#btn-shutdown-save")?.addEventListener("click", async () => {
-      shutdownState("ph-circle-notch wb-spin", "Writing the summary…");
+    $("#btn-shutdown")?.addEventListener("click", async () => {
+      shutdownState("ph-circle-notch wb-spin", "Shutting down…");
       try {
-        const res = await api("/api/shutdown", { method: "POST", body: JSON.stringify({ save: true, messages: state.messages }) });
+        const res = await api("/api/shutdown", { method: "POST", body: JSON.stringify({}) });
         if (!res?.ok) throw new Error(res?.error || "The bridge did not confirm the shutdown");
       } catch (e) {
-        console.error("Shutdown save failed", e);
-        shutdownState("ph-warning-circle", "The summary could not be saved. Try again, or close without it.");
+        console.error("Shutdown failed", e);
+        shutdownState("ph-warning-circle", "Couldn't shut down. Try again.");
         return;
       }
       window.__allowClose = true;
-      shutdownState("ph-check", "Saved. Closing Accuretta…");
-      setTimeout(closeAfterShutdown, 1200);   // long enough to read
+      closeAfterShutdown();
     });
 
     window.addEventListener("beforeunload", (e) => {
@@ -611,7 +601,7 @@ window.Acc.sections["render-helpers"] = ({
           await saveSettings({ custom_palettes: palettes });
           applyTheme(theme);
           fillAppearanceColors();
-          toast(reset ? 'Original colors restored for this theme.' : 'Colors saved, on the startup screen too.', 'ok', 2500);
+          toast(reset ? 'Original colors restored for this theme.' : 'Colors saved.', 'ok', 2500);
         } catch (error) { toast('Colors were not saved: ' + error.message, 'error', 5000); }
       });
     }
@@ -866,7 +856,7 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-spec-draft-unload")?.addEventListener("click", async () => {
       const btn = $("#btn-spec-draft-unload");
       const modelPath = ($("#set-model")?.value || state.loadedModel || state.settings?.model_path || "").trim();
-      if (!modelPath) { toast("Pick a model first — unload needs to know its size", "warn", 3000); return; }
+      if (!modelPath) { toast("Select a model first", "warn", 3000); return; }
       btn.disabled = true;
       try {
         const r = await api("/api/models/unload-draft", {
@@ -1124,9 +1114,9 @@ window.Acc.sections["render-helpers"] = ({
         syncApprovalMode();
         closePerms();
         permsBtn.focus({ preventScroll: true });
-        toast(mode === "soft" ? "Soft mode: routine project work and non-destructive commands run on their own. Risky actions stay gated."
-          : mode === "medium" ? "Medium mode: workspace file writes save without asking; everything else asks."
-          : "Hard mode: every action asks for approval.",
+        toast(mode === "soft" ? "Soft mode: routine project work and non-destructive commands run without approval. Risky actions require approval."
+          : mode === "medium" ? "Medium mode: workspace file edits run without approval. All other actions require approval."
+          : "Hard mode: every action requires approval.",
           mode === "soft" ? "warn" : "info", 4200);
       });
       permsMenu?.addEventListener("keydown", (e) => {
@@ -1158,10 +1148,10 @@ window.Acc.sections["render-helpers"] = ({
         tb.dataset.mode = mode;
         tb.classList.toggle("on", mode !== "hard");
         tb.title = mode === "soft"
-          ? "Permissions · Soft. Routine work runs on its own; risky actions still ask."
+          ? "Permissions · Soft. Risky actions require approval."
           : mode === "medium"
-            ? "Permissions · Medium. File writes save on their own; everything else asks."
-            : "Permissions · Hard. Every action asks first.";
+            ? "Permissions · Medium. Everything except file edits requires approval."
+            : "Permissions · Hard. Every action requires approval.";
         tb.setAttribute("aria-label", `Permissions: ${mode}`);
         const label = tb.querySelector(".perms-chip-label");
         if (label) label.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
@@ -1180,9 +1170,9 @@ window.Acc.sections["render-helpers"] = ({
         try { await saveSettings({ approval_mode: mode, auto_approve_write: mode !== "hard" }); }
         catch (error) { toast("Could not save approval mode: " + (error.message || error), "err", 4000); return; }
         syncApprovalMode();
-        toast(mode === "soft" ? "Soft mode: routine project work and non-destructive commands run on their own. Risky actions stay gated."
-          : mode === "medium" ? "Medium mode: workspace file writes save without asking; everything else asks."
-          : "Hard mode: every action asks for approval.",
+        toast(mode === "soft" ? "Soft mode: routine project work and non-destructive commands run without approval. Risky actions require approval."
+          : mode === "medium" ? "Medium mode: workspace file edits run without approval. All other actions require approval."
+          : "Hard mode: every action requires approval.",
           mode === "soft" ? "warn" : "info", 4500);
       }));
     $("#file-image")?.addEventListener("change", async (e) => {
@@ -1340,7 +1330,7 @@ window.Acc.sections["render-helpers"] = ({
         if (isGoal && !hint.dataset.goalHint) {
           hint.dataset.goalHint = "1";
           hint._prevText = hint.textContent;
-          hint.textContent = "Goal mode — hands-free until you turn it off (/goal off). Deletions and destructive actions still ask.";
+          hint.textContent = "Goal mode is on. Actions run without approval until you turn it off (/goal off). Deletions and destructive actions still require approval.";
         } else if (!isGoal && hint.dataset.goalHint) {
           delete hint.dataset.goalHint;
           if (hint._prevText != null) hint.textContent = hint._prevText;
@@ -1477,7 +1467,7 @@ window.Acc.sections["render-helpers"] = ({
         : secretAudit
           ? "<strong>Read-only frontend audit.</strong> Accuretta fetches the authorized page, linked JavaScript, lazy chunks, and source maps. Exact confirmed values are shown in the report. Discovered credentials are never used or submitted for validation."
         : bounty
-          ? "<strong>The program's rules are the limit.</strong> Accuretta tests only the hosts in scope, follows the rules you give it and stops at the smallest proof the program accepts. Breaking a program's rules can void rewards and may be illegal. You are responsible for how these tools are used."
+          ? "<strong>Program rules apply.</strong> Accuretta tests only the hosts in scope, follows the rules you give it and stops at the smallest proof the program accepts. Violating the program's rules can void rewards and may be illegal. You are responsible for how these tools are used."
         : "<strong>Authorized testing only.</strong> Test only systems you own or have explicit written permission to test. Unauthorized scanning may be illegal where you are. You alone are responsible for how these tools are used and for the consequences.";
       const authText = $("#recon-auth-text");
       if (authText) authText.textContent = bounty
@@ -1487,7 +1477,7 @@ window.Acc.sections["render-helpers"] = ({
       if (notesLabel) notesLabel.innerHTML = bounty ? `Program rules <span class="recon-opt">optional</span>` : `Additional notes to agent <span class="recon-opt">optional</span>`;
       const notesHint = $("#recon-notes-hint");
       if (notesHint) notesHint.textContent = bounty
-        ? "Filled in from the program. The model is shown these every turn, so keep the rules that matter and remove anything wrong."
+        ? "Filled in from the program page. Sent to the model with every message. Review and correct as needed."
         : "Free text, sent to the model along with the engagement scope.";
       reconProgramSeq++;
       reconProgramBusy = false;
@@ -1519,8 +1509,8 @@ window.Acc.sections["render-helpers"] = ({
         : "Anything the fields above don't capture: endpoints to prioritize, test credentials you're providing, rules of engagement, out-of-band details…";
       const blankNotice = $("#recon-blank-notice span");
       if (blankNotice) blankNotice.textContent = (accessCheck || bounty)
-        ? "Blank In scope is limited to the target above. Blank constraints let the run choose its own pace within that target and may take longer."
-        : "Blank In scope is limited to the target above. Blank objective or constraints let the run choose broader coverage within that allowed target and may take longer.";
+        ? "Blank In scope is limited to the target above. Without constraints, the run sets its own pace and may take longer."
+        : "Blank In scope is limited to the target above. Without an objective or constraints, the run covers more of the target and may take longer.";
       const chk = $("#recon-auth-check"); if (chk) chk.checked = false;
       const thorough = $("#recon-secret-thorough"); if (thorough) thorough.checked = true;
       const candidates = $("#recon-secret-candidates"); if (candidates) candidates.checked = false;
@@ -1550,7 +1540,7 @@ window.Acc.sections["render-helpers"] = ({
           return;
         }
       }
-      if (!target) { toast("That doesn't look like a domain.", "warn", 2200); return; }
+      if (!target) { toast("Enter a valid domain.", "warn", 2200); return; }
       // Access Control: both sign-ins must parse and differ before anything is sent.
       const accessCheck = reconObjective === "access_control";
       let identities = null;
@@ -1687,7 +1677,7 @@ window.Acc.sections["render-helpers"] = ({
         `recon_port_scan (host "${target}"). ` +
         `Then present a clean recon report with sections: DNS & infrastructure, Subdomains, ` +
         `TLS / certificate posture, HTTP fingerprint, and Open ports. Use markdown tables where they help. ` +
-        `End with a short "Findings worth a look" heading. Be concise and factual.`;
+        `End with a short "Notable findings" heading. Be concise and factual.`;
       const secretTmpl =
         `Authorized standalone frontend secret audit on ${scanUrl}. I have confirmed I am authorized to test ${target}. ` +
         `Call scan_js_secrets exactly once with url=${JSON.stringify(scanUrl)}, crawl_depth=${$("#recon-secret-thorough")?.checked ? 3 : 1}, ` +
@@ -1837,7 +1827,7 @@ window.Acc.sections["render-helpers"] = ({
         flags.forEach(f => { const li = document.createElement("li"); li.textContent = String(f); list.appendChild(li); });
       }
       $("#recon-program-flags")?.classList.toggle("hidden", !flags.length);
-      if (status) status.textContent = "Filled in. Check each field below.";
+      if (status) status.textContent = "Fields filled in. Review them before running.";
       reconGate();
     };
     $("#recon-program-read")?.addEventListener("click", reconReadProgram);

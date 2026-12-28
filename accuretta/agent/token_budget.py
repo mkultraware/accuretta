@@ -109,7 +109,7 @@ _STATE_NOTE_SLOW_PREFIXES = ("=== RECENT TOOL LEDGER", "=== STRUCTURED CONTINUIT
 
 
 # Note sections sent once while a kept note still carries them (see _apply).
-_STATE_NOTE_ONCE_PREFIXES = ("=== ACTIVE SKILL",)
+_STATE_NOTE_ONCE_PREFIXES = ("=== ACTIVE SKILL", "=== MORE TOOLS")
 
 
 _STATE_NOTE_REFRESH_EVERY = 4
@@ -120,21 +120,53 @@ _STATE_NOTE_REFRESH_EVERY = 4
 _STATE_NOTE_FULL_EVERY = 16
 
 
+# In between, a note carries only what the kept notes above it don't say yet.
+# Every plan step and every message used to send the whole note: 1,400 tokens,
+# most of them already in the prompt word for word (2026-12-28).
+_STATE_NOTE_NEWS_LINE = "Only what is new; everything else in the notes above still applies."
+_STATE_NOTE_LEDGER = "RECENT TOOL LEDGER"
+
+
 # Old notes stay where they were sent. Past _STATE_NOTE_KEEP_TOKENS of them they
 # are dropped the next time earlier text changes anyway (a fold, a reasoning
 # cleanup, the trimmer): the model reads the rest again then, so it costs nothing.
 # Dropping them on their own makes it read the whole chat again. At 4% of the
 # context that hit Nano in the middle of a 70-step task: 150,000 tokens, four
-# minutes, for 8,000 tokens of notes (2026-12-22). Without it the next fold comes
-# about five steps sooner. _STATE_NOTE_HARD_SHARE of the context is only a safety
-# net; a fold comes long before it.
+# minutes, for 8,000 tokens of notes (2026-12-22). At 15% it still hit Muse
+# Glimmer in a chat of many messages: 209,000 tokens at 400K (2026-12-27). A full
+# context is the fold's job, and a fold takes the notes with it, so
+# _STATE_NOTE_HARD_SHARE of the context is only for the day something is broken.
 _STATE_NOTE_KEEP_TOKENS = 6000
-_STATE_NOTE_HARD_SHARE = 0.15
+_STATE_NOTE_HARD_SHARE = 0.5
 
 
 def _state_note_hard_limit(ctx: int = 0) -> int:
     """How many tokens of old task-state notes force a drop, re-read or not."""
     return max(_STATE_NOTE_KEEP_TOKENS, int((ctx or 0) * _STATE_NOTE_HARD_SHARE))
+
+
+def _note_section_key(section: str) -> str:
+    """Names a section whatever it says today: its heading without the remark."""
+    m = re.match(r"=== ([A-Z][A-Z ]*[A-Z])", section)
+    return m[1] if m else section[:24]
+
+
+def _note_digest(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _note_parts(sections: list[str]) -> dict:
+    """What a note tells, by section: a digest of its text, and for the ledger
+    one per line, so the next note can go on where this one ended. Sections sent
+    once are left out: whether they are still there is read from the notes."""
+    parts: dict = {}
+    for s in sections:
+        if s.startswith(_STATE_NOTE_ONCE_PREFIXES):
+            continue
+        key = _note_section_key(s)
+        parts[key] = ([_note_digest(line) for line in s.split("\n")[1:]]
+                      if key == _STATE_NOTE_LEDGER else _note_digest(s))
+    return parts
 
 
 def _first_change(before: list[dict], now: list[dict]) -> int | None:
@@ -243,7 +275,11 @@ def _load_saved_state_notes(chat_id: str) -> list[dict]:
     for rec in row.get("notes") or []:
         if (isinstance(rec, dict) and rec.get("kind") in ("inside", "after")
                 and all(isinstance(rec.get(k), t) for k, t in _SAVED_NOTE_FIELDS.items())):
-            out.append({k: rec[k] for k in _SAVED_NOTE_FIELDS})
+            note = {k: rec[k] for k in _SAVED_NOTE_FIELDS}
+            # Absent in a file from before 2026-12-28: the next note is a whole one.
+            if isinstance(rec.get("parts"), dict):
+                note["parts"] = rec["parts"]
+            out.append(note)
     return out
 
 
@@ -323,7 +359,56 @@ class _StateNotes:
         """Prompt the kept notes add on top of the trimmed messages."""
         return sum(_approx_tokens(p["body"]) + 8 for p in self.placed + self.pending)
 
-    def _restore(self, wire: list[dict]) -> None:
+    def _told(self, placed: list[dict]) -> dict | None:
+        """What `placed` still tells the model, as _note_parts gives it: the
+        newest whole note and what came after it. None without a whole note."""
+        chain: list[dict] = []
+        for p in reversed(placed):
+            if not isinstance(p.get("parts"), dict):
+                return None
+            chain.append(p["parts"])
+            if p.get("full"):
+                break
+        else:
+            return None
+        told: dict = {}
+        for parts in reversed(chain):
+            for key, value in parts.items():
+                told[key] = told.get(key, []) + value if isinstance(value, list) else value
+        return told
+
+    def _news(self, sections: list[str], placed: list[dict]) -> tuple[list[str], bool, bool] | None:
+        """What `sections` say that `placed` doesn't: the texts to send, whether
+        one of them can't wait for the next refresh, and whether a section is gone,
+        which only a whole note can tell. None when a whole note is due anyway."""
+        told = self._told(placed)
+        if told is None:
+            return None
+        texts, urgent, now = [], False, _note_parts(sections)
+        for s in sections:
+            key = _note_section_key(s)
+            if s.startswith(_STATE_NOTE_ONCE_PREFIXES):
+                if any(s in p["body"] for p in placed):
+                    continue
+            elif key == _STATE_NOTE_LEDGER:
+                # The ledger's oldest lines drop off as new ones come: go on after
+                # the longest run of lines that ends the notes above and starts it.
+                had, lines = told.get(key) or [], now[key]
+                same = next((n for n in range(min(len(had), len(lines)), 0, -1)
+                             if had[-n:] == lines[:n]), 0)
+                if same == len(lines):
+                    continue
+                rows = s.split("\n")
+                s = "\n".join(rows[:1] + rows[1 + same:])
+            elif told.get(key) == now[key]:
+                continue
+            texts.append(s)
+            urgent = urgent or not s.startswith(_STATE_NOTE_SLOW_PREFIXES)
+        gone = [k for k in told if k not in now]
+        slow = {_note_section_key(p) for p in _STATE_NOTE_SLOW_PREFIXES}
+        return texts, urgent or any(k not in slow for k in gone), bool(gone)
+
+    def _restore(self, wire: list[dict], round_no: int = 0) -> None:
         """Re-anchor the carried notes on this turn's message objects."""
         seen: dict[str, int] = {}
         for m in wire:
@@ -337,6 +422,20 @@ class _StateNotes:
                 self.placed.append({k: v for k, v in rec.items() if k not in ("digest", "nth")}
                                    | {"anchor": m})
         self.pending = []
+        # The refreshes go on counting where the last turn stopped.
+        self.sent_round = round_no - self._rounds_after(wire, self.placed[-1:])
+        self.full_round = round_no - self._rounds_after(
+            wire, [p for p in self.placed if p.get("full")][-1:])
+
+    @staticmethod
+    def _rounds_after(wire: list[dict], note: list[dict]) -> int:
+        """How many replies came after the message `note` (one or none) is on."""
+        count = 0
+        for m in reversed(wire if note else []):
+            if m is note[0]["anchor"]:
+                break
+            count += isinstance(m, dict) and m.get("role") == "assistant"
+        return count
 
     def _save(self, wire: list[dict]) -> None:
         """Keep this turn's notes for the chat's next turn."""
@@ -368,16 +467,18 @@ class _StateNotes:
         """`ctx`, the context size, sets how many notes may pile up (see
         _state_note_hard_limit). `brief`, when given, is what an unchanged note's periodic refresh
         carries while a full note is still in the prompt: a short reminder
-        instead of the whole note. A full note is sent when the text changed,
-        when none survives (trimmed, folded, or the pile-up reset) and every
-        _STATE_NOTE_FULL_EVERY rounds, so the slow sections stay current.
+        instead of the whole note. With it, a changed note carries only what the
+        kept notes don't say yet (_news). The whole note goes out when none
+        survives (trimmed, folded, or the pile-up reset), when a section is gone,
+        and every _STATE_NOTE_FULL_EVERY rounds. Without `brief` (an authorized
+        engagement, whose scope must stay in view) every note is a whole one.
 
         Full refreshes made the notes outgrow _STATE_NOTE_KEEP_TOKENS every
         ~14 rounds on a long task (two ~3,600-token notes), and each reset
         made a hybrid model re-read most of the prompt: ~19 of 118 minutes of
         one run went to those re-reads."""
         if self.pending:
-            self._restore(wire)
+            self._restore(wire, round_no)
         out = self._apply(wire, header, sections, role, round_no, allow_new, brief, ctx)
         if self.carry:
             self._save(wire)
@@ -401,17 +502,25 @@ class _StateNotes:
             still = {id(m) for m in wire[:changed_at]}
             self.placed = [p for p in self.placed if id(p["anchor"]) in still]
         if allow_new and sections and wire:
-            changed = not self.placed or fast != self.fast
+            news = self._news(sections, self.placed) if brief else None
+            if not brief:
+                changed = not self.placed or fast != self.fast
+            elif news is None:
+                changed = True      # no whole note is left: a fold took it
+            else:
+                # The first round after a message also brings the slow sections
+                # up to date, as the whole note it used to get did.
+                changed = news[1] or (self.fast is None and bool(news[0] or news[2]))
             stale = changed or round_no - self.sent_round >= _STATE_NOTE_REFRESH_EVERY
             if stale:
-                full = (changed or not brief
-                        or not any(p.get("full", True) for p in self.placed)
-                        or round_no - self.full_round >= _STATE_NOTE_FULL_EVERY)
                 anchor = wire[-1]
                 kind = ("inside" if anchor.get("role") == "tool"
                         and isinstance(anchor.get("content"), str) else "after")
                 # Same anchor as the newest note (no new message since): replace it.
                 self.placed = [p for p in self.placed if p["anchor"] is not anchor]
+                news = self._news(sections, self.placed) if brief else None
+                full = (news is None or (changed and news[2])
+                        or round_no - self.full_round >= _STATE_NOTE_FULL_EVERY)
                 # A section that never changes (the attached skill) goes out once:
                 # it stays in the prompt with the note that carried it. Repeated in
                 # every full note it filled the kept notes past
@@ -421,12 +530,17 @@ class _StateNotes:
                 parts = [s for s in sections
                          if not (s.startswith(_STATE_NOTE_ONCE_PREFIXES)
                                  and any(s in p["body"] for p in self.placed))]
-                body = header + "\n" + "\n\n".join(parts if full else brief)
+                if not full:
+                    parts = [_STATE_NOTE_NEWS_LINE] + news[0] if changed and news[0] else brief
+                body = header + "\n" + "\n\n".join(parts)
                 self.placed.append({"anchor": anchor, "body": body, "kind": kind,
-                                    "role": role, "full": full})
-                self.fast, self.sent_round = fast, round_no
+                                    "role": role, "full": full,
+                                    "parts": (_note_parts(sections) if full else
+                                              _note_parts(news[0]) if changed else {})})
+                self.sent_round = round_no
                 if full:
                     self.full_round = round_no
+            self.fast = fast
         if not self.placed:
             return wire
         out: list[dict] = []

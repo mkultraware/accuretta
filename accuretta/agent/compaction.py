@@ -40,16 +40,25 @@ _CONTINUITY_VERIFY_PATHS = 5     # unverified files listed by path (the count co
 
 
 def _render_continuity_state(state: dict, ctx_limit: int | None = None,
-                             wire_text: str = "", objective_shown: bool = False) -> str:
+                             wire_text: str = "", objective_shown: bool = False,
+                             beside: dict | None = None) -> str:
     """The STRUCTURED CONTINUITY section of the task-state note.
 
     `wire_text` is the user-message text already in this request: a request
     copy that is still there word for word is not repeated (one airbench note
     carried the task three times, ~1,000 tokens of its ~3,600). It is kept
     whenever the request has been folded out of the prompt. `objective_shown`
-    drops the goal lines the OBJECTIVE section of the same note carries."""
+    drops the goal lines the OBJECTIVE section of the same note carries, and
+    `beside` (a state built from what the pins, plan and ledger sections of that
+    note show) the facts that are word for word in both: they made up most of
+    this section, and it is a quarter to a third of a note."""
     if not isinstance(state, dict):
         return ""
+    beside = beside if isinstance(beside, dict) else {}
+
+    def facts(key: str) -> list:
+        shown = beside.get(key) or []
+        return [item for item in state.get(key) or [] if item not in shown]
     original_chars, recent_chars, recent_count, anchor_chars = _compaction_render_limits(ctx_limit)
     wire_norm = re.sub(r"\s+", " ", str(wire_text or ""))
     lines = []
@@ -80,13 +89,13 @@ def _render_continuity_state(state: dict, ctx_limit: int | None = None,
     for anchor in _render_anchor_subset(state.get("exact_anchors") or [], anchor_chars):
         if str(anchor).strip():
             lines.append("exact source anchor: " + str(anchor))
-    for item in state.get("constraints") or []:
+    for item in facts("constraints"):
         lines.append("constraint: " + str(item))
-    for item in state.get("completed") or []:
+    for item in facts("completed"):
         lines.append("completed (tool-backed): " + str(item))
-    for item in state.get("failures") or []:
+    for item in facts("failures"):
         lines.append("failed/unresolved: " + str(item))
-    for item in state.get("next_steps") or []:
+    for item in facts("next_steps"):
         if isinstance(item, dict):
             lines.append(f"next ({item.get('status', 'pending')}): {item.get('step', '')}")
     for item in state.get("findings") or []:

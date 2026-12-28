@@ -732,7 +732,6 @@ from accuretta.agent.chat_index import (  # noqa: F401  re-export: moved 2026-11
     _chat_task_state,
     CHAT_HISTORY_MAX,
     _enforce_chat_retention,
-    _STOPWORDS,
     _title_from_prompt,
 )
 
@@ -3433,6 +3432,8 @@ from accuretta.runtime.model_files import (  # noqa: F401  re-export: moved 2026
     _SPEC_FINGERPRINT_CACHE,
     _SPEC_FINGERPRINT_CACHE_MAX,
     _is_draft_name,
+    _MTP_NAME_RE,
+    _is_mtp_side_file,
     _spec_fingerprint,
     _identity_match,
     spec_draft_block_len,

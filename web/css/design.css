@@ -131,10 +131,12 @@ html, body { background: var(--ground); background-image: none; }
 #sidebar .chatrow.wb-row.project-session { margin: 0; padding-left: var(--s32); }
 #sidebar .chatrow.wb-row:hover { background: var(--hover); }
 #sidebar .chatrow.wb-row.active { background: var(--on); }
+/* held on a touch screen, which asks to delete it; a short tap never shows this */
+#sidebar .chatrow.wb-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#sidebar .chatrow.wb-row.holding { background: var(--on); transition: background .25s ease .15s; }
 #sidebar .chatrow.wb-row :is(.t, .title) { color: var(--ink); font: var(--body); letter-spacing: normal; }
 #sidebar .chatrow.wb-row.active .t { font: var(--body-m); }
 #sidebar .chatrow.wb-row .wb-row-meta { gap: var(--s8); color: var(--quiet); font: var(--cap); font-variant-numeric: tabular-nums; }
-#sidebar .chatrow.wb-row .wb-row-meta .wb-mdot { width: 8px; height: 8px; }
 #sidebar .chatrow.wb-row .del { width: 24px; height: 24px; right: var(--s4); border: 0; border-radius: var(--r4); background: none; color: var(--quiet); box-shadow: none; }
 #sidebar .chatrow.wb-row .del:hover { background: var(--on); color: var(--bad); }
 #sidebar .chatrow.wb-row .del .ph { font-size: 16px; }
@@ -192,9 +194,28 @@ html, body { background: var(--ground); background-image: none; }
 .wb-tab:hover { background: var(--hover); color: var(--quiet); }
 .wb-tab.active { background: var(--on); color: var(--ink); font: var(--body-m); }
 .wb-tab .wb-tab-title { font: inherit; }
-.wb-tab .wb-mdot { --wb-dot: var(--m-run); width: 8px; height: 8px; }
-.wb-tab .wb-mdot.needs-you { --wb-dot: var(--m-ask); }
-.wb-tab .wb-mdot:not(.running, .needs-you, .busy, .live) { display: none; }
+/* The working sign, on a tab and in the sidebar: a square that rolls over, softens to a
+   circle and lands as a square. The circle is always there and the square fades over it, so
+   only transform and opacity move while it works. Amber and still when it needs an answer. */
+.wb-sign { flex: none; display: inline-block; position: relative; width: 16px; height: 16px; color: var(--m-run); }
+.wb-sign.needs-you { color: var(--m-ask); }
+.wb-sign > i { position: absolute; left: 4px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.wb-sign > i::before { content: ""; position: absolute; inset: 0; background: currentColor; }
+.wb-sign:is(.live, .done) > i { animation: sign-turn 1.5s infinite; }
+.wb-sign:is(.live, .done) > i::before { animation: sign-corners 1.5s infinite; }
+.wb-tab .wb-sign.done { animation: sign-leave 360ms cubic-bezier(.65, 0, .2, 1) both, sign-close 220ms cubic-bezier(.65, 0, .2, 1) 360ms both; }
+.wb-row-end { flex: none; display: inline-flex; align-items: center; position: relative; }
+.wb-row-end > .wb-sign { position: absolute; right: 0; animation: sign-leave 360ms cubic-bezier(.65, 0, .2, 1) both; }
+.wb-row-end > .wb-row-meta { animation: sign-after 200ms ease 360ms backwards; }
+@keyframes sign-turn { 0% { transform: none; animation-timing-function: cubic-bezier(.65, 0, .2, 1); } 36% { transform: rotate(90deg) scale(.62); animation-timing-function: cubic-bezier(.65, 0, .2, 1); } 74%, 100% { transform: rotate(180deg); } }
+@keyframes sign-corners { 0% { opacity: 1; animation-timing-function: cubic-bezier(.65, 0, .2, 1); } 36% { opacity: 0; animation-timing-function: cubic-bezier(.65, 0, .2, 1); } 74%, 100% { opacity: 1; } }
+@keyframes sign-leave { to { transform: scale(0); } }
+@keyframes sign-close { to { width: 0; margin-right: calc(-1 * var(--s8)); } }
+@keyframes sign-after { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .wb-sign, .wb-sign > i, .wb-sign > i::before, .wb-row-end > .wb-row-meta { animation: none !important; }
+  .wb-sign.done { display: none; }
+}
 .wb-tab-close { display: grid; place-items: center; width: 24px; height: 24px; margin: 0 -8px 0 0; padding: 0; border-radius: var(--r4); background: none; color: var(--quiet); }
 .wb-tab-close:hover { background: none; color: var(--ink); }
 .wb-tab-close .ph { font-size: 16px; }
@@ -245,6 +266,7 @@ body.wb-composer #app .chat-scroll { -webkit-mask-image: none; mask-image: none;
 #app .bubble.user { width: auto; max-width: min(560px, 100%); padding: var(--s12) var(--s16); border: 0; border-radius: var(--r16); background: var(--mine); color: var(--mine-ink); font: var(--read); transform: none; }
 #app .bubble.user :is(p, strong, em, span, li, h1, h2, h3) { color: var(--mine-ink); -webkit-text-fill-color: currentColor; }
 #app .bubble.user :is(code, pre) { background: color-mix(in srgb, var(--mine-ink) 10%, transparent); color: var(--mine-ink); border-color: transparent; }
+#app .bubble.user pre code { background: none; }   /* the box around it has the tint already */
 #app .bubble.agent { max-width: none; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; }
 
 /* a message's own row: time, copy, edit. It takes no room until you point at the message */
@@ -275,7 +297,9 @@ body.wb-composer #app .chat-scroll { -webkit-mask-image: none; mask-image: none;
 #app :is(.bubble.agent, .stream-frozen, .stream-tail) > * { margin: 0; }
 #app :is(.bubble.agent, .stream-frozen, .stream-tail) > * + *, #app .stream-tail > * { margin-top: var(--s12); }
 #app :is(.bubble.agent, .stream-frozen, .stream-tail) > :is(p, ul, ol, blockquote, h1, h2, h3, h4) { max-width: 640px; }
-#app .bubble :is(p, li) { font: var(--read); color: var(--ink); text-wrap: pretty; overflow-wrap: anywhere; }
+#app .bubble :is(p, li) { font: var(--read); color: var(--ink); overflow-wrap: anywhere; }
+/* No text-wrap: pretty in the chat. It breaks the lines above again for every word that comes in (in Safari for half of
+   them), and it ends your own lines early, which left your bubble wide and empty on the right. */
 #app .bubble strong { font-weight: 600; color: inherit; }
 #app .bubble :is(h1, h2, .md-h1, .md-h2) { padding: 0; border: 0; font: var(--title); color: var(--ink); letter-spacing: normal; }
 #app .bubble :is(h3, h4, h5, h6, .md-h3, .md-h4, .md-h5, .md-h6) { padding: 0; border: 0; font: var(--read-b); color: var(--ink); letter-spacing: normal; }
@@ -289,8 +313,19 @@ body.wb-composer #app .chat-scroll { -webkit-mask-image: none; mask-image: none;
 #app .bubble hr { height: 1px; margin: var(--s24) 0; border: 0; background: var(--line); }
 #app .bubble :not(pre) > code { padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: 400 14px/20px var(--font-mono); overflow-wrap: anywhere; }
 #app .bubble a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
-#app .bubble .chat-link { padding: 0; border: 0; background: none; color: var(--accent-ink); }
 #app .bubble.user a { color: inherit; }
+/* a link (ui-autolinker.js): its site, or its own words, and a small arrow, in the line like any other words.
+   \2060 keeps a line from breaking between the parts */
+:is(.compare-pane-body, .doc-md) .chat-link { color: var(--accent-ink); }
+:is(#app .bubble, .compare-pane-body, .doc-md) .chat-link { text-decoration: none; overflow-wrap: anywhere; }
+:is(#app .bubble, .compare-pane-body, .doc-md) .chat-link-text { text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 4px; }
+:is(#app .bubble, .compare-pane-body, .doc-md) .chat-link:hover .chat-link-text { text-decoration-color: currentColor; }
+:is(#app .bubble, .compare-pane-body, .doc-md) .chat-link-rest { font-size: 0; line-height: 0; white-space: nowrap; }
+:is(#app .bubble, .compare-pane-body, .doc-md) .chat-link-rest:first-child::after { content: "\2060"; }
+:is(#app .bubble, .compare-pane-body, .doc-md) .chat-link::after { content: "\2060\e092"; margin-left: 2px; font: 400 .72em/0 Phosphor; vertical-align: .12em; opacity: .65; }
+/* the card on hover is where the whole address is read */
+.chat-link-popover-url { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.chat-link-popover :is(.chat-link-popover-fav:not([src]), .chat-link-popover-site:not(:has(img[src])):has(.chat-link-popover-host:empty), .chat-link-popover-desc:empty) { display: none; }
 #app .md-table-wrapper { max-width: none; border: 0; border-radius: 0; background: none; box-shadow: none; overflow-x: auto; }
 #app .md-table { width: 100%; border: 0; border-collapse: collapse; background: none; font: var(--body); font-variant-numeric: tabular-nums; }
 #app .md-table :is(th, td) { height: var(--ctl); padding: var(--s4) var(--s16) var(--s4) 0; border: 0; border-bottom: 1px solid var(--line); background: none; font: var(--body); color: var(--ink); text-align: left; vertical-align: middle; }
@@ -375,6 +410,18 @@ body.wb-composer #app .composer-wrap > .composer::before, body.wb-composer #app 
 #app .model-pill .model-pill-vision { margin: 0; border-radius: 0; background: none; color: var(--quiet); }
 #app .composer #reasoning-effort-pill, #app .composer #reasoning-effort-pill * { color: var(--quiet); font: var(--body); }
 #app .composer #reasoning-effort-pill { padding-left: 0; }
+/* the microphone: four bars that follow your voice while it listens, in the same place and size */
+#app .composer #btn-mic { display: grid; place-items: center; flex: none; width: var(--ctl); height: var(--ctl); margin: 0; padding: 0; border: 0; border-radius: var(--r8); background: none; color: var(--ink); cursor: pointer; }
+#app .composer #btn-mic[hidden] { display: none; }
+#app .composer #btn-mic:hover { background: var(--hover); }
+#app .composer #btn-mic .ph { color: inherit; font-size: 16px; }
+#app .composer #btn-mic > * { grid-area: 1 / 1; }
+#app .composer #btn-mic .mic-bars { display: flex; align-items: center; gap: 2px; height: 16px; visibility: hidden; }
+#app .composer #btn-mic .mic-bars b { width: 2px; height: 16px; border-radius: 1px; background: currentColor; transform: scaleY(.2); transition: transform 60ms linear; }
+#app .composer #btn-mic:is([data-state="on"], [data-state="ending"]) { background: var(--on); color: var(--accent-ink); }
+#app .composer #btn-mic:is([data-state="on"], [data-state="ending"]) .ph { visibility: hidden; }
+#app .composer #btn-mic:is([data-state="on"], [data-state="ending"]) .mic-bars { visibility: visible; }
+#app .composer #btn-mic[data-state="ending"] .mic-bars b { transform: scaleY(.2) !important; }
 /* one button, or Steer beside Stop while you write to a model at work: as wide as what is in it */
 #app .wb-act { flex: none; height: var(--ctl); }
 #app .wb-act > .btn { width: var(--ctl); min-width: 0; height: var(--ctl); min-height: 0; }
@@ -529,7 +576,7 @@ body.wb-composer #app .perms-popover, .model-pill-menu { width: 400px; }
 .modal { width: min(448px, calc(100vw - 32px)); max-width: none; padding: var(--s24); }
 .modal-head { display: flex; align-items: center; gap: var(--s8); min-height: var(--ctl); margin: 0; padding: 0 0 var(--s16); border: 0; background: none; }
 .modal-head > .ph { display: none; }
-.modal-head :is(h2, h3) { flex: 1 1 0; min-width: 0; margin: 0; color: var(--ink); font: var(--title); letter-spacing: normal; }
+.modal-head :is(h2, h3) { flex: 1 1 0; min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--ink); font: var(--title); letter-spacing: normal; }
 .modal-head .iconbtn { margin: 0 calc(-1 * var(--s8)) 0 0; }
 .modal-body { padding: 0; background: none; color: var(--ink); font: var(--body); }
 .modal-body p { margin: 0; color: var(--quiet); font: var(--body); text-wrap: pretty; }
@@ -618,7 +665,7 @@ body.wb-composer #app .perms-popover, .model-pill-menu { width: 400px; }
 .so-end .is-main:hover:not(:disabled) { background: var(--accent-hover); }
 .so-end .is-main:disabled { background: var(--hover); color: var(--quiet); opacity: 1; }
 .so-acts .is-danger { color: var(--bad); }
-.so-more { margin: var(--s16) 0 0; }
+.so-page > .so-more { margin: var(--s16) 0 0; }
 .so-model { max-width: 640px; margin: var(--s16) 0 0; color: var(--ink); font: var(--read); }
 .so-rows { margin: var(--s32) 0 0; border-top: 1px solid var(--line); }
 .so-row { border: 0; border-bottom: 1px solid var(--line); }
@@ -627,6 +674,8 @@ body.wb-composer #app .perms-popover, .model-pill-menu { width: 400px; }
 .so-name { color: var(--ink); font: var(--body); }
 .so-sum { overflow: hidden; margin: 0; padding: 0; color: var(--quiet); font: var(--body); text-overflow: ellipsis; white-space: nowrap; }
 .so-head .ph { color: var(--ink); font-size: 16px; }
+.so-line { align-items: baseline; }
+.so-line > span:last-child { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--s4) var(--s16); }
 .so-foot { margin: var(--s24) 0 0; color: var(--quiet); font: var(--cap); }
 .so-note { border: 1px solid var(--line); border-radius: var(--r8); background: var(--float); color: var(--ink); font: var(--body); box-shadow: var(--shadow); }
 .so-ask { background: rgb(0 0 0 / .4); }
@@ -1454,10 +1503,10 @@ textarea.mcp-input { height: auto; padding: var(--s8) var(--s12); }
 #settings-drawer .settings-notice .settings-notice-word { flex: none; color: var(--ink); font: var(--body-m); }
 #settings-drawer .settings-savebar .settings-notice .settings-notice-text { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); font: var(--body); text-overflow: ellipsis; white-space: nowrap; }
 
-/* updates waiting their turn */
-#app .strip-stack .message-queue-list { display: grid; gap: 0; }
-#app .strip-stack .message-queue-item { display: flex; align-items: center; gap: var(--s8); min-height: 40px; margin: 0; padding: var(--s4) 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); font: var(--body); }
-#app .strip-stack .message-queue-item:first-child { border-top: 0; }
+/* updates waiting their turn: plain rows above their line until you press Hide, never a card */
+#app .strip-stack .message-queue-list { display: none; gap: 0; max-height: min(30vh, 200px); }
+#app .strip-stack .strip-front.strip-open > .message-queue-list { display: grid; }
+#app .strip-stack .queued-message-meta { color: var(--quiet); font: var(--cap); }
 
 /* an approval for another chat, and every approval on a phone */
 #app .strip-stack .revealer-card.permissions .strip-body { display: none; }
@@ -1498,6 +1547,13 @@ textarea.mcp-input { height: auto; padding: var(--s8) var(--s12); }
 .prompt-modal-input { width: 100%; height: var(--ctl); margin: var(--s16) 0 0; padding: 0 var(--s12); border: 1px solid var(--edge); border-radius: var(--r8); background: none; color: var(--ink); font: var(--body); }
 .prompt-modal-err { min-height: 0; margin: var(--s8) 0 0; color: var(--bad); font: var(--cap); }
 .prompt-modal-err:empty { display: none; }
+/* asking for the microphone, with its one download */
+.speech-modal .speech-size { margin-top: var(--s12); }
+.speech-modal .speech-progress { margin-top: var(--s16); }
+.speech-modal .speech-bar { height: 4px; border-radius: var(--round); background: var(--line); overflow: hidden; }
+.speech-modal .speech-bar span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--m-run); transition: width .4s linear; }
+.speech-modal .speech-progress p { margin-top: var(--s8); font-variant-numeric: tabular-nums; }
+.speech-modal [hidden] { display: none; }
 
 /* the red-team form */
 #recon-modal { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 64px); padding: var(--s24) 0 0; }

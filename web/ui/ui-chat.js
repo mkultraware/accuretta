@@ -4,7 +4,7 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["chat"] = ({
-  $, api, app, applyMobileTab, autoResize, closeSecurityOverview, confirmModal, esc,
+  $, api, app, applyMobileTab, autoResize, closeSecurityOverview, confirmModal, currentClientHint, esc,
   foldBoundaryVisibleIdx, isMobile, isNarrowShell, isRenderedMessage, leaveWelcome, loadChats,
   loadVersions, placeApprovals, refreshSessionDesktopState, renderBubble, renderChatList, renderCostWidget,
   renderEditBanner, renderMessageQueue, renderMessages, renderSkillPill, renderStatus,
@@ -12,6 +12,14 @@ window.Acc.sections["chat"] = ({
   scrollToBottom, setComposerMode, setGoalModeUI, state, toast, wbNorm, wbOnChatSelected,
   wireOverflow,
 }) => {
+  // What the first message will be sent with: the model reads a new session's
+  // instructions while the user is still writing (head_start.py).
+  const firstMessageSetup = () => ({
+    mode: state.mode,
+    reasoning_effort: state.reasoningEffort || "auto",
+    client_context: currentClientHint(),
+  });
+
   async function newChat() {
     closeSecurityOverview();
     // Tag where the session was born (the chat list shows a phone icon for
@@ -20,7 +28,7 @@ window.Acc.sections["chat"] = ({
     const c = await api("/api/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "new session", origin }),
+      body: JSON.stringify({ title: "new session", origin, ...firstMessageSetup() }),
     }).catch(() => null);
     if (!c || !c.id) {
       toast(`Couldn't start a new session: ${(c && c.error) || "the app didn't answer"}`, "err", 4000);
@@ -101,7 +109,7 @@ window.Acc.sections["chat"] = ({
     label.textContent = pointer ? pointer.name : "No project";
     // A folder picked up from the agent's own work says so on hover.
     const auto = !!chat?.project_workspace?.auto && !chat?.github_worktree;
-    chip.title = pointer ? (auto ? `${pointer.path}\nThe agent is working here. Click to choose another folder.` : pointer.path)
+    chip.title = pointer ? (auto ? `${pointer.path}\nCurrent project folder. Click to change.` : pointer.path)
       : "Choose the folder this session works on";
     chip.classList.toggle("on", !!pointer);
   }
@@ -254,7 +262,7 @@ window.Acc.sections["chat"] = ({
       const updated = await api(`/api/chats/${encodeURIComponent(state.chatId)}/project`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_workspace: pointer }),
+        body: JSON.stringify({ project_workspace: pointer, ...firstMessageSetup() }),
       });
       if (!updated || updated.error) throw new Error((updated && updated.error) || "the bridge refused the project");
       const id = state.chatId;
@@ -719,8 +727,8 @@ window.Acc.sections["chat"] = ({
     renderMessageQueue();
     if (!state.streaming) scheduleMessageQueueDrain(id);
     if (isMobile()) {
-      // At the start a phone stays on its list; the chat waits behind it.
-      if (!state.startingUp) state.mobileTab = "chat";
+      // At the start, and after deleting the open one, a phone stays on its list; the chat waits behind it.
+      if (!state.startingUp && !state.stayOnList) state.mobileTab = "chat";
       applyMobileTab();
     } else if (isNarrowShell()) {
       app.classList.add("sidebar-collapsed");
