@@ -412,6 +412,7 @@ UI_SECTION_FILES = frozenset({
     "web/ui/ui-versions.js",
     "web/ui/ui-dot-scenes.js",
     "web/ui/ui-dot-board.js",
+    "web/ui/ui-incident-box.js",
     "web/ui/ui-security-overview.js",
     "web/ui/ui-task-progress.js",
     "web/ui/ui-change-rollup.js",
@@ -2318,6 +2319,10 @@ class Handler(BaseHTTPRequestHandler):
                 }
             _tool_executor.submit(_do_job)
             return self._send_json(202, {"job_id": job_id, "status": "queued"})
+        if p == "/api/skills/load":
+            # The person's own choice. Not through invoke_tool: that refuses the same
+            # call after a few times, which is meant for a model going round in circles.
+            return self._send_json(200, tool_load_skill({"name": body.get("name") or "", "chat_id": body.get("chat_id") or ""}))
         if p == "/api/skills/clear":
             # Unload the active skill for a chat (route form of
             # load_skill with an empty name — emits skill:cleared to SSE).
@@ -2841,8 +2846,9 @@ class Handler(BaseHTTPRequestHandler):
                 user_msg["images"] = [_clamp_image_data_url(u) for u in images]
             chat["messages"].append(user_msg)
             STATE.last_user_text = user_text
-            if not body.get("invisible"):
+            if not body.get("invisible") and not body.get("suggested"):
                 # Only words the user typed may authorize an action (see _concern_authorized).
+                # A pressed suggestion is the user's message in the model's words.
                 _note_user_words(chat_id, user_text)
             _update_task_anchor(chat, user_text)
         client_ctx["_user_text"] = user_text

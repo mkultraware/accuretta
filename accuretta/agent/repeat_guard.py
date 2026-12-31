@@ -8,6 +8,7 @@ looks at what is being written, not at how much of it there is.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 
 # The same text over and over, word for word, for this many characters (at least
@@ -16,6 +17,12 @@ _SAME_TEXT_CHARS = 20_000
 # Thinking is never kept, so a stuck thought is stopped sooner. Still far past a name
 # that repeats itself, such as the web address of a project named like its owner.
 THINKING_SAME_TEXT_CHARS = 4_000
+# The same few sentences in any order ("Let me run. OK. Going. Let me write.") never
+# match word for word: a model wrote 278,000 characters of that and did nothing
+# (2026-12-29). In this many characters of thinking, at least this share must be
+# different text. 607 real long thoughts never fell below 0.28; that one had 0.04.
+_SHUFFLED_CHARS = 8_000
+_SHUFFLED_SHARE = 0.12
 # The same line again and again where only the numbers change ("Item 41", "Item 42").
 # A table of real data looks like that too, so it takes far more than any table.
 _COUNTING_CHARS = 250_000
@@ -23,6 +30,7 @@ _LONGEST_BLOCK = 8_000
 _CHECK_EVERY = 2_000
 _CHECK_COUNTING_EVERY = 20_000
 _NUMBER_RE = re.compile(r"\d+")
+_SENTENCE_RE = re.compile(r"\n+|(?<=[.!?;])\s+")
 
 
 def _block_length(text: str, need: int) -> int:
@@ -43,9 +51,20 @@ def _block_length(text: str, need: int) -> int:
     return 0
 
 
+def _shuffles_sentences(text: str) -> bool:
+    """The end of `text` is only a few sentences, over and over in any order."""
+    if len(text) < _SHUFFLED_CHARS:
+        return False
+    parts = [" ".join(p.split()).lower() for p in _SENTENCE_RE.split(text[-_SHUFFLED_CHARS:])]
+    return sum(map(len, set(parts))) < _SHUFFLED_SHARE * sum(map(len, parts))
+
+
 class RepeatGuard:
-    def __init__(self, same_text_chars: int = _SAME_TEXT_CHARS) -> None:
-        self._same_text_chars = same_text_chars
+    def __init__(self, same_text_chars: int = _SAME_TEXT_CHARS, *, thinking: bool = False) -> None:
+        # Only a thought is judged on its sentences: a file or an answer may hold a long
+        # table with the same few rows.
+        self._thinking = thinking
+        self._same_text_chars = THINKING_SAME_TEXT_CHARS if thinking else same_text_chars
         self._text = ""
         self._unchecked = 0
         self._uncounted = 0
@@ -60,12 +79,32 @@ class RepeatGuard:
         self._unchecked = 0
         if _block_length(self._text, self._same_text_chars):
             return True
+        if self._thinking and _shuffles_sentences(self._text):
+            return True
         if self._uncounted < _CHECK_COUNTING_EVERY:
             return False
         self._uncounted = 0
         self._text = self._text[-_COUNTING_CHARS:]
         return (len(self._text) == _COUNTING_CHARS
                 and bool(_block_length(_NUMBER_RE.sub("0", self._text), _COUNTING_CHARS // 2)))
+
+
+def before_the_loop(thinking: str) -> str:
+    """`thinking` up to where it began to go round in the same few sentences."""
+    parts = [(m.start(), " ".join(m[0].split()).lower())
+             for m in re.finditer(r"[^\n]+?(?:[.!?;](?=\s)|(?=\n)|$)", thinking)]
+    parts = [(at, p) for at, p in parts if p]
+    often = {p for p, n in Counter(p for at, p in parts if at >= len(thinking) - _SHUFFLED_CHARS).items() if n >= 4}
+    cut, other = len(thinking), 0
+    for at, part in reversed(parts):
+        if part in often:
+            cut, other = at, 0
+        else:
+            other += len(part)
+            if other > 200:      # a stray sentence belongs to the loop, a paragraph does not
+                break
+    # A sentence that returns now and then is no loop.
+    return thinking[:cut].rstrip() if len(thinking) - cut >= 1000 else thinking
 
 
 def without_repeats(text: str) -> str:

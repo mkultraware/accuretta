@@ -84,6 +84,10 @@ class CatalogueTests(unittest.TestCase):
                 self.assertEqual(Path(f.get("save_as", "x")).name, f.get("save_as", "x"))
                 self.assertRegex(f["sha256"], r"^[0-9a-f]{64}$")
                 self.assertGreater(f["size"], 1_000_000)
+                self.assertEqual("repo" in f, "revision" in f, f)
+                if "repo" in f:
+                    self.assertIn("/", f["repo"])
+                    self.assertRegex(f["revision"], r"^[0-9a-f]{40}$")
 
     def test_qwen4_table_is_saved_as_the_builds_second_part(self):
         entry = mc.find_entry("qwen4-35b-a3b-gsq-rco-iq3-s")
@@ -102,6 +106,15 @@ class CatalogueTests(unittest.TestCase):
         url = mc.download_url(entry, entry["files"][0])
         self.assertIn(f"/resolve/{entry['revision']}/", url)
         self.assertTrue(url.endswith(entry["files"][0]["path"]))
+
+    def test_glimmer_is_unsloths_file_with_metas_drafter_and_projector(self):
+        entry = mc.find_entry("muse-glimmer-1.5-30b")
+        model, drafter, vision = [mc.download_url(entry, f) for f in entry["files"]]
+        self.assertTrue(model.startswith("https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/"))
+        self.assertTrue(model.endswith("/Muse-Glimmer-1.5-30B-UD-IQ4_XS.gguf"))
+        for url in (drafter, vision):
+            self.assertTrue(url.startswith("https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/"))
+        self.assertEqual([f.get("role") for f in entry["files"]], [None, "drafter", "vision"])
 
 
 class StatusTests(unittest.TestCase):
@@ -145,6 +158,20 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(st[entry["id"]]["have"], 100)
         self.assertEqual(st[entry["id"]]["files"], 1)
         self.assertNotIn("sha256", str(st[entry["id"]]))
+
+    def test_an_older_builds_drafter_and_projector_are_kept_but_nothing_is_resumed(self):
+        # Someone with Meta's Glimmer has two of the three files: only the model is
+        # left to download, and the button says Download.
+        entry = mc.find_entry("muse-glimmer-1.5-30b")
+        folder = self.dir / entry["folder"]
+        folder.mkdir()
+        with mock.patch.object(mc, "_file_done", side_effect=lambda e, f: e is entry and f is not entry["files"][0]):
+            now = {e["id"]: e for e in self._status(24.0, 33.0)["entries"]}[entry["id"]]
+        self.assertEqual((now["installed"], now["started"], now["files_left"]), (False, False, 1))
+        self.assertEqual(now["size"] - now["have"], entry["files"][0]["size"])
+        (folder / (entry["files"][0]["path"] + ".part")).write_bytes(b"x" * 10)
+        now = {e["id"]: e for e in self._status(24.0, 33.0)["entries"]}[entry["id"]]
+        self.assertEqual((now["started"], now["files_left"]), (True, 3))
 
 
 class StartDownloadTests(unittest.TestCase):

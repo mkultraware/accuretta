@@ -262,5 +262,5 @@ window.Acc.sections["dot-board"] = ({ scenes }) => {
     new ResizeObserver(() => { if (canvas.clientWidth !== width) draw(performance.now()); }).observe(canvas);
     return board;
   }
-  return { createDotBoard };
+  return { createDotBoard, columns };
 };

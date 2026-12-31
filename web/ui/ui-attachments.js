@@ -272,6 +272,7 @@ window.Acc.sections["attachments"] = ({
       reasoningEffort: opts.reasoningEffort || state.reasoningEffort || "auto",
       clientContext: opts.clientContext || currentClientHint(),
       invisible: !!opts.invisible,
+      suggested: !!opts.suggested,
       mission: opts.mission || null,
       researchBrief: opts.researchBrief || null,
       researchId: opts.researchId || null,
@@ -324,6 +325,7 @@ window.Acc.sections["attachments"] = ({
         researchId: item.researchId,
         clientContext: item.clientContext,
         invisible: item.invisible,
+        suggested: item.suggested,
         mission: item.mission,
         fromQueue: true,
       }) !== false;

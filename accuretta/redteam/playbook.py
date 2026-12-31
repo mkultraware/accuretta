@@ -62,9 +62,15 @@ def _rt_next_step(name: str, result: dict, pentest: bool, engagement: str = "") 
         return "Record each real issue with record_finding (status candidate), then continue with the next step."
     if name == "record_finding":
         if result.get("downgraded"):
+            stored = result.get("finding") if isinstance(result.get("finding"), dict) else {}
             return ("Stored as a candidate. To validate it, call record_finding again with: "
-                    "evidence_ids (the receipt ids of the two requests that worked), control_id "
+                    + (f"finding_id {stored['id']} (the stored title and text are kept), "
+                       if stored.get("id") else "the same title and target, ")
+                    + "status validated, evidence_ids (the receipt ids of the two requests that worked), control_id "
                     "(the receipt id of the harmless request) and proof (exact text that is in "
-                    "both working responses and not in the control).")
+                    "both working responses and not in the control). The harmless request is the same "
+                    "address with a harmless input. For a file or page that anyone can open: GET an "
+                    "address that does not exist on the same host. For tcp_send: another command to "
+                    "the same port.")
         return "Continue with the next step, or build the report with rt_generate_report when testing is done."
     return ""

@@ -19,6 +19,7 @@ from accuretta.security.path_guards import _data_file_in_walk
 from accuretta.security.path_guards import _fw_check_path
 from accuretta.security.path_guards import _is_data_dir
 from accuretta.security.path_guards import is_in_workspace
+from accuretta.tools.saved_output import _is_saved_tool_output
 from pathlib import Path
 
 
@@ -330,7 +331,7 @@ def tool_grep_files(args: dict) -> dict:
     with surrounding lines, or only the matching files. Skips binary files
     (null-byte heuristic) and obvious noise dirs (.git, node_modules)."""
     root, err = _fw_check_path(args.get("path") or "")
-    if err:
+    if err and not (os.path.isfile(root) and _is_saved_tool_output(root)):   # readable, as in read_file
         return err
     pattern = args.get("pattern") or ""
     if not pattern:

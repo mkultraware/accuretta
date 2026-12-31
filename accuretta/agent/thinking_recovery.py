@@ -7,6 +7,7 @@ Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 from __future__ import annotations
 
 import re
+from accuretta.agent.repeat_guard import before_the_loop
 from accuretta.agent.visible_text import _prior_thinking_mode
 from accuretta.security.blocked_writes import _FILE_IN_PARTS
 
@@ -32,7 +33,7 @@ def _thinking_recovery_note(cause: str, reasoning: str, use_tools: bool) -> str:
 
     A draft is not fed back: the model would continue it from the middle, or
     write it out in the thinking again."""
-    body = _thinking_body(reasoning)
+    body = before_the_loop(_thinking_body(reasoning))
     if _thinking_draft(body):
         step = ("If the task is a file, call write_file now with the whole file in content; "
                 "for a long file, " + _FILE_IN_PARTS + ". Otherwise make the next tool call "

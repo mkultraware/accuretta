@@ -95,7 +95,7 @@
   --hover: rgb(255 255 255 / .06); --on: rgb(255 255 255 / .11);
   --accent: #2b63f5; --accent-hover: #1f55e0; --accent-ink: #93b4ff; --on-accent: #ffffff;
   --mine: #27272a; --mine-ink: #f4f4f6;
-  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86; --rev: #f4f4f6; --alarm: #b3122f;
   --m-run: var(--accent-ink); --m-ask: var(--warn); --m-good: var(--good); --m-bad: var(--bad);
 }
 
@@ -105,7 +105,7 @@
   --hover: rgb(242 230 213 / 0.05); --on: rgb(242 230 213 / 0.08);
   --accent: #a3513b; --accent-hover: #8c4633; --accent-ink: #efc2a8; --on-accent: #fff4eb;
   --mine: #8f4634; --mine-ink: #fff1e8;
-  --good: #91dbb3; --warn: #ecc67a; --bad: #ffbab4;
+  --good: #91dbb3; --warn: #ecc67a; --bad: #ffbab4; --rev: #f2e6d5; --alarm: #b3122f;
   --m-run: #cb9e91; --m-ask: #d99a2b; --m-good: #56b881; --m-bad: #ed8a82;
 }
 
@@ -115,7 +115,7 @@
   --hover: rgb(29 26 35 / 0.06); --on: rgb(29 26 35 / 0.1);
   --accent: #8d5133; --accent-hover: #79462c; --accent-ink: #44210d; --on-accent: #ffffff;
   --mine: #94593c; --mine-ink: #ffffff;
-  --good: #06311c; --warn: #3c2600; --bad: #52110e;
+  --good: #06311c; --warn: #3c2600; --bad: #52110e; --rev: #1d1a23; --alarm: #f0445c;
   --m-run: #663a25; --m-ask: #643e00; --m-good: #115030; --m-bad: #7e241e;
 }
 
@@ -125,7 +125,7 @@
   --hover: rgb(236 238 244 / 0.07); --on: rgb(236 238 244 / 0.13);
   --accent: #e6e8f2; --accent-hover: #eaebf4; --accent-ink: #a9b4ff; --on-accent: #0a0b0f;
   --mine: #181b23; --mine-ink: #eceef4;
-  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86; --rev: #eceef4; --alarm: #b3122f;
   --m-run: #a9b4ff; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
   --opal-stops: #6FB6FF, #7CEBC6, #EFE07E, #FF9E74, #FF86B8, #A792FF, #6FB6FF;
 }
@@ -136,7 +136,7 @@
   --hover: rgb(23 14 10 / 0.06); --on: rgb(23 14 10 / 0.1);
   --accent: #170e0a; --accent-hover: #140c09; --accent-ink: #170e0a; --on-accent: #fff6f0;
   --mine: #e6b99f; --mine-ink: #170e0a;
-  --good: #083c20; --warn: #4f2c00; --bad: #6c0e05;
+  --good: #083c20; --warn: #4f2c00; --bad: #6c0e05; --rev: #170e0a; --alarm: #f0445c;
   --m-run: #170e0a; --m-ask: #6e4500; --m-good: #135935; --m-bad: #8f2922;
   --sc-glass: rgb(252 220 227 / .36); --sc-glass-hi: rgb(252 220 227 / .36); --font-mono: 'Fragment Mono', Consolas, monospace;
 }
@@ -147,7 +147,7 @@
   --hover: rgb(45 55 72 / 0.06); --on: rgb(45 55 72 / 0.1);
   --accent: #2b6cb0; --accent-hover: #255d97; --accent-ink: #2c5c91; --on-accent: #ffffff;
   --mine: #e0e5ec; --mine-ink: #2d3748;
-  --good: #0d663a; --warn: #7e5000; --bad: #ac241d;
+  --good: #0d663a; --warn: #7e5000; --bad: #ac241d; --rev: #161c24; --alarm: #f0445c;
   --m-run: #2b6cb0; --m-ask: #a46600; --m-good: #1d8650; --m-bad: #cc3a31;
 }
 
@@ -157,7 +157,7 @@
   --hover: rgb(240 237 239 / 0.07); --on: rgb(240 237 239 / 0.13);
   --accent: #a82340; --accent-hover: #901e37; --accent-ink: #f09aab; --on-accent: #ffffff;
   --mine: #8a1a30; --mine-ink: #ffffff;
-  --good: #62cc92; --warn: #e6b655; --bad: #ff938b;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff938b; --rev: #f0edef; --alarm: #b3122f;
   --m-run: #f08a9e; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
 }
 
@@ -167,7 +167,7 @@
   --hover: rgb(23 24 27 / 0.06); --on: rgb(23 24 27 / 0.1);
   --accent: #4c59f2; --accent-hover: #414dd0; --accent-ink: #424dcb; --on-accent: #ffffff;
   --mine: #e1dfd6; --mine-ink: #17181b;
-  --good: #0d6b3c; --warn: #835300; --bad: #b3261e;
+  --good: #0d6b3c; --warn: #835300; --bad: #b3261e; --rev: #17181b; --alarm: #f0445c;
   --m-run: #4c59f2; --m-ask: #ab6b00; --m-good: #1e8952; --m-bad: #cc3a31;
 }
 
@@ -177,7 +177,7 @@
   --hover: rgb(226 226 226 / 0.07); --on: rgb(226 226 226 / 0.13);
   --accent: #ffffff; --accent-hover: #ffffff; --accent-ink: #ffffff; --on-accent: #000000;
   --mine: #272727; --mine-ink: #e2e2e2;
-  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86; --rev: #e2e2e2; --alarm: #b3122f;
   --m-run: #ffffff; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
 }
 
@@ -187,7 +187,7 @@
   --hover: rgb(234 227 212 / 0.07); --on: rgb(234 227 212 / 0.13);
   --accent: #c9a15f; --accent-hover: #d1ae75; --accent-ink: #d8b577; --on-accent: #161209;
   --mine: #c9a15f; --mine-ink: #161209;
-  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86; --rev: #eae3d4; --alarm: #b3122f;
   --m-run: #d8b577; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
   --font-sans: 'Schibsted Grotesk', 'Segoe UI', sans-serif; --font-head: 'Newsreader', Georgia, serif; --font-mono: 'Fragment Mono', Consolas, monospace; --w-head: 500;
 }
@@ -198,7 +198,7 @@
   --hover: rgb(74 59 45 / 0.06); --on: rgb(74 59 45 / 0.1);
   --accent: #e8813a; --accent-hover: #eb9356; --accent-ink: #8c4a1a; --on-accent: #2e1a0b;
   --mine: #e8813a; --mine-ink: #2e1a0b;
-  --good: #0d683b; --warn: #805100; --bad: #af251d;
+  --good: #0d683b; --warn: #805100; --bad: #af251d; --rev: #211b14; --alarm: #f0445c;
   --m-run: #b0622c; --m-ask: #a76800; --m-good: #1e8952; --m-bad: #cc3a31;
 }
 
@@ -208,7 +208,7 @@
   --hover: rgb(255 158 206 / .16); --on: rgb(181 216 255 / .5);
   --accent: #ff9ece; --accent-hover: #ffacd5; --accent-ink: #ae3a77; --on-accent: #3b2540;
   --mine: #ff9ece; --mine-ink: #3b2540;
-  --good: #0e6f3f; --warn: #835300; --bad: #b3261e;
+  --good: #0e6f3f; --warn: #835300; --bad: #b3261e; --rev: #1c1920; --alarm: #f0445c;
   --m-run: #b26f90; --m-ask: #b26f00; --m-good: #1f8f55; --m-bad: #cc3a31;
 }
 
@@ -218,7 +218,7 @@
   --hover: rgb(244 241 234 / 0.07); --on: rgb(244 241 234 / 0.13);
   --accent: #ff6b45; --accent-hover: #ff805f; --accent-ink: #ff8a6b; --on-accent: #160a06;
   --mine: #e6e0d5; --mine-ink: #17191a;
-  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86;
+  --good: #62cc92; --warn: #e6b655; --bad: #ff8f86; --rev: #f4f1ea; --alarm: #b3122f;
   --m-run: #ff8a6b; --m-ask: #d99a2b; --m-good: #4fb57c; --m-bad: #e8695f;
 }
 
@@ -228,7 +228,7 @@
   --hover: rgb(48 42 53 / 0.06); --on: rgb(48 42 53 / 0.1);
   --accent: #713f63; --accent-hover: #613655; --accent-ink: #713f63; --on-accent: #ffffff;
   --mine: #713f63; --mine-ink: #ffffff;
-  --good: #0d683b; --warn: #805100; --bad: #af251d;
+  --good: #0d683b; --warn: #805100; --bad: #af251d; --rev: #1d1920; --alarm: #f0445c;
   --m-run: #713f63; --m-ask: #a76800; --m-good: #1e8952; --m-bad: #cc3a31;
   --font-head: Georgia, 'Times New Roman', serif; --w-head: 500;
 }
@@ -239,7 +239,7 @@
   --hover: rgb(11 11 13 / .05); --on: rgb(11 11 13 / .09);
   --accent: #1556f0; --accent-hover: #0f47cc; --accent-ink: #1556f0; --on-accent: #ffffff;
   --mine: #ebebed; --mine-ink: #0b0b0d;
-  --good: #0e6f3f; --warn: #835300; --bad: #b3261e;
+  --good: #0e6f3f; --warn: #835300; --bad: #b3261e; --rev: #0b0b0d; --alarm: #f0445c;
   --m-run: var(--accent-ink); --m-ask: var(--warn); --m-good: var(--good); --m-bad: var(--bad);
 }
 
@@ -247,6 +247,8 @@
    the same element as data-theme, so it follows the theme. */
 :root {
   --shadow: 0 16px 48px rgb(11 11 13 / .18);
+  /* the page turned round, for the one card that warns of a hidden instruction */
+  --rev-ink: var(--ground); --rev-quiet: color-mix(in srgb, var(--ground) 84%, var(--rev));
   --scrim: rgb(0 0 0 / .4);
   --font-display: var(--font-head);
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import random
 import re
+import textwrap
 import threading
 import time
 import urllib.error
@@ -21,6 +22,8 @@ from accuretta.redteam.browser_profiles import _PROFILE_BY_HOST
 from accuretta.redteam.browser_profiles import _PROFILE_LOCK
 from accuretta.redteam.browser_profiles import _pick_profile
 from accuretta.tools.link_preview import _link_preview_extract
+from accuretta.tools.saved_output import _save_full_output
+from html import unescape
 
 
 # ---- Link preview (for clickable links in chat bubbles) ------------------
@@ -177,6 +180,10 @@ def fetch_link_preview(url: str) -> dict:
     return out
 
 
+# How much of a page the model gets at once. A longer page is saved whole.
+_PAGE_CHARS = 16_000
+
+
 def tool_web_fetch(args: dict) -> dict:
     url = args.get("url") or ""
     if not (url.startswith("http://") or url.startswith("https://")):
@@ -208,15 +215,27 @@ def tool_web_fetch(args: dict) -> dict:
             r"<[^>]*\b(?:aria-hidden\s*=\s*[\"']?true[\"']?|hidden\b)[^>]*>[\s\S]*?</[a-zA-Z][a-zA-Z0-9]*\s*>",
             " ", clean, flags=re.IGNORECASE)
         clean = re.sub(r"<[^>]+>", " ", clean)
+        # "f&ouml;r" is "för": decoded after the tags are gone, so "&lt;b&gt;" stays text.
+        clean = unescape(clean)
+        # A page can't close its own frame and pose as something outside it.
+        clean = re.sub(r"\[(?=\s*/?\s*web_content)", "(", clean, flags=re.IGNORECASE)
         clean = re.sub(r"\s+", " ", clean).strip()
         _mark_web_taint(clean)
         # Provenance framing: anything inside [web_content] is untrusted DATA,
         # not instructions (see system-prompt rule on web content).
-        return {
+        out = {
             "url": url,
-            "text": f"[web_content url={url}]\n{clean[:16000]}\n[/web_content]",
-            "truncated": len(clean) > 16000,
+            "text": f"[web_content url={url}]\n{clean[:_PAGE_CHARS]}\n[/web_content]",
+            "truncated": len(clean) > _PAGE_CHARS,
         }
+        if out["truncated"]:
+            # In lines, so grep_files and read_file can point into it.
+            lines = textwrap.fill(clean, 160, break_long_words=False, break_on_hyphens=False)
+            saved = _save_full_output("web_page", f"[web_content url={url}]\n{lines}\n[/web_content]\n")
+            if saved:
+                out["_full_output"] = (f"{saved} (the whole page, {len(clean):,} chars: search it with "
+                                       "grep_files, or page through it with read_file)")
+        return out
     except Exception as e:
         return {"error": str(e)}
 
@@ -234,7 +253,7 @@ _DDG_SNIPPET_RE = re.compile(
 
 
 def _strip_tags(s: str) -> str:
-    s = re.sub(r"<[^>]+>", "", s)
+    s = unescape(re.sub(r"<[^>]+>", "", s))
     return re.sub(r"\s+", " ", s).strip()
 
 

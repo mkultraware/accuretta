@@ -352,6 +352,7 @@ window.Acc.sections["send-stream"] = ({
         // for a model that can't see, say): it was never sent, so it leaves
         // the chat and goes back into the composer, picture and words both.
         agentRow._refused = true;
+        agentRow.classList.add("was-refused");   // the reply above it keeps its suggestions
         if (userRow) userRow.remove();
         const at = state.messages.indexOf(userMsg);
         if (at >= 0) state.messages.splice(at, 1);
@@ -420,9 +421,10 @@ window.Acc.sections["send-stream"] = ({
     if (sendIcon) sendIcon.className = "ph-bold ph-arrow-up";
     $("#btn-stop").classList.toggle("hidden", !on);
     $("#composer-input").disabled = false; // always allow typing next message
+    if (on) state.guideAsk = false;     // the incident guide has its answer (ui-incident-box.js)
     $("#composer-input").placeholder = on
       ? "Add a correction or more context…"
-      : "Ask, build or instruct";
+      : state.guideAsk ? "Describe what happened" : "Ask, build or instruct";
     const comp = document.querySelector(".composer");
     if (comp) comp.classList.toggle("status-thinking", on);
     renderStatus(0, on ? "streaming" : "idle");
@@ -583,6 +585,7 @@ window.Acc.sections["send-stream"] = ({
           images: (images || []).map(x => x.dataUrl),
           regenerate,
           invisible: !!(opts && opts.invisible),
+          suggested: !!(opts && opts.suggested),
           mission: (opts && opts.mission) || undefined,
           research_brief: opts?.researchBrief || undefined,
           research_id: opts?.researchId || undefined,
@@ -890,16 +893,16 @@ window.Acc.sections["send-stream"] = ({
     const match = cascadeRe.exec(buf);
     
     if (match) {
-      try {
-        // Unescape entities and replace smart quotes
-        let jsonStr = match[1].trim()
-            .replace(/['‘’]/g, '"')
-            .replace(/&quot;/g, '"');
-        cascade = JSON.parse(jsonStr);
-        if (!Array.isArray(cascade)) cascade = null;
-      } catch (e) {
-        cascade = null;
+      const list = match[1].trim().replace(/&quot;/g, '"');
+      // As written first: an apostrophe in a suggestion ("Don't change it") is not a quote mark.
+      for (const text of [list, list.replace(/['‘’]/g, '"')]) {
+        try {
+          const items = JSON.parse(text);
+          cascade = Array.isArray(items) ? items.filter(item => typeof item === "string" && item.trim()) : null;
+          break;
+        } catch (e) {}
       }
+      if (!cascade?.length) cascade = null;
       content = buf.replace(cascadeRe, "").trim();
     } else {
       // Hide partial tags while streaming (handles <, \<, and &lt;)
@@ -910,6 +913,14 @@ window.Acc.sections["send-stream"] = ({
     
     return { cascade, content };
   }
+
+  // The suggestions under a reply. design.css shows them under the newest reply only.
+  function suggestionsHtml(list) {
+    if (!list?.length) return "";
+    return `<div class="suggestions" role="group" aria-label="Suggestions">${
+      list.map(text => `<button type="button" class="btn">${esc(text.trim())}</button>`).join("")}</div>`;
+  }
+
   // Status label for the pure-reasoning phase. Echoing the user message back
   // reads as parroting, so anchor on a named file ("Thinking about
   // BlogPost.tsx") or stay generic ("Thinking..."); the action phases carry the
@@ -1108,6 +1119,6 @@ window.Acc.sections["send-stream"] = ({
   return {
     stoppedTurnMarkup, renderStoppedTurn, setPermsChipIcon, setGoalModeUI, turnGoalOff, send,
     setStreamingUI, stopStreaming, streamChat, splitThinking, isLikelyLiveWorkingNotes,
-    splitCascade, thinkingLabel, toolProgressLabel, orbPhaseForTool, updateThinkLine,
+    splitCascade, suggestionsHtml, thinkingLabel, toolProgressLabel, orbPhaseForTool, updateThinkLine,
   };
 };

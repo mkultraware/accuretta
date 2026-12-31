@@ -14,7 +14,9 @@ from accuretta.core.paths import USER_DIR
 from accuretta.core.settings import get_settings
 from accuretta.core.workspace import _workspace_roots
 from accuretta.security.danger import _secret_named
+from accuretta.security.data_guard import _private_data_dirs
 from accuretta.security.data_guard import _soft_data_text_hit
+from accuretta.security.scratch_data_dir import without_test_data_dir
 from accuretta.security.git_rules import _GIT_REMOTE_MUTATING_VERBS
 from accuretta.security.shell_paths import _soft_resolve
 from accuretta.security.soft_paths import _SOFT_MAC
@@ -619,6 +621,9 @@ def _soft_open_concern(name: str, args: list[str], target, flags: set, resolve, 
 def _code_secret_named(strings: list[str], code: str) -> bool:
     """The same for source code: one string holding the path, or a home lookup
     with the folder and file as separate parts (Path.home() / ".ssh" / "id_rsa")."""
+    judged = without_test_data_dir(code, _private_data_dirs())
+    if judged != code:                                 # starts a test copy with its own data folder
+        strings = [m.group(2) for m in _SOFT_CODE_STRING_RE.finditer(judged)]
     if any(_secret_named(s) for s in strings):
         return True
     if not _SOFT_CODE_HOME_RE.search(code):

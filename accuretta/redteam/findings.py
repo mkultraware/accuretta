@@ -29,7 +29,10 @@ from accuretta.core.persistence import save_json
 from accuretta.redteam.mission import _rt_context_chat
 from accuretta.redteam.mission import _rt_mission_get
 from agent_reliability import EvidenceStore
+from agent_reliability import names_endpoint
+from agent_reliability import request_method
 from agent_reliability import review_evidence
+from agent_reliability import tcp_address
 from accuretta.core.tool_names import _resolve_tool_name
 from accuretta.core.workspace import normalize_path
 from accuretta.security.path_guards import is_in_workspace
@@ -113,16 +116,18 @@ def _finding_expand_shorthand(args):
             challenge["control"] = control
     if first:
         if not out.get("target"):
-            out["target"] = str(first.get("target") or "")
+            out["target"] = tcp_address(first) or str(first.get("target") or "")
         if not out.get("source_tool"):
             out["source_tool"] = str(first.get("tool") or "")
         if not out.get("evidence") and isinstance(args.get("proof"), str):
             out["evidence"] = args["proof"]
         test = dict(challenge["test"]) if isinstance(challenge.get("test"), dict) else {}
         context = first.get("request_context") or {}
-        test.setdefault("method", context.get("method"))
+        test.setdefault("method", request_method(first))
         parameter = args.get("parameter") if isinstance(args.get("parameter"), str) else test.get("parameter")
         parameter = (parameter or "").strip()
+        if first.get("tool") == "tcp_send":
+            parameter = ""                             # the command is the request, not an input in it
         if "location" not in test:
             recorded = context.get("parameters") or {}
             found = next((where for where in ("query", "body", "header", "interaction")
@@ -137,7 +142,7 @@ def _finding_expand_shorthand(args):
         test.setdefault("parameter", parameter)
         if isinstance(args.get("proof"), str) and not isinstance(test.get("assertion"), dict):
             result = first.get("result") if isinstance(first.get("result"), dict) else {}
-            field = next((key for key in ("body", "text", "snippet")
+            field = next((key for key in ("body", "text", "snippet", "response")
                           if isinstance(result.get(key), str)), "body")
             test["assertion"] = {"path": [field], "operation": "contains", "value": args["proof"]}
         challenge["test"] = test
@@ -172,7 +177,8 @@ def _review_finding_args(args):
                 or (quote and (not isinstance(quote, str) or quote not in raw))):
             review["issues"].append("The control must be a separate conclusive result; an optional quote must match exactly.")
         target_origin = urllib.parse.urlsplit(str(args.get("target") or "")).netloc
-        if target_origin and urllib.parse.urlsplit(record["target"]).netloc != target_origin:
+        if (target_origin and not tcp_address(record)
+                and urllib.parse.urlsplit(record["target"]).netloc != target_origin):
             review["issues"].append("The control must belong to the same target origin.")
         review["control_id"] = record["id"]
     review["eligible"] = not review["issues"]
@@ -289,7 +295,8 @@ def tool_security_coverage(args):
         if not isinstance(ids, list) or len(ids) > 8:
             raise ValueError("evidence_ids must contain at most 8 IDs")
         observations = [store.read(cid, mission_id, value) for value in ids]
-        if any(_endpoint_key(r["target"]) != _endpoint_key(target) for r in observations):
+        if any(not names_endpoint(target, r) if tcp_address(r)
+               else _endpoint_key(r["target"]) != _endpoint_key(target) for r in observations):
             raise ValueError("Coverage evidence must match the target endpoint (scheme, host "
                              "and path; the query string may differ)")
         state = "untested" if not observations else "observed"
@@ -346,11 +353,70 @@ def _finding_artifact(path_text: str) -> dict | None:
         return None
 
 
+_FINDING_KEPT_FIELDS = ("title", "severity", "status", "confidence", "description", "inferred_impact",
+                        "evidence", "source_tool", "evidence_ids")
+
+
+def _with_stored_finding(args: dict, row: dict) -> dict:
+    """An update by finding_id names only what changes. The rest, the reasoning of
+    the last review included, comes from the stored finding."""
+    out = {key: value for key, value in args.items() if value not in (None, "", [], {})}
+    review = row.get("review") if isinstance(row.get("review"), dict) else {}
+    # A test that was refused is built again too: the receipts may answer it now.
+    changed = (any(out.get(key) for key in ("evidence_ids", "control_id", "proof", "parameter"))
+               or not review.get("eligible"))
+    for key in _FINDING_KEPT_FIELDS:
+        if key not in out and row.get(key) not in (None, "", []):
+            out[key] = copy.deepcopy(row[key])
+    if not args.get("evidence_ids") and row.get("target"):
+        out.setdefault("target", row["target"])        # new receipts name their own endpoint
+    stored = review.get("challenge")
+    if out.get("challenge") or not isinstance(stored, dict):
+        return out
+    challenge = copy.deepcopy(stored)
+    for key in _CHALLENGE_TEXT_FIELDS:
+        if key in out:
+            challenge[key] = out[key]
+    if out.get("control_id"):
+        challenge.pop("control", None)
+    if out.get("evidence_ids") != row.get("evidence_ids"):
+        challenge.pop("observations", None)            # quotes from the replaced receipts
+    if changed:
+        # Method, input location and the field that holds the proof text are read
+        # again from the receipts.
+        test = challenge.get("test") if isinstance(challenge.get("test"), dict) else {}
+        assertion = test.get("assertion") if isinstance(test.get("assertion"), dict) else {}
+        if (assertion.get("operation") == "contains" and isinstance(assertion.get("value"), str)
+                and len(assertion.get("path") or []) == 1):
+            out.setdefault("proof", assertion["value"])
+        replaced = {"assertion": "proof", "parameter": "parameter"}
+        challenge["test"] = {key: test[key] for key, sent in replaced.items()
+                             if key in test and not out.get(sent)}
+        for key in _CHALLENGE_TEXT_FIELDS:
+            if challenge.get(key):
+                out.setdefault(key, challenge[key])
+    out["challenge"] = challenge
+    return out
+
+
 def tool_record_finding(args: dict) -> dict:
     """Create/update a structured finding backed by harness-observed evidence."""
     cid = _current_chat_id.get() or _get_current_chat()
     if not cid:
         return {"error": "no active chat"}
+    chats = get_chats()
+    chat = chats.get("chats", {}).get(cid)
+    if not isinstance(chat, dict):
+        return {"error": "active chat not found"}
+    mission_id = str((_rt_mission_get(_rt_context_chat() or {}) or {}).get("authorization_id") or "")
+    findings = [x for x in (chat.get("findings") or []) if isinstance(x, dict)]
+    finding_id = str(args.get("finding_id") or "").strip()
+    existing = None
+    if finding_id:
+        existing = next((x for x in findings if x.get("id") == finding_id and x.get("mission_id", "") == mission_id), None)
+        if existing is None:
+            return {"error": "Finding ID does not belong to this engagement.", "invalid_arguments": True}
+        args = _with_stored_finding(args, existing)
     title = re.sub(r"\s+", " ", str(args.get("title") or "")).strip()[:180]
     if not title:
         return {"error": "title required"}
@@ -363,33 +429,28 @@ def tool_record_finding(args: dict) -> dict:
     severity = str(args.get("severity") or "info").lower()
     severity = severity if severity in _FINDING_SEVERITIES else "info"
     source_tool = _resolve_tool_name(str(args.get("source_tool") or ""))
-    mission_id = str((_rt_mission_get(_rt_context_chat() or {}) or {}).get("authorization_id") or "")
     artifact = _finding_artifact(str(args.get("artifact_path") or ""))
-    chats = get_chats()
-    chat = chats.get("chats", {}).get(cid)
-    if not isinstance(chat, dict):
-        return {"error": "active chat not found"}
     downgraded = ""
     review = None
     if status in ("validated", "reproduced"):
         review = tool_review_finding(args)
+        # A mistyped receipt id stops the review early. The reasoning is kept for the next try.
+        review.setdefault("challenge", args.get("challenge") or {})
         if not review.get("eligible"):
             downgraded = "Claim remains a candidate: " + "; ".join(review.get("issues") or [])
             status = "candidate"
     source_ok = bool(review and review.get("eligible"))
-    finding_id = str(args.get("finding_id") or "").strip()
-    findings = [x for x in (chat.get("findings") or []) if isinstance(x, dict)]
-    existing = None
-    if finding_id:
-        existing = next((x for x in findings if x.get("id") == finding_id and x.get("mission_id", "") == mission_id), None)
-        if existing is None:
-            return {"error": "Finding ID does not belong to this engagement.", "invalid_arguments": True}
     if existing is None:
         target = str(args.get("target") or "").strip()[:240]
         existing = next((x for x in findings
                          if str(x.get("title") or "").lower() == title.lower()
                          and x.get("mission_id", "") == mission_id
                          and str(x.get("target") or "") == target), None)
+    # A status that needs no proof keeps the earlier reasoning for later updates,
+    # and does not stay marked as proven.
+    kept_review = None
+    if finding_id and isinstance(existing.get("review"), dict):
+        kept_review = {**existing["review"], "eligible": False}
     now = int(time.time())
     is_new = existing is None
     row = existing if existing is not None else {
@@ -407,7 +468,7 @@ def tool_record_finding(args: dict) -> dict:
         "source_tool": source_tool,
         "source_observed": bool(source_ok),
         "evidence_ids": args.get("evidence_ids") or [],
-        "review": review,
+        "review": review or kept_review,
         "mission_id": mission_id,
         "updated": now,
     })

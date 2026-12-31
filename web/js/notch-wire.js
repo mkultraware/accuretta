@@ -1706,6 +1706,8 @@ function gateFromApproval(a) {
     alwaysLabel: d.allow_always_label ? String(d.allow_always_label) : "",
     critical: !!d.critical,
     // Soft approval mode's reason for stopping, shown under the session name.
+    // A command that uses an address from a log has a card of its own.
+    fromLog: d.from_log ? String(d.critical_note || "") : "",
     why: Array.isArray(d.soft_reasons) && d.soft_reasons.length ? String(d.soft_reasons[0]) : "",
   };
   if (rows.length) {

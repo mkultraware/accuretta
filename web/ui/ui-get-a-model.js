@@ -46,7 +46,7 @@ window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast 
       return `<button type="button" class="btn sm" data-gam-cancel="1">Stop</button>`;
     }
     const off = running(job) || st.offline ? " disabled" : "";
-    const label = entry.have > 0 ? "Resume" : "Download";
+    const label = entry.started ? "Resume" : "Download";
     return `<button type="button" class="btn sm" data-gam-download="${esc(entry.id)}"${off}>${label}</button>`;
   }
 
@@ -112,13 +112,13 @@ window.Acc.sections["get-a-model"] = ({ api, confirmModal, refreshModels, toast 
 
   async function download(entry) {
     const left = Math.max(0, (entry.size || 0) - (entry.have || 0));
-    const what = entry.files > 1 ? `${entry.files} files` : "one file";
+    const what = entry.files_left > 1 ? `${entry.files_left} files` : "one file";
     const free = last?.free_bytes == null ? "" : ` Free space: ${gb(last.free_bytes)}.`;
     const ok = await confirmModal({
-      title: `${entry.have > 0 ? "Resume" : "Download"} ${entry.name}?`,
+      title: `${entry.started ? "Resume" : "Download"} ${entry.name}?`,
       message: `This downloads ${what} (${gb(left)}) from Hugging Face into ${entry.folder_path}.${free} `
         + "Files are verified against their published checksums. When the download finishes, the model is listed under Chat model.",
-      confirmText: entry.have > 0 ? "Resume" : "Download",
+      confirmText: entry.started ? "Resume" : "Download",
       icon: "ph-download-simple",
     });
     if (!ok) return;

@@ -90,6 +90,12 @@
   #app .composer .composer-tools > #project-chip { display: grid; place-items: center; flex: none; width: var(--ctl); height: var(--ctl); margin: 0; padding: 0; border: 0; border-radius: var(--r8); background: none; color: var(--ink); }
   #app .composer .composer-tools > #project-chip > :not(.ph-folder-simple, .ph-folder, .ph-folder-open) { display: none; }
   #app .composer .composer-tools > #project-chip .ph { font-size: 16px; }
+  /* the loaded skill is its icon and the button that unloads it */
+  #app .composer .skill-pill { flex: none; margin: 0; padding-right: 0; gap: 0; }
+  #app .composer .skill-pill > .skill-pill-name { display: none; }
+  #app .composer .skill-pill > .skill-pill-x { width: 28px; height: var(--ctl); padding: 0; }
+  /* on a narrow phone nothing is left for the model's name then */
+  @media (max-width: 400px) { #app .composer:has(.skill-pill:not(.hidden)) .wb-model-group { display: none; } }
   #app .composer #btn-perms > :not(.ph) { display: none; }
   #app .composer #btn-perms { width: var(--ctl); padding: 0; justify-content: center; }
   /* beside Stop there is room for the arrow alone, or nothing is left of the model's name */

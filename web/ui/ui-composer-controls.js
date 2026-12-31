@@ -40,6 +40,7 @@ window.Acc.sections["composer-controls"] = ({
     "quick-access-control": "Permission checks with two accounts",
     "quick-health-check": "Read-only host triage",
     "quick-persistence-hunt": "Read-only startup sweep",
+    "quick-incident-response": "Guide for an attack on your systems",
   };
   const WB_PLAYBOOK_TILES = { network: "blue", "red team": "red", "blue team": "teal" };
   // Playbooks (the quick-* launchers) come straight from the original overflow

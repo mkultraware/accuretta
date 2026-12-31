@@ -370,7 +370,8 @@ def _announce_approval_wait(entry: dict) -> None:
 
     def send() -> bool:
         # Only that it waits. Never the command: it can hold a password.
-        return _send_all({"title": _chat_name(chat_id), "body": "Approval required", "tag": f"ok:{chat_id}",
+        body = "Approval required" + (": possible hidden instruction" if (entry.get("details") or {}).get("from_log") else "")
+        return _send_all({"title": _chat_name(chat_id), "body": body, "tag": f"ok:{chat_id}",
                           "chat": chat_id, "badge": len(list_approvals())}, 600, f"ok:{chat_id}")
 
     _tell_when_away(chat_id, lambda: all(str(a.get("id")) != aid for a in list_approvals()), send, _APPROVAL_AFTER_S)

@@ -12,7 +12,7 @@ window.Acc.sections["command-palette"] = ({
   renderTurnChanges, renderTurnPageCard, revealSettingsControl, saveSettings, saveSnapshot, sbFillEmptySections,
   sbListSections, sbRenderFilesView, sbSetView, scheduleMessageQueueDrain, screenshotPreview,
   scrollToBottom, selectChat, setChatFollowBottom, setStreamingUI, shownImagesHtml, mcpCardsHtml, mcpHydrate,
-  splitCascade, splitThinking, state, stoppedTurnMarkup, streamChat, streamPaceFinish,
+  splitCascade, suggestionsHtml, splitThinking, state, stoppedTurnMarkup, streamChat, streamPaceFinish,
   stripMentionRefs, toast, wbChatGroup, wbClock, wbCollapsedGroups, wbDecorateFileRefs, wbDuration,
   wbFileIndex, wbLoadFileIndex, wbMcpOpen, wbModelShort, wbNorm, wbPaletteCommands, wbPaletteFiles, wbReplyLine,
   wbRenderTabs, wbSaveCollapsedGroups, wbShortTime, wbSign, wbSyncCollapseAll, wbSyncSigns,
@@ -649,7 +649,7 @@ window.Acc.sections["command-palette"] = ({
     let visible = stripMentionRefs(m.content || "");
     let thoughtChip = "";
     let thinkingText = "";
-    let cascadeChips = "";
+    let suggestions = "";
     let stoppedMarker = "";
     if (m.role === "assistant") {
       const { thinking, content } = splitThinking(visible);
@@ -683,12 +683,7 @@ window.Acc.sections["command-palette"] = ({
       }
       const cascadeRes = splitCascade(visible);
       visible = cascadeRes.content;
-      if (cascadeRes.cascade && cascadeRes.cascade.length > 0) {
-        let btns = cascadeRes.cascade.map(text => 
-          `<button class="cascade-chip" data-prompt="${esc(text)}"><i class="ph ph-sparkle"></i>${esc(text)}</button>`
-        ).join("");
-        cascadeChips = `<div class="cascade-container">${btns}</div>`;
-      }
+      suggestions = suggestionsHtml(cascadeRes.cascade);
     }
 
     // Per-message meta: time plus the measured generation size when the turn
@@ -711,9 +706,9 @@ window.Acc.sections["command-palette"] = ({
         <div class="bubble ${m.role === "user" ? "user" : "agent"}${m._stopped && !visible.trim() ? " hidden" : ""}">${renderMarkdown(visible)}</div>
         ${m.role === "assistant" ? shownImagesHtml(m._images) : ""}
         ${m.role === "assistant" ? mcpCardsHtml(m._mcp) : ""}
-        ${cascadeChips}
         ${stoppedMarker}
         <div class="bubble-meta"${tokTip}>${wbReplyLine(metaText, tokLabel)}</div>
+        ${suggestions}
       </div>`;
     const savedThinkContent = row.querySelector(".think-content");
     if (savedThinkContent) savedThinkContent._fullText = thinkingText;
@@ -722,8 +717,7 @@ window.Acc.sections["command-palette"] = ({
     // Single copy action under every bubble, in the same .bubble-actions row as
     // the assistant's regenerate strip. renderRegenerateChip rebuilds the last
     // assistant bubble's row with regen + copy, so it is skipped here; other
-    // assistant and all user bubbles keep this row. (Cascade clicks use event
-    // delegation on #chat-inner.)
+    // assistant and all user bubbles keep this row.
     const isLastAssistant = m.role === "assistant" &&
       state.messages.length > 0 &&
       state.messages[state.messages.length - 1] === m;

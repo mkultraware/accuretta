@@ -153,6 +153,93 @@ class EvidenceTests(unittest.TestCase):
         with self.context():
             self.assertTrue(bridge.tool_review_finding(claim)['eligible'])
 
+    def capture(self, tool, args, result):
+        return self.store.read('chat', 'mission', self.store.record('chat', 'mission', '', tool, args, result)['id'])
+
+    def short_claim(self, records, control, **extra):
+        """The flat form a model sends: ids, proof text and its reasoning."""
+        full = self.claim(records, control)
+        texts = {k: v for k, v in full['challenge'].items() if isinstance(v, str)}
+        return {'title': 'Exposure', 'status': 'validated', 'evidence_ids': full['evidence_ids'],
+                'control_id': control['id'], 'proof': 'Protected test account data', **texts, **extra}
+
+    def test_a_missing_address_is_a_control_for_what_anyone_can_open(self):
+        # .env, .git and a public bucket stayed unconfirmed, 2026-12-30: every GET returns the secret.
+        def get(url, status=200, body='Protected test account data', **args):
+            return self.capture('http_request', {'url': url, **args}, {'method': args.get('method', 'GET'), 'status': status, 'body': body})
+        env = 'https://example.test/.env'
+        records = [get(env), get(env)]
+        with self.context():
+            for url, status in (('https://example.test/.env2', 404), ('https://example.test/gone/x', 410)):
+                review = bridge.tool_review_finding(self.short_claim(records, get(url, status, 'Not found')))
+                self.assertEqual(review['issues'], [])
+                self.assertIn('does not exist', review['control_note'])
+            refused = {
+                'another page that exists': get('https://example.test/public', 200, 'Welcome'),
+                'another host': get('https://other.test/x', 404, 'Not found'),
+                'HEAD to the file': get(env, 200, '', method='HEAD'),
+                'HEAD to a missing address': get('https://example.test/x', 404, '', method='HEAD'),
+                'a 404 page that repeats the text': get('https://example.test/x', 404, 'Protected test account data'),
+                'signed in': get('https://example.test/x', 404, 'Not found', headers={'Cookie': 'sid=1'}),
+            }
+            for label, control in refused.items():
+                self.assertFalse(bridge.tool_review_finding(self.short_claim(records, control))['eligible'], label)
+            hint = ' '.join(bridge.tool_review_finding(self.short_claim(records, refused['HEAD to the file']))['issues'])
+            self.assertIn('The control used HEAD, the tested requests used GET.', hint)
+            self.assertIn('404', hint)
+            # With a sign-in, a key or a tested input the question is who may see it, so 404 proves nothing.
+            for args in ({'headers': {'Authorization': 'Bearer x'}}, {'headers': {'X-Api-Key': 'x'}}):
+                own = [get(env, **args), get(env, **args)]
+                review = bridge.tool_review_finding(self.short_claim(own, get('https://example.test/x', 404, 'Not found', **args)))
+                self.assertFalse(review['eligible'])
+                self.assertNotIn('404', ' '.join(review['issues']))
+            by_id = [get(env + '?id=1'), get(env + '?id=1')]
+            self.assertFalse(bridge.tool_review_finding(self.short_claim(by_id, get('https://example.test/x?id=1', 404, 'Not found'), parameter='id'))['eligible'])
+
+    def test_a_network_service_can_be_validated(self):
+        def send(reply, host='db.example.test', port=11211, data='stats'):
+            return self.capture('tcp_send', {'host': host, 'port': port, 'data': data}, {'host': host, 'port': port, 'response': reply})
+        records = [send('Protected test account data'), send('Protected test account data')]
+        self.assertEqual((records[0]['target'], records[0]['method']), ('db.example.test:11211', 'TCP'))
+        with self.context():
+            for target in (None, 'db.example.test:11211', 'tcp://DB.example.test:11211', 'db.example.test'):
+                review = bridge.tool_review_finding(self.short_claim(records, send('VERSION 1.6'), **({'target': target} if target else {})))
+                self.assertEqual(review['issues'], [], target)
+            for label, control in {'another port': send('PONG', port=6379), 'another host': send('VERSION', host='x.example.test'),
+                                   'no reply': send(''), 'the same text': send('Protected test account data')}.items():
+                self.assertFalse(bridge.tool_review_finding(self.short_claim(records, control))['eligible'], label)
+            self.assertFalse(bridge.tool_review_finding(self.short_claim(records, send('VERSION'), target='db.example.test:22'))['eligible'])
+            chat = {}
+            with bridge_patch('get_chats', return_value={'chats': {'chat': chat}}), bridge_patch('save_json'):
+                row = {'feature': 'Memory store', 'target': 'db.example.test:11211', 'evidence_ids': [records[0]['id']]}
+                self.assertEqual(bridge.tool_security_coverage(row)['planned_checks'][0]['state'], 'observed')
+        # Receipts from before 2026-12-30 say GET and leave out the port.
+        old = [{**r, 'target': 'db.example.test', 'request_context': {'method': 'GET', 'parameters': {}}} for r in (*records, send('VERSION'))]
+        claim = self.claim(old[:2], old[2])
+        claim['target'] = 'db.example.test:11211'
+        claim['challenge']['test'].update(method='TCP', assertion={'path': ['response'], 'operation': 'contains', 'value': 'Protected test'})
+        self.assertEqual(review_evidence(claim, old[:2], claim['challenge'], old[2])['issues'], [])
+
+    def test_a_refused_finding_is_checked_again_under_the_rules_of_today(self):
+        chat = {'id': 'chat', 'mission': {'authorization_id': 'mission', 'authorized': True, 'status': 'active'}}
+        records = [self.capture('tcp_send', {}, {'host': 'db.example.test', 'port': 1, 'response': 'Protected test account data'}) for _ in range(2)]
+        control = self.capture('tcp_send', {}, {'host': 'db.example.test', 'port': 1, 'response': 'VERSION'})
+        token = bridge._current_chat_id.set('chat')
+        try:
+            with bridge_patch('get_chats', return_value={'chats': {'chat': chat}}), bridge_patch('save_json'), self.context(), bridge_patch('_rt_context_chat', return_value=chat):
+                first = bridge.tool_record_finding(self.short_claim(records, control, control_id='f' * 32))
+                self.assertEqual(first['finding']['status'], 'candidate')
+                # What an older version stored: the wrong method and field.
+                stored = chat['findings'][0]['review']['challenge']
+                stored['control'] = {'evidence_id': control['id']}
+                stored['test'] = {'method': 'GET', 'location': 'none', 'parameter': '', 'assertion': {
+                    'path': ['body'], 'operation': 'contains', 'value': 'Protected test account data'}}
+                again = bridge.tool_record_finding({'finding_id': first['finding']['id'], 'status': 'validated'})
+                self.assertEqual((again['downgraded'], again['finding']['status']), ('', 'validated'))
+                self.assertEqual(bridge.tool_list_findings({})['findings'][0]['status'], 'validated')
+        finally:
+            bridge._current_chat_id.reset(token)
+
     def test_numeric_and_browser_assertions_are_supported(self):
         def capture(tool, args, result):
             summary = self.store.record('chat', 'mission', '', tool, args, result)
@@ -271,6 +358,39 @@ class EvidenceTests(unittest.TestCase):
                 result = bridge.tool_record_finding({'title': 'Unsupported claim', 'status': 'validated', 'source_tool': 'observe_response'})
                 self.assertEqual(result['finding']['status'], 'candidate')
                 self.assertFalse(result['finding']['source_observed'])
+        finally:
+            bridge._current_chat_id.reset(token)
+
+    def test_an_update_by_id_keeps_what_it_does_not_name(self):
+        chat = {'id': 'chat', 'mission': {'authorization_id': 'mission', 'authorized': True, 'status': 'active'}}
+        records = [self.observe(), self.observe()]
+        elsewhere = self.observe('Public contents', target='https://example.test/public')
+        token = bridge._current_chat_id.set('chat')
+        try:
+            with bridge_patch('get_chats', return_value={'chats': {'chat': chat}}), bridge_patch('save_json'), self.context(), bridge_patch('_rt_context_chat', return_value=chat):
+                first = bridge.tool_record_finding({**self.claim(records, elsewhere), 'confidence': 80, 'cwe': 'CWE-284'})
+                self.assertEqual(first['finding']['status'], 'candidate')
+                self.assertIn('same-endpoint', first['downgraded'])
+                found = first['finding']['id']
+                hint = bridge._rt_next_step('record_finding', first, True)
+                self.assertIn(found, hint)
+                self.assertIn('status validated', hint)
+                # Only the control was wrong, so only the control is sent again.
+                control = self.observe('Public contents')
+                second = bridge.tool_record_finding({'finding_id': found, 'status': 'validated', 'control_id': control['id']})
+                self.assertEqual((second['downgraded'], second['finding']['status']), ('', 'validated'))
+                for key in ('title', 'severity', 'target', 'description', 'confidence', 'evidence_ids', 'cwe'):
+                    self.assertEqual(second['finding'][key], first['finding'][key], key)
+                # Another field, still proven. New receipts, reviewed again. A status without proof is not proven.
+                self.assertEqual(bridge.tool_record_finding({'finding_id': found, 'severity': 'critical'})['finding']['status'], 'validated')
+                newer = [self.observe()['id'], self.observe()['id']]
+                self.assertEqual(bridge.tool_record_finding({'finding_id': found, 'evidence_ids': newer})['finding']['status'], 'validated')
+                self.assertEqual(bridge.tool_record_finding({'finding_id': found, 'proof': 'not in any response'})['finding']['status'], 'candidate')
+                fixed = bridge.tool_record_finding({'finding_id': found, 'status': 'mitigated'})['finding']
+                self.assertFalse(fixed['source_observed'] or fixed['review']['eligible'])
+                self.assertEqual(len(chat['findings']), 1)
+                self.assertIn('error', bridge.tool_record_finding({'finding_id': 'F-other', 'severity': 'low'}))
+                self.assertEqual(bridge.tool_record_finding({'severity': 'low'}), {'error': 'title required'})
         finally:
             bridge._current_chat_id.reset(token)
 

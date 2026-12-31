@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from accuretta.agent.model_prompt import model_prompt
 from accuretta.agent.no_vision import no_vision_prompt
 from accuretta.agent.no_vision import tool_description
 from accuretta.agent.project_follow import _project_workspace_prompt
@@ -225,6 +226,11 @@ rules:
 
 keep responses tight."""
     parts.append(core)
+
+    # === LINES FOR ONE MODEL ("" for every model but the one they were made for) ===
+    model_lines = model_prompt(include_tools)
+    if model_lines:
+        parts.append(model_lines)
 
     # === EMOTION STICKERS ===
     # Conversational modes only. On agent/IDE work the stickers are token cost

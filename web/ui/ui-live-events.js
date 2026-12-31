@@ -392,7 +392,7 @@ window.Acc.sections["live-events"] = ({
         }
         if (chatId === state.chatId) {
           state.activeSkill = { name: evt.skill, budget: evt.budget || 0, body_chars: evt.body_chars || 0 };
-          renderSkillPill();
+          renderSkillPill(true);
         }
         appendAgentLog(`Skill loaded: ${evt.skill}${evt.replaced ? ` (replaced ${evt.replaced})` : ""}.`);
       } else if (evt.type === "skill:cleared") {

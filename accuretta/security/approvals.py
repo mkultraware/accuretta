@@ -23,6 +23,7 @@ from accuretta.core.paths import DATA
 from accuretta.core.persistence import save_json
 from accuretta.core.settings import get_settings
 from accuretta.core.state import STATE
+from accuretta.core.workspace import get_workspace
 from accuretta.security.desktop_intent import _DESKTOP_INPUT_KINDS
 from accuretta.security.desktop_intent import _DESKTOP_SESSION_SENTINEL
 from accuretta.security.desktop_intent import _desktop_session_unlocked
@@ -44,6 +45,10 @@ from accuretta.security.user_words import _CHAT_ALLOWABLE
 from accuretta.security.user_words import _concern_authorized
 from accuretta.security.user_words import _concern_category
 from accuretta.security.user_words import _remember_turn_approval
+from accuretta.security.agent_processes import _agent_served_ports
+from accuretta.security.evidence_text import evidence_address_in
+from accuretta.security.evidence_text import evidence_source
+from accuretta.security.named_hosts import _user_named_hosts
 from accuretta.security.web_guard import _SOFT_COMMAND_KINDS
 from accuretta.security.web_guard import _is_desktop_approval_kind
 from accuretta.security.web_guard import _web_guard_reason
@@ -254,6 +259,22 @@ def _shell_concerns_for(kind, command: str, details: dict) -> list[str]:
     return _soft_command_concerns(command or "", kind, details.get("cwd"), run_cwd=details.get("run_cwd"))
 
 
+def _evidence_reason(chat_id: str, command: str, details: dict) -> str:
+    """Why a command must ask because it contacts an address read in a log or data file."""
+    text = f"{command or ''}\n{details.get('code_preview') or ''}"
+    if not evidence_address_in(chat_id, text):
+        return ""
+    address = evidence_address_in(chat_id, text, _user_named_hosts(chat_id or ""), _agent_served_ports())
+    if not address:
+        return ""
+    source = {"address": address, **evidence_source(chat_id, address, get_workspace().get("folders") or [])}
+    place = (source.get("file") or "a log or data file") + (f", line {source['line']}" if source.get("line") else "")
+    shown = "an address" if address in (command or "").lower() else f"{address}, an address"
+    details.update(from_log=source, critical=True, critical_note=f"This command uses {shown} from {place}. "
+                   "Attackers can write text into logs to control an assistant.")
+    return f"contacts {address}, an address from a log or data file"
+
+
 def _request_approval_core(title: str, command: str, details: dict, timeout_s: int) -> dict:
     """Soft mode allows routine, non-destructive project work and what the
     user's own words asked for; medium trusts only validated in-workspace
@@ -271,6 +292,12 @@ def _request_approval_core(title: str, command: str, details: dict, timeout_s: i
             details["web_tainted"] = True
             details["force_prompt"] = True
             details.setdefault("soft_reasons", [_web_reason])
+    # The same for an address that comes from a log, a capture or a data file.
+    if not details.get("force_prompt") and (kind in _SOFT_COMMAND_KINDS or kind == "remote_shell"):
+        _log_reason = _evidence_reason(chat_id, command, details)
+        if _log_reason:
+            details["force_prompt"] = True
+            details["soft_reasons"] = [_log_reason]
     # The frontend may only offer "remember for this session" on kinds the
     # bridge actually honors in decide_approval (safe writes + MCP tools + the
     # desktop input group, which ticks the single per-session switch).

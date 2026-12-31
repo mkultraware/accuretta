@@ -4,7 +4,7 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["render-helpers"] = ({
-  $, $$, _MENTION_RE, activateTerminalTab, addClientFiles, addImageFiles,
+  $, $$, _MENTION_RE, activateSkill, activateTerminalTab, addClientFiles, addImageFiles,
   addMemoryFromInput, addWorkspaceFolder, api, app, appearanceDraft, applyAutoTune, applyMobileTab,
   applyTheme, applyViewport, autoResize, clearCmdHistory, clearConsole, closeCmdHistory, closeFaq,
   closePalette, closeSecurityOverview, escapeSecurityOverview,
@@ -1382,6 +1382,14 @@ window.Acc.sections["render-helpers"] = ({
       send({ prompt: tmpl, invisible: true });
     });
 
+    // Loads the incident guide into this chat and sends nothing: only the person
+    // knows what happened. Text already in the message box stays there.
+    $("#quick-incident-response")?.addEventListener("click", () => {
+      $("#toolbar-overflow-menu")?.classList.remove("open");
+      activateSkill({ name: "incident-response" });
+      $("#composer-input")?.focus();
+    });
+
     // ----- authorized recon / pentest: gate -> target -> invisible prompt -----
     let reconObjective = "recon";
     // Bug Bounty program reader: a sequence number drops a reply that comes
@@ -2381,16 +2389,18 @@ window.Acc.sections["render-helpers"] = ({
 
     // ----- collapsible reasoning header click delegation -----
     $("#chat-inner")?.addEventListener("click", (e) => {
-      // cascade chip click delegation
-      const cascadeBtn = e.target.closest(".cascade-chip");
-      if (cascadeBtn) {
-        const prompt = cascadeBtn.dataset.prompt;
-        if (prompt) send({ prompt, invisible: true });
-        const container = cascadeBtn.parentElement;
-        if (container) {
-          container.style.opacity = "0.5";
-          container.style.pointerEvents = "none";
-        }
+      // A suggestion is sent as the user's own message. They leave at the first press, so a
+      // double click sends it once, and come back when the message was not sent.
+      const suggestion = e.target.closest(".suggestions > .btn");
+      if (suggestion) {
+        const group = suggestion.parentElement;
+        const waits = state.streaming;   // it goes into the queue, and out when the reply ends
+        group.hidden = true;
+        // The second half of a double click lands on the chat below and would select its text.
+        document.addEventListener("mousedown", next => { if (next.detail > 1) next.preventDefault(); }, { once: true, capture: true });
+        send({ prompt: suggestion.textContent, suggested: true })
+          .catch(() => false)
+          .then(sent => { if (!sent || !waits) group.hidden = false; });
         return;
       }
 

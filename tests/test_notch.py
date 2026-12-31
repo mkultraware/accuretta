@@ -114,6 +114,15 @@ class NotchServeTests(unittest.TestCase):
         rows, adds, dels = bridge._diff_preview_rows("", "\n".join(f"line {i}" for i in range(30)))
         self.assertEqual((len(rows), adds, dels), (30, 30, 0))
 
+    def test_an_address_from_a_log_has_a_card_of_its_own(self):
+        _, _, page = self._get("/notch")
+        _, _, wire = self._get("/web/js/notch-wire.js")
+        page, wire = page.decode("utf-8", "replace"), wire.decode("utf-8", "replace")
+        self.assertIn('fromLog: d.from_log ? String(d.critical_note || "") : ""', wire)
+        self.assertIn("classList.toggle('from-log', log)", page)       # and off again for the next request
+        self.assertIn("log ? 'Possible hidden instruction'", page)
+        self.assertRegex(page, r"\.v-gate\.from-log \.card \{ background: #ececf4")
+
     def test_approval_keys_follow_the_settings(self):
         _, _, page = self._get("/notch")
         _, _, wire = self._get("/web/js/notch-wire.js")

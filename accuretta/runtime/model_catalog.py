@@ -39,16 +39,19 @@ from accuretta.runtime.system_ram import _system_ram_info
 
 
 # Checked against the Hugging Face API on 2026-12-20: repo, commit, and each
-# file's size (bytes) and sha256. Best first: the panel marks the first entry
+# file's size (bytes) and sha256 (Glimmer on 2026-12-30). A file from another repo
+# names its own repo and revision. Best first: the panel marks the first entry
 # that fits this PC. min_vram_gb / min_ram_gb are what the model needs to run
 # usefully (weights, a working context and runtime headroom), not just to load.
 # short is the setup screen's line (short_best when it's the one it picks); arch is what llama.cpp must know to load it
 # (from the file's own header), so an old build is noticed before the download.
 # Picks, by the Artificial Analysis small and tiny open-model rankings of
 # December 2026 and runs on an RTX 4090 with 32 GB of RAM:
-# - Muse Glimmer 1.5 30B: first among open models under 40B. Meta's own INT4
-#   file (its trained 4-bit codes, stored losslessly), its DFlash-2 drafter
-#   (long code ~235 tok/s instead of 52 on a 4090) and its vision projector.
+# - Muse Glimmer 1.5 30B: first among open models under 40B. Unsloth's
+#   UD-IQ4_XS, the size of Meta's INT4 file: Unsloth measured the full model's
+#   next word in 94.9% of cases against 91.2%, and here it ran at the same speed.
+#   Meta's DFlash-2 drafter (long code ~235 tok/s instead of 52 on a 4090) and
+#   vision projector, both tested with this file.
 # - Qwen4 35B-A3B: second. IST Austria's GSQ-RCO IQ3_S measured the same as
 #   Q4_K_M on our own tests and fits a 24 GB card whole; on smaller cards the
 #   experts that don't fit stay in RAM (3B active, so it stays usable). Its
@@ -57,6 +60,8 @@ from accuretta.runtime.system_ram import _system_ram_info
 #   Qwen's updated MTP layer (December 7).
 # - Nanbeige4.3-3B: first among open models under 4B, ahead of several 7-15B
 #   ones. Q8_0, its maker's near-lossless build.
+_META_GLIMMER = {"repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+                 "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa"}
 MODEL_CATALOG = [
     {
         "id": "muse-glimmer-1.5-30b",
@@ -68,18 +73,18 @@ MODEL_CATALOG = [
         "short_best": "Highest quality for your card. Fast at code, supports images.",
         "arch": {"general.architecture": "muse-glimmer", "tokenizer.ggml.model": "gpt2",
                  "tokenizer.ggml.pre": "inkling2"},
-        "repo": "meta-models/Muse-Glimmer-1.5-30B-GGUF",
-        "revision": "916bf4e6737f6e99751310a7d4c569f21da516aa",
+        "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+        "revision": "3fd47b689ebdc2e160b537717cae869a85e1811a",
         "folder": "Muse-Glimmer-1.5-30B",
         "files": [
-            {"path": "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", "size": 15686273440,
-             "sha256": "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91"},
+            {"path": "Muse-Glimmer-1.5-30B-UD-IQ4_XS.gguf", "size": 15678766368,
+             "sha256": "99ffe674d68fe1fa100f27b635cf7f75387f08a1660accad96a27609b89f412b"},
             {"path": "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", "size": 1883980192,
              "sha256": "f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2",
-             "role": "drafter"},
+             "role": "drafter", **_META_GLIMMER},
             {"path": "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf", "size": 1664293760,
              "sha256": "7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827",
-             "role": "vision"},
+             "role": "vision", **_META_GLIMMER},
         ],
         "min_vram_gb": 20.0,
         "min_ram_gb": 16.0,
@@ -151,7 +156,8 @@ _RUNNING = {"downloading", "checking"}
 
 
 def download_url(entry: dict, file: dict) -> str:
-    return (f"https://huggingface.co/{entry['repo']}/resolve/{entry['revision']}/"
+    source = file if file.get("repo") else entry
+    return (f"https://huggingface.co/{source['repo']}/resolve/{source['revision']}/"
             f"{urllib.parse.quote(file['path'])}")
 
 
@@ -206,6 +212,13 @@ def _have_bytes(entry: dict) -> int:
     return sum(f["size"] if _file_done(entry, f) else _part_bytes(entry, f) for f in entry["files"])
 
 
+def _started(entry: dict) -> bool:
+    """Whether this model itself is partly here. Its drafter or projector alone can
+    come from another build of the same model, which is no download to resume."""
+    first = entry["files"][0]
+    return _file_done(entry, first) or _part_bytes(entry, first) > 0
+
+
 def _free_bytes(path: Path) -> int | None:
     probe = path
     while not probe.exists() and probe.parent != probe:
@@ -240,7 +253,9 @@ def catalog_status() -> dict:
             best = entry["id"]
         public = {k: v for k, v in entry.items() if k not in {"files", "short", "short_best", "arch"}}
         entries.append({**public, "files": len(entry["files"]), "size": entry_size(entry),
-                        "have": _have_bytes(entry), "installed": installed,
+                        "have": _have_bytes(entry), "started": _started(entry),
+                        "files_left": sum(not _file_done(entry, f) for f in entry["files"]),
+                        "installed": installed,
                         "fits": fits, "fits_vram": fits_vram, "fits_ram": fits_ram,
                         "folder_path": str(_entry_dir(entry))})
     for e in entries:

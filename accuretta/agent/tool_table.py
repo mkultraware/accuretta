@@ -232,16 +232,17 @@ TOOLS.update({
         "description": (
             "Create or update a structured red-team, blue-team, code-audit, or system finding. "
             "The ledger distinguishes candidate/validated/reproduced/mitigated/false-positive states. "
-            "A candidate needs only title, severity and description. To mark one validated, send in "
+            "A candidate needs only title, severity and description. To update one, send finding_id "
+            "and what changes; the rest is kept. To mark one validated, send in "
             "this same call: evidence_ids (receipt ids of the two requests that worked), control_id "
-            "(receipt id of a harmless request to the same endpoint), proof, and the five short "
+            "(receipt id of a harmless request), proof, and the five short "
             "explanations. The harness checks them and replies with exactly what is missing."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "finding_id": {"type": "string", "description": "Existing finding id to update."},
-                "title": {"type": "string"},
+                "title": {"type": "string", "description": "Required for a new finding."},
                 "severity": {"type": "string", "enum": ["info", "low", "medium", "high", "critical"]},
                 "status": {"type": "string", "enum": ["candidate", "validated", "reproduced", "mitigated", "false_positive"]},
                 "confidence": {"type": "integer", "description": "0-100."},
@@ -255,7 +256,7 @@ TOOLS.update({
                 "cvss_vector": {"type": "string", "description": "Optional CVSS v3.1 base vector, e.g. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H. The harness validates all eight base metrics and computes the score; an invalid vector is rejected and the finding still records."},
                 "cwe": {"type": "string", "description": "Optional CWE id, e.g. CWE-79 or 79. The harness validates the id and supplies the canonical name."},
             },
-            "required": ["title"],
+            "anyOf": [{"required": ["title"]}, {"required": ["finding_id"]}],
         },
         "fn": tool_record_finding,
     },
@@ -2268,7 +2269,7 @@ _OBSERVATION_SCHEMA = {"type": "object", "properties": {"evidence_id": {"type": 
 _CHALLENGE_SCHEMA = {"type": "object", "properties": {
     **{key: {"type": "string"} for key in ("expected_boundary", "demonstrated_impact", "alternative_explanation", "disproof_check", "limitations")},
     "test": {"type": "object", "properties": {
-        "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "BROWSER"]},
+        "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "BROWSER", "TCP"]},
         "location": {"type": "string", "enum": ["query", "body", "header", "interaction", "none"]},
         "parameter": {"type": "string", "description": "Exact tested parameter; empty only for location none."},
         "control_strategy": {"type": "string", "enum": ["same_endpoint", "equivalent"], "description": "Default same_endpoint. Use equivalent with a control purpose when another path is the valid comparison."},
@@ -2287,7 +2288,7 @@ TOOLS["record_finding"]["parameters"]["properties"]["challenge"] = {
     "type": "object", "description": "Advanced only: the full review object, for a status-code or timing assertion instead of proof text."}
 
 TOOLS["record_finding"]["parameters"]["properties"].update({
-    "control_id": {"type": "string", "description": "Receipt id of the harmless control request."},
+    "control_id": {"type": "string", "description": "Receipt id of the harmless control request: the same address with a harmless input; for a file or page anyone can open, a GET that got 404 on the same host; for tcp_send, another command to the same port."},
     "proof": {"type": "string", "description": "Exact text (4+ characters) present in both working responses and absent from the control."},
     "parameter": {"type": "string", "description": "The input that was tested, e.g. id. Leave empty when no input was changed."},
     "expected_boundary": {"type": "string", "description": "What the application should have prevented."},

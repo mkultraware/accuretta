@@ -89,8 +89,8 @@ def tool_rt_generate_report(args: dict) -> dict:
     lines += [
         "## Verification status", "",
         "Validated means a specific recorded result assertion passed on two separate tests and failed on a meaningful control. "
-        "HTTP, browser, scalar, and timing observations are supported; a justified equivalent control may use another endpoint "
-        "on the authorized origin. This verifies that observation, not every "
+        "HTTP, browser, raw network, scalar, and timing observations are supported; a justified equivalent control may use another endpoint "
+        "on the authorized origin. For content that anyone can open, the control may be an address that does not exist on the same host. This verifies that observation, not every "
         "claim in the model's description, severity, or impact. Scanner detection alone stays a candidate. Missing evidence leaves a claim "
         "as a candidate. Only this engagement's findings and receipts are included.", "",
         "Report generation closes the engagement; it does not establish exhaustive assessment coverage.", "",
@@ -142,7 +142,8 @@ def tool_rt_generate_report(args: dict) -> dict:
             if item.get("evidence_ids"):
                 lines += ["", "Evidence IDs: " + ", ".join(_md(value, 80) for value in item["evidence_ids"])]
             if review.get("control_id"):
-                lines.append("Control ID: " + _md(review["control_id"], 80))
+                lines.append("Control ID: " + _md(review["control_id"], 80)
+                             + (f" ({_md(review['control_note'], 120)})" if review.get("control_note") else ""))
             for key, value in (review.get("challenge") or {}).items():
                 if isinstance(value, str):
                     label = "model-authored impact interpretation" if key == "demonstrated_impact" else key.replace('_', ' ')

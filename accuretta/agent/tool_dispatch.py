@@ -44,6 +44,7 @@ from accuretta.agent.tool_history import _url_fetch_count
 from accuretta.agent.tool_sets import _RED_TEAM_TOOL_NAMES
 from accuretta.agent.tool_sets import _RT_PASSIVE_ALLOWED_TOOL_NAMES
 from accuretta.core.chats import _current_tool_call_id
+from accuretta.core.chats import _get_current_chat
 from accuretta.core.optional_imports import _HAVE_PYAUTOGUI
 from accuretta.core.optional_imports import pyautogui
 from accuretta.core.settings import _offline_active
@@ -64,6 +65,7 @@ from accuretta.redteam.network_scope import _RT_AUTOMATED_TOOL_NAMES
 from accuretta.redteam.network_scope import _rt_incl_exploit_for
 from accuretta.redteam.network_scope import _rt_scope_block
 from accuretta.redteam.playbook import _rt_next_step
+from accuretta.security.evidence_text import note_evidence_text
 from agent_reliability import feedback
 from accuretta.runtime.vision_ready import _vision_observation_available
 from agent_reliability import verification_advice
@@ -106,6 +108,7 @@ def invoke_tool(name: str, args: dict) -> dict:
             # (red-team evidence keeps its exact bytes).
             result = _mask_github_tokens(result)
         result = feedback(canon, result)
+        note_evidence_text(_get_current_chat(), canon, args or {}, result)
         if (canon in _DESKTOP_TOOL_NAMES
                 and canon not in ("screenshot", "describe_screen", "list_windows", "desktop_snapshot",
                                   "view_image")

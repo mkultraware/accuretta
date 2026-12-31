@@ -316,6 +316,7 @@
       shownImagesHtml: (...args) => shownImagesHtml(...args),
       mcpCardsHtml: (...args) => mcpCardsHtml(...args), mcpHydrate: (...args) => mcpHydrate(...args),
       splitCascade: (...args) => splitCascade(...args),
+      suggestionsHtml: (...args) => suggestionsHtml(...args),
       splitThinking: (...args) => splitThinking(...args), state,
       stoppedTurnMarkup: (...args) => stoppedTurnMarkup(...args),
       streamChat: (...args) => streamChat(...args),
@@ -357,7 +358,7 @@
   const {
     stoppedTurnMarkup, renderStoppedTurn, setPermsChipIcon, setGoalModeUI, turnGoalOff, send,
     setStreamingUI, stopStreaming, streamChat, splitThinking, isLikelyLiveWorkingNotes,
-    splitCascade, thinkingLabel, toolProgressLabel, orbPhaseForTool, updateThinkLine,
+    splitCascade, suggestionsHtml, thinkingLabel, toolProgressLabel, orbPhaseForTool, updateThinkLine,
   } = Acc.sections["send-stream"](
     {
       $, AGENT_AVATAR_HTML, THINK_CLOSE_RE,
@@ -511,7 +512,7 @@
       scheduleFinishBatch, scheduleStreamPaint, scrollToBottom, secretRailMission,
       secretRailToolResult, secretRailToolStart,
       setActiveVersion: (...args) => setActiveVersion(...args), setGoalModeUI, setToolActivityLabel,
-      shouldPromoteAnswer, shownImagesHtml: (...args) => shownImagesHtml(...args), splitCascade,
+      shouldPromoteAnswer, shownImagesHtml: (...args) => shownImagesHtml(...args), splitCascade, suggestionsHtml,
       showToolDraft, dropToolDrafts, splitThinking, splitThinkingMemo, startToolActivity, state, streamPaceArrival,
       streamPaceFlush, streamPaceReset, surfaceShell: (...args) => surfaceShell(...args),
       thinkingLabel, toast, toolLabel, toolProgressLabel, toolResultFailed, toolResultLabel,
@@ -567,7 +568,7 @@
   );
 
   // ---------- Security Overview ----------
-  const { createDotBoard } = Acc.sections["dot-board"]({ scenes: Acc.sections["dot-scenes"]() });
+  const { createDotBoard, columns: dotLetters } = Acc.sections["dot-board"]({ scenes: Acc.sections["dot-scenes"]() });
   const {
     loadSecurityOverview, refreshSecurityOverview, openSecurityOverview,
     closeSecurityOverview, escapeSecurityOverview, filterFaq, syncFaqNav, openFaq, openFaqAt,
@@ -928,13 +929,16 @@
     }
   );
 
+  // ---- the message box while the incident guide is loaded ----
+  const incidentBox = Acc.sections["incident-box"]({ columns: dotLetters, state });
+
   // ---- the @/# autocomplete menu ----
   const {
     updateMentionMenu, hideMentionMenu, mentionMenuKeydown, loadSkills, kTokens, activateSkill,
     clearActiveSkill, renderSkillPill,
   } = Acc.sections["mention-menu"](
     {
-      api, appendAgentLog, autoResize, esc, loadWorkspaceFiles, state, toast,
+      api, appendAgentLog, autoResize, esc, incidentBox, loadWorkspaceFiles, state, toast,
     }
   );
 
@@ -943,7 +947,7 @@
     withMentionRefs, stripMentionRefs, highlightMentionsInBubble, wireOverflow, wireEvents,
   } = Acc.sections["render-helpers"](
     {
-      $, $$, _MENTION_RE, activateTerminalTab, addClientFiles, addImageFiles,
+      $, $$, _MENTION_RE, activateSkill, activateTerminalTab, addClientFiles, addImageFiles,
       addMemoryFromInput, addWorkspaceFolder, api, app, appearanceDraft, applyAutoTune,
       applyMobileTab, applyTheme, applyViewport, autoResize, clearCmdHistory, clearConsole,
       closeCmdHistory, closeFaq, closePalette, closeSecurityOverview, escapeSecurityOverview,

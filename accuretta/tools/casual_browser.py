@@ -37,6 +37,14 @@ from accuretta.core.state import STATE
 from accuretta.redteam.mission import _rt_authorized_mission
 from accuretta.redteam.mission import _rt_context_chat
 from accuretta.security.agent_processes import _agent_served_ports
+from accuretta.security.named_hosts import (  # noqa: F401  re-export: moved 2026-12-29
+    _BARE_HOST_RE,
+    _NOT_TLDS,
+    _URL_HOST_RE,
+    _host_is_named,
+    _hosts_in_text,
+    _user_named_hosts,
+)
 
 
 _PAGE_ERRORS_MAX = 8
@@ -654,11 +662,6 @@ def _normalize_image_bytes(raw: bytes) -> tuple[str, int, int]:
     return _b64.b64encode(buf.getvalue()).decode(), orig_w, orig_h
 
 
-def _host_is_named(host: str, named) -> bool:
-    host = str(host or "").lower().strip("[]").removeprefix("www.")
-    return bool(host) and any(host == n or host.endswith("." + n) for n in named)
-
-
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -712,51 +715,6 @@ _CASUAL_BROWSER_WORKER = _CasualBrowserWorker()
 # decision, 2026-11-20. Also on local pages whose server the agent's own tools
 # started (a site it is building): owner's decision, 2026-11-22, see
 # _agent_served_ports.
-_URL_HOST_RE = re.compile(r"\b(?:https?|wss?)://([^\s/?#:\"'<>]+)", re.IGNORECASE)
-
-
-_BARE_HOST_RE = re.compile(
-    r"(?<![\w@./\\-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}|localhost|"
-    r"(?:\d{1,3}\.){3}\d{1,3})(?::\d{1,5})?(?![\w-])", re.IGNORECASE)
-
-
-# Endings that are file types, not top-level domains ("bridge.py", "notes.md").
-_NOT_TLDS = {
-    "py", "js", "ts", "tsx", "jsx", "md", "txt", "json", "html", "htm", "css", "exe", "dll", "png",
-    "jpg", "jpeg", "gif", "pdf", "zip", "log", "csv", "xml", "yml", "yaml", "ini", "cfg", "toml",
-    "sh", "ps1", "bat", "cmd", "go", "rs", "java", "cpp", "hpp", "cs", "rb", "php", "sql", "db",
-    "gguf", "bin", "iso", "msi", "jar", "lock", "env", "svg", "webp", "mp4", "mp3", "wav", "tar",
-    "gz", "rar", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "apk", "img", "so", "kt", "swift",
-    "vue", "scss", "less", "mjs", "cjs", "map", "wasm", "pyc", "whl", "dat", "tmp", "bak", "old",
-}
-
-
-def _hosts_in_text(text: str) -> set[str]:
-    hosts = {m.group(1).lower().strip(".") for m in _URL_HOST_RE.finditer(text or "")}
-    for m in _BARE_HOST_RE.finditer(text or ""):
-        host = m.group(1).lower()
-        tld = host.rsplit(".", 1)[-1]
-        if host == "localhost" or tld.isdigit() or tld not in _NOT_TLDS:
-            hosts.add(host)
-    return {h.removeprefix("www.") for h in hosts if h}
-
-
-def _user_named_hosts(chat_id: str = "") -> set[str]:
-    """Sites the user named in this chat's own messages (never page or tool text)."""
-    texts = [STATE.last_user_text or ""]
-    try:
-        chat = (get_chats().get("chats", {}) or {}).get(chat_id or _get_current_chat()) or {}
-        for m in chat.get("messages") or []:
-            if (m.get("role") == "user" and not m.get("_synthetic") and not m.get("_internal")
-                    and not m.get("_thinking_note")):
-                c = m.get("content")
-                texts.append(c if isinstance(c, str) else json.dumps(c, ensure_ascii=False))
-    except Exception:
-        pass
-    found: set[str] = set()
-    for t in texts:
-        found |= _hosts_in_text(t)
-    return found
 
 
 def tool_web_render(args: dict) -> dict:

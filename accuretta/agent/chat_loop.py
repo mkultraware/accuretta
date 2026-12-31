@@ -24,6 +24,7 @@ import uuid
 from accuretta.agent.compaction import _TASK_ACK_RE
 from accuretta.agent.compaction import _render_continuity_state
 from accuretta.agent.context_estimate import _TOOL_RESULT_KEEP_RECENT
+from accuretta.agent.context_estimate import _is_gemma_model
 from accuretta.agent.context_estimate import _render_activity_tail
 from accuretta.agent.ctx_stats import _ctx_breakdown
 from accuretta.agent.ctx_stats import _ctx_prompt_tokens
@@ -48,6 +49,7 @@ from accuretta.agent.llama_request import _no_think_prefill
 from accuretta.agent.llama_request import llama_options
 from accuretta.agent.llama_request import llama_post_stream
 from accuretta.agent.native_tools import _TURN_BOUNDARY_RE
+from accuretta.agent.native_tools import _BULKY_ARG_TOOLS
 from accuretta.agent.native_tools import _mark_native_tools_broken
 from accuretta.agent.native_tools import _mark_turn_boundary_runaway
 from accuretta.agent.native_tools import _turn_boundary_stops
@@ -193,7 +195,7 @@ from accuretta.runtime.llama_http import llama_ready
 from accuretta.runtime.llama_process import _CTX_EST_CACHE
 from accuretta.runtime.llama_process import _last_prompt_tokens_by_chat
 from accuretta.runtime.llama_process import _llama
-from accuretta.agent.repeat_guard import THINKING_SAME_TEXT_CHARS, RepeatGuard, without_repeats
+from accuretta.agent.repeat_guard import RepeatGuard, without_repeats
 from accuretta.runtime.llama_process import _reply_reserve
 from accuretta.runtime.maya import nemochonk_max_tokens
 from accuretta.runtime.llama_process import _llama_props_ctx
@@ -213,6 +215,11 @@ from accuretta.security.approvals import _chat_in_goal_mode
 from accuretta.security.approvals import _steering
 from accuretta.security.blocked_writes import _FILE_IN_PARTS
 from accuretta.tools.powershell import _clip_head_tail
+
+
+# A reply up to this long after a rejected call is a sentence about the call. A
+# longer one is an answer.
+_SENTENCE_CHARS = 400
 
 
 def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
@@ -508,6 +515,11 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
         tool_cap_no_think = False
         arg_loss_retries = 0
         lost_write = False   # a file write was cut off or lost its fields and has not been redone
+        lost_call = ""       # a tool whose call was rejected and has not been made again
+        lost_call_reply = ""   # what the model wrote instead, the last time it was asked again
+        left_out_rounds = 0  # rounds in which the model itself left out a required field
+        took_native = native_tools
+        native_losses: set[str] = set()   # tools whose fields the native parser dropped this turn
         # Text-tools turns already list the tools in the system prompt.
         tool_card_sent = not native_tools
         conversation = list(messages)
@@ -1264,7 +1276,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             think_chars = 0
             think_overflow = False
             think_stop_reason = ""
-            thinking_guard = RepeatGuard(THINKING_SAME_TEXT_CHARS)
+            thinking_guard = RepeatGuard(thinking=True)
             repeat_guard = RepeatGuard()
             repeat_stopped = False   # the answer or a call only repeated itself
             # Live progress for a tool call whose arguments are still streaming:
@@ -1361,8 +1373,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         # The thinking budget is a soft target passed to the template; this is only
                         # a runaway guard, firing at _think_ceiling tokens.
                         think_chars += len(rpiece)
-                        # A stuck model (often a quantized MoE reasoner) repeats its own reasoning
-                        # word for word. Judged on the text, not on the stream's pieces: a few pieces
+                        # A stuck model (often a quantized MoE reasoner) repeats its own reasoning,
+                        # word for word or a few sentences in any order. Judged on the text, not on the stream's pieces: a few pieces
                         # that came twice are also a web address like owner/owner, which ended good
                         # turns (2026-12-27). Loop cuts count toward thinking_only_streak like budget
                         # cuts, so a model that keeps looping ends the turn.
@@ -2123,17 +2135,38 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 # especially, do this after every tool result; bump automatically, within the
                 # same continuation budget. The same goes for a reply that only talks about
                 # a file write that was cut off and never redone: that file is not there.
-                if (_final_text and (rounds > 0 or lost_write) and rounds < max_tool_rounds
+                # And for any rejected call followed by only a sentence ("re-recording all
+                # five findings ...", 2026-12-30). A model that repeats its sentence has
+                # nothing to add, and a longer reply is an answer.
+                _call_open = bool(lost_call and len(_final_text) <= _SENTENCE_CHARS
+                                  and _final_text != lost_call_reply)
+                if (_final_text and (rounds > 0 or lost_write or _call_open)
+                        and rounds < max_tool_rounds
                         and not terminal_error
                         and auto_continues < 3
-                        and (lost_write or _looks_unfinished(_final_text, finish_reason))):
+                        and (lost_write or _call_open
+                             or _looks_unfinished(_final_text, finish_reason))):
                     auto_continues += 1
+                    if _call_open:
+                        lost_call_reply = _final_text
+                        if not lost_write:
+                            # Calls written as text gave no call either. Native calls worked
+                            # until the rejected one, so the turn goes back to them.
+                            native_tools = took_native
                     conversation.append(assistant_msg)
                     _fence_hint = ("" if native_tools
-                                   else " Emit the ```tool_code``` fence for the next call.")
+                                   else " Emit the ```tool_code``` fence for the next call."
+                                   if _is_gemma_model(model)
+                                   else " Write the <tool_call> block for the next call.")
                     conversation.append({
                         "role": "user",
                         "content": (
+                            f"[automatic note] Your `{lost_call}` call did not run, and you have not "
+                            "made it again. Make the call NOW, with every required field, instead of "
+                            "describing it." + _fence_hint +
+                            " Do not ask for permission. If the call is no longer needed, write your "
+                            "final answer to the user instead."
+                            if _call_open and not lost_write else
                             "[automatic note] You announced more steps but stopped without a tool call. "
                             "Continue NOW with the next step — make the call instead of describing it."
                             + _fence_hint +
@@ -2313,6 +2346,8 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
             # and text mode can also return an empty retry if the model spends
             # the round planning instead of emitting values.
             _arg_loss: list[tuple[str, list[str]]] = []
+            _left_out = ""
+            _parser_loss = False
             _bad_paths = False
             if use_tools and parsed_calls:
                 for _pc in parsed_calls:
@@ -2325,6 +2360,20 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                         _nm, _pc.get("arguments"))
                     if _missing:
                         _arg_loss.append((_pc.get("name") or _nm, _missing))
+                        _sent = _pc.get("arguments")
+                        _parser_loss = (_parser_loss or _nm in _BULKY_ARG_TOOLS
+                                        or not isinstance(_sent, dict)
+                                        or all(v in (None, "", [], {}) for v in _sent.values()))
+                # A native call that arrived with its other values: the model left the
+                # field out. The parser drops every value, or the one long value of a
+                # file tool. Such a call gets an ordinary tool error and the round's
+                # other calls run. Regenerating it as text sent a 194,000-token chat
+                # through the model again, which then only announced the calls.
+                if (_arg_loss and native_tools and not _parser_loss and not _bad_paths
+                        and left_out_rounds < 2 and finish_reason != "length" and not repeat_stopped):
+                    left_out_rounds += 1
+                    _left_out = _resolve_tool_name(_arg_loss[0][0])
+                    _arg_loss = []
             if (_arg_loss and rounds < max_tool_rounds - 1
                     and arg_loss_retries < 2):
                 arg_loss_retries += 1
@@ -2348,6 +2397,7 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                               and (finish_reason == "length" or repeat_stopped))
                 if not _bad_paths:
                     lost_write = _is_file_write_call(_example_canon)
+                    lost_call = _example_canon
                     _example_required.extend(
                         field for field in _example_missing if field not in _example_required)
                 _example_call = next(
@@ -2414,13 +2464,11 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 if _cut_short:
                     tool_cap_no_think = True
                     continue
-                # Remember which tools llama.cpp's native parser dropped arguments for, so
-                # later turns can start in text-tools mode (see _mark_native_tools_broken).
-                # A multiline path is a model mistake, not a parser loss.
+                # Which tools llama.cpp's native parser dropped arguments for. A multiline
+                # path is a model mistake, not a parser loss.
                 if native_tools:
-                    _mark_native_tools_broken(
-                        {_resolve_tool_name(name) for name, fields in _arg_loss
-                         if fields != ["valid path"]})
+                    native_losses |= {_resolve_tool_name(name) for name, fields in _arg_loss
+                                      if fields != ["valid path"]}
                     # Without the `tools` array the model no longer sees any schema, so the
                     # first switch of the turn lists the tools it can still call.
                     if not tool_card_sent:
@@ -2438,6 +2486,13 @@ def run_chat_turn(chat_id: str, messages: list[dict], use_tools: bool, emit,
                 tool_cap_no_think = True
                 continue
             lost_write = False
+            lost_call = _left_out
+            if native_losses and parsed_calls and not native_tools:
+                # The call came through as text, so later turns can start in text-tools
+                # mode. Without that proof they don't: a model that only announces its
+                # calls there would be stuck until the mark expires.
+                _mark_native_tools_broken(native_losses)
+                native_losses = set()
             # Parallel tool execution: submit the whole batch to the executor (8 workers)
             # and collect in the model's original call order, so independent tools run
             # concurrently while conversation and UI ordering stay the same. Calls that

@@ -21,7 +21,7 @@ window.Acc.sections["streaming-fade"] = ({
   scheduleStreamPaint, scrollToBottom, secretRailMission, secretRailToolResult, secretRailToolStart,
   setActiveVersion, setGoalModeUI, setToolActivityLabel, shouldPromoteAnswer, shownImagesHtml,
   showToolDraft, dropToolDrafts,
-  splitCascade, splitThinking, splitThinkingMemo, startToolActivity, state, streamPaceArrival,
+  splitCascade, suggestionsHtml, splitThinking, splitThinkingMemo, startToolActivity, state, streamPaceArrival,
   streamPaceFlush, streamPaceReset, surfaceShell, thinkingLabel, toast, toolLabel,
   toolProgressLabel, toolResultFailed, toolResultLabel, updateThinkLine, updateToolGroupHead,
   wbDecorateFileRefs, wbFinishLiveRow, wbReplyLine, stepIsNote, fitsNote, addNote, paintWorkNote, endWorkNote,
@@ -139,6 +139,16 @@ window.Acc.sections["streaming-fade"] = ({
     return status && fitsNote(split.thinking) ? split.thinking : "";
   }
 
+  // Drawn again only when the words change, so a button is never replaced during a press.
+  function paintSuggestions(col, list) {
+    const html = suggestionsHtml(list), shown = col.querySelector(":scope > .suggestions");
+    if ((shown?._html || "") === html) return;
+    shown?.remove();
+    if (!html) return;
+    col.insertAdjacentHTML("beforeend", html);
+    col.lastElementChild._html = html;
+  }
+
   function paintStreamDelta(ctx) {
     const { bubble } = ctx;
     const row = ctx.row;
@@ -197,22 +207,7 @@ window.Acc.sections["streaming-fade"] = ({
         }
       }
     }
-    // Live cascade chips render into the parent container regardless of other content
-    if (cascadeRes.cascade && cascadeRes.cascade.length > 0) {
-      let btns = cascadeRes.cascade.map(text =>
-        `<button class="cascade-chip" data-prompt="${esc(text)}"><i class="ph ph-sparkle"></i>${esc(text)}</button>`
-      ).join("");
-      let container = row.querySelector(".cascade-container");
-      if (!container) {
-        container = document.createElement("div");
-        container.className = "cascade-container";
-        bubble.parentNode.appendChild(container);
-      }
-      container.innerHTML = btns;
-    } else {
-      let container = row.querySelector(".cascade-container");
-      if (container) container.remove();
-    }
+    paintSuggestions(bubble.parentNode, cascadeRes.cascade);
 
     let answer = content;
     // Status line: tool running -> its own label; this step writing -> "Writing
@@ -945,6 +940,7 @@ window.Acc.sections["streaming-fade"] = ({
             scheduleFinishBatch(lastRow, () => {
               if (!finalBubble.isConnected) return;
               endWorkNote(lastRow);
+              paintSuggestions(finalBubble.parentNode, splitCascade(finalContent).cascade);
               if (mode === "show") {
                 // A short answer was still in the line: it fades in as the reply.
                 const isNew = finalBubble._collapsing || finalBubble.classList.contains("hidden");

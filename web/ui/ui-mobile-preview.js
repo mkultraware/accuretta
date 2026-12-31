@@ -189,7 +189,7 @@ window.Acc.sections["mobile-preview"] = ({
       mode = "agent";
     }
     state.mode = mode;
-    $("#composer-input")?.setAttribute("placeholder", mode === "research" ? "What would you like to research?" : "Ask, build or instruct");
+    $("#composer-input")?.setAttribute("placeholder", mode === "research" ? "What would you like to research?" : state.guideAsk ? "Describe what happened" : "Ask, build or instruct");
     const meta = COMPOSER_MODES[mode];
     document.querySelectorAll("#composer-mode-menu .mode-option").forEach(option => {
       const active = option.dataset.composerMode === mode;

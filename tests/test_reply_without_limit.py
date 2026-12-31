@@ -8,6 +8,7 @@ file. On the phone the page then showed one card per part, each card linked to
 the wrong folder, and opening one replaced the app with no way back."""
 import copy
 import json
+import random
 import unittest
 from contextlib import ExitStack
 from unittest.mock import patch
@@ -16,9 +17,11 @@ import bridge
 from _patching import bridge_patch
 from _source import frontend_source
 from accuretta.agent.llama_request import llama_options
-from accuretta.agent.repeat_guard import RepeatGuard, without_repeats
+from accuretta.agent.repeat_guard import RepeatGuard, before_the_loop, without_repeats
 
 CTX = 262144
+AS_TEXT = ("<tool_call>\n<function=write_file>\n<parameter=path>\nC:/w/page.html\n</parameter>\n"
+           "<parameter=content>\n<p>whole page</p>\n</parameter>\n</function>\n</tool_call>")
 ANNOUNCE = "Writing in parts — part 1: shell, renderer, lights, procedural textures."
 
 
@@ -219,10 +222,74 @@ class CutOffFileWrite(unittest.TestCase):
 
     def test_fields_lost_by_the_parser_still_go_through_text_calls(self):
         lost = call("write_file", {"path": "C:/w/page.html"})
-        _, requests, _, _, broken = run_turn([lost, "Done."])
+        _, requests, _, ran, broken = run_turn([lost, AS_TEXT, "Done."])
         self.assertFalse(requests[1].get("tools"))
-        self.assertTrue(broken)
         self.assertIn("<tool_call>", str(requests[1]["messages"][-1]))
+        self.assertEqual([name for name, _ in ran], ["write_file"])
+        self.assertEqual(broken, [{"write_file"}])
+
+    def test_later_turns_only_switch_when_a_text_call_came_through(self):
+        # A model that only announces its calls in text mode stayed there for half an hour.
+        *_, broken = run_turn([call("write_file", {"path": "C:/w/page.html"}), "Done."])
+        self.assertEqual(broken, [])
+
+
+class RejectedCall(unittest.TestCase):
+    """A 20-minute security test ended on "re-recording all five findings with
+    same-endpoint controls.", 2026-12-30 (Muse Glimmer). The model had sent the five
+    calls without a title. The app rejected them as damaged, switched to calls written
+    as text, read the 194,000-token chat again, and took the sentence as the answer."""
+    SENTENCE = "re-recording all five findings with same-endpoint controls."
+    LEFT_OUT = call("compare_evidence", {"baseline_id": "a", "test_id": "b"})
+    WHOLE = call("compare_evidence", {"baseline_id": "a", "test_id": "b", "control_id": "c"})
+    EMPTY = call("compare_evidence", {})
+
+    def test_an_update_by_id_needs_no_title(self):
+        calls = [{"tool_calls": [{"index": i, "id": f"c{i}", "function": {
+            "name": "record_finding", "arguments": json.dumps({"finding_id": f"F-{i}", "control_id": "e"})}}]}
+            for i in range(5)]
+        final, requests, _, ran, _ = run_turn([calls, "The report is ready."])
+        self.assertEqual([a["finding_id"] for _, a in ran], [f"F-{i}" for i in range(5)])
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(bridge._missing_required_tool_args("record_finding", {"severity": "low"}), ["title"])
+
+    def test_a_field_the_model_left_out_is_an_ordinary_tool_error(self):
+        final, requests, _, ran, broken = run_turn([self.LEFT_OUT, self.WHOLE, "Compared."])
+        self.assertTrue(all(r.get("tools") for r in requests))                 # the chat is not read again
+        self.assertEqual(broken, [])
+        self.assertEqual(len(ran), 2)                                          # invoke_tool refuses the first
+        self.assertEqual(requests[1]["messages"][-1]["role"], "tool")
+        self.assertEqual(final["content"], "Compared.")
+
+    def test_a_sentence_about_the_call_is_not_the_end(self):
+        for rejected in (self.LEFT_OUT, self.EMPTY):
+            final, requests, _, ran, broken = run_turn([rejected, self.SENTENCE, self.WHOLE, "Compared."])
+            self.assertIn("`compare_evidence` call did not run", str(requests[2]["messages"][-1]["content"]))
+            self.assertTrue(requests[2].get("tools"))                          # back on native calls
+            self.assertEqual(ran[-1][1]["control_id"], "c")
+            self.assertEqual(final["content"], "Compared.")
+            self.assertEqual(broken, [])
+
+    def test_an_answer_ends_the_turn(self):
+        long = "The two responses differ in one header. " * 12
+        final, requests, *_ = run_turn([self.LEFT_OUT, long])
+        self.assertEqual((final["content"].strip(), len(requests)), (long.strip(), 2))
+        final, requests, *_ = run_turn([self.LEFT_OUT, "Nothing to compare.", "Nothing to compare."])
+        self.assertEqual((final["content"], len(requests)), ("Nothing to compare.", 3))    # asked once
+
+    def test_a_call_that_ran_closes_the_matter(self):
+        final, requests, *_ = run_turn([self.LEFT_OUT, self.WHOLE, "Done."])
+        self.assertEqual((final["content"], len(requests)), ("Done.", 3))
+
+    def test_a_field_left_out_again_and_again_goes_through_text(self):
+        _, requests, *_ = run_turn([self.LEFT_OUT, self.LEFT_OUT, self.LEFT_OUT, "Done."])
+        self.assertEqual([bool(r.get("tools")) for r in requests[:4]], [True, True, True, False])
+
+    def test_the_real_dispatch_names_the_missing_field(self):
+        with bridge_patch("_selected_execution_target", return_value="host"), bridge_patch("_record_action_audit"):
+            result = bridge.invoke_tool("compare_evidence", {"baseline_id": "a", "test_id": "b"})
+        self.assertTrue(result["not_executed"])
+        self.assertEqual(result["missing_arguments"], ["control_id"])
 
 
 class PhonePageCard(unittest.TestCase):
@@ -252,3 +319,62 @@ class PhonePageCard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShuffledThoughts(unittest.TestCase):
+    """A thought that only shuffles a few sentences, 2026-12-29 (Cyber-Frost, live attack
+    drill): 278,000 characters of "Let me run. OK. Going. Let me write.", 17 minutes, no
+    action. Word for word it never repeated itself, so nothing stopped it."""
+    SAID = ["Let me run.", "OK.", "Going.", "Let me write.", "Doing it.", "Let me write the call.",
+            "Writing.", "Let me do it.", "Let me run the tool.", "Doing it now."]
+    PLAN = ("The router still has the account that was added on 14 September. The tunnel to 203.0.113.41 "
+            "carried 662 MB on 11 November, which matches the files read from the station folder. "
+            "Next step: read the live router configuration and compare it with the copy from 1 September.")
+
+    @classmethod
+    def loop(cls, count=2500, between="\n\n"):
+        pick = random.Random(4)
+        return between.join(pick.choice(cls.SAID) for _ in range(count))
+
+    @staticmethod
+    def stopped_at(text, **kw):
+        guard = RepeatGuard(**kw)
+        return next((i + 9 for i in range(0, len(text), 9) if guard.feed(text[i:i + 9])), None)
+
+    def test_a_shuffled_loop_is_stopped_early(self):
+        for between in ("\n\n", " "):
+            at = self.stopped_at(self.PLAN + "\n\n" + self.loop(between=between), thinking=True)
+            self.assertIsNotNone(at)
+            self.assertLess(at, 12_000)
+
+    def test_files_and_answers_keep_the_old_rule(self):
+        self.assertIsNone(self.stopped_at(self.loop()))
+        pick = random.Random(2)
+        rows = "\n".join(pick.choice(["ok;0;0;0", "ok;0;1;0", "failed;1;0;0"]) for _ in range(4000))
+        self.assertIsNone(self.stopped_at(rows))
+
+    def test_long_real_thinking_goes_on(self):
+        for name in ("README.md", "accuretta/agent/chat_loop.py", "builtin_skills/incident-response.md"):
+            self.assertIsNone(self.stopped_at((bridge.ROOT / name).read_text(encoding="utf-8"), thinking=True), name)
+        # Checking 400 log lines one by one, with a short remark after each.
+        lines = "\n".join(f"Line {i}: login from 10.0.{i % 7}.{i * 13 % 250}. Fine." for i in range(400))
+        self.assertIsNone(self.stopped_at(lines, thinking=True))
+
+    def test_the_plan_before_the_loop_is_kept(self):
+        self.assertEqual(before_the_loop(self.PLAN + "\n\n" + self.loop()), self.PLAN)
+        self.assertEqual(before_the_loop(self.PLAN), self.PLAN)
+        self.assertEqual(before_the_loop(self.PLAN + "\n\nOK.\n\nOK."), self.PLAN + "\n\nOK.\n\nOK.")
+
+    def test_the_model_is_told_to_act_and_gets_its_plan_back(self):
+        thought = self.PLAN + "\n\n" + self.loop()
+        stuck = [{"reasoning_content": thought[i:i + 40]} for i in range(0, len(thought), 40)]
+        native = {"supported": True, "mode": "native_effort", "native_levels": ["low", "high"]}
+        with bridge_patch("_reasoning_capability", lambda *a, **kw: native):
+            final, requests, events, *_ = run_turn([stuck, "The router is clean."])
+        self.assertEqual(len(requests), 2)
+        self.assertTrue(any("repetitive reasoning loop stopped" in str(e.get("note")) for e in events))
+        note = requests[1]["messages"][-1]["content"]
+        self.assertIn("make that tool call now", note)
+        self.assertIn("Next step: read the live router configuration", note)
+        self.assertNotIn("Let me write the call.", note)
+        self.assertIn("The router is clean.", str(final))

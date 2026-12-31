@@ -47,8 +47,11 @@ def _discord_approval_listener(client) -> None:
             owner = await client.fetch_user(int(owner_id))
             ch = owner.dm_channel or await owner.create_dm()
             title = entry.get("title", "approval")
+            details = entry.get("details") or {}
+            head = (f"**Possible hidden instruction**\n{details.get('critical_note') or ''}" if details.get("from_log")
+                    else f"approve: **{title}**")
             cmd = str(entry.get("command", ""))[:1500]
-            msg = await ch.send(f"approve: **{title}**\n```\n{cmd}\n```\nreact ✅ approve · ❌ deny")
+            msg = await ch.send(f"{head}\n```\n{cmd}\n```\nreact ✅ approve · ❌ deny")
             with _discord_approvals_lock:
                 _discord_approvals[msg.id] = entry.get("id")
             await msg.add_reaction("✅")

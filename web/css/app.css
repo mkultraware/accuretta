@@ -3,7 +3,7 @@
    Accuretta app — layout + components on top of the design system.
    Imports: /web/css/colors_and_type.css
    ============================================================ */
-@import url("/web/css/colors_and_type.css?v=19");
+@import url("/web/css/colors_and_type.css?v=20");
 /* Everything in "app" gives way to design.css, which is in no layer: that file has the last word on
    sizes, colours and surfaces. The shared values are in colors_and_type.css. */
 @layer app {
@@ -10099,59 +10099,6 @@ body,
 }
 
 /* "Sent to the Ether" transition animations */
-
-/* ========================================================= */
-/* CASCADE SUGGESTION CHIPS                                  */
-/* ========================================================= */
-
-.cascade-container {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s8);
-  margin-top: var(--s8);
-  padding: 0;
-  transition: opacity 0.3s var(--ease-out);
-}
-
-.cascade-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s8);
-  background: var(--hover);
-  border: 1px solid var(--border);
-  color: var(--fg);
-  font-size: var(--t-body);
-  line-height: var(--l-body);
-  padding: var(--s4) var(--s16);
-  border-radius: var(--round); /* pill shape */
-  cursor: pointer;
-  transition: all 0.2s var(--ease-out);
-  white-space: nowrap;
-  flex-shrink: 0;
-  max-width: 100%; /* mobile safeguard */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  user-select: none;
-}
-
-.cascade-chip i {
-  font-size: 16px;
-  color: var(--accent-ink);
-  flex-shrink: 0;
-}
-
-.cascade-chip:hover {
-  background: color-mix(in srgb, var(--fg) 6%, transparent);
-  border-color: var(--accent-ink);
-  color: var(--fg);
-  transform: translateY(-1px);
-  box-shadow: none;
-}
-
-.cascade-chip:active {
-  transform: translateY(0);
-  box-shadow: none;
-}
 
 /* ====== REVEALER DECK & CARDS (floating stacked cards) ====== */
 /* The deck is a transparent host; every card is its own raised, rounded

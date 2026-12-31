@@ -9,6 +9,7 @@ import os
 import re
 from accuretta.core.paths import DATA
 from accuretta.core.paths import USER_DIR
+from accuretta.security.scratch_data_dir import without_test_data_dir
 from pathlib import Path
 
 
@@ -38,10 +39,12 @@ def _private_data_dirs() -> list[Path]:
 
 def _soft_data_text_hit(text: str) -> bool:
     """A data folder's path, or the data folder's environment variable, appears
-    in the text: in a quoted argument, inline code, an escaped Python string."""
-    if "accuretta_data_dir" in (text or "").lower():
+    in the text: in a quoted argument, inline code, an escaped Python string.
+    Pointing a test copy at its own empty folder doesn't count."""
+    private = _private_data_dirs()
+    if "accuretta_data_dir" in without_test_data_dir(text or "", private).lower():
         return True
-    return any(_data_dir_text_hit(text, str(data)) for data in _private_data_dirs())
+    return any(_data_dir_text_hit(text, str(data)) for data in private)
 
 
 def _data_dir_text_hit(text: str, data: str) -> bool:

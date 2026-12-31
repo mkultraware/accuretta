@@ -353,6 +353,16 @@ button:focus-visible { outline: 1.5px solid rgba(255,255,255,.55); outline-offse
 
 /* ── Approval gate ──────────────────────────────────────────────────────── */
 .tag { white-space: nowrap; flex: none; font-size: 10.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid rgba(var(--t-amber),.4); color: rgb(var(--t-amber)); margin-left: auto; }
+/* a possible hidden instruction: the only light card, as in the window */
+.v-gate.from-log .card { background: #ececf4; color: #15140f; --dim: #55545f; --text: #15140f; --line: rgba(21,20,15,.16); }
+.v-gate.from-log #gWho { color: #b3122f; font-size: 14px; }
+.v-gate.from-log :is(.sdot, .tag) { display: none; }
+.v-gate.from-log .pager { margin-left: auto; }
+.v-gate.from-log .cmd { color: #15140f; background: rgba(21,20,15,.07); border-color: transparent; }
+.v-gate.from-log #denyBtn { background-color: #15140f; color: #fff; }
+.v-gate.from-log #approveBtn { background-color: rgba(21,20,15,.09); }
+.v-gate.from-log .btn.ghost { color: #55545f; }
+.gnote { margin-top: 4px; color: var(--dim); font-size: 12.5px; line-height: 1.5; }
 .pager { display: inline-flex; align-items: center; color: var(--dim); font: 11px/1 var(--mono); flex: none; }
 .pg { color: var(--dim); padding: 0 5px; font-size: 14px; line-height: 1; }
 .pg:hover { color: var(--text); }
@@ -562,6 +572,7 @@ button:focus-visible { outline: 1.5px solid rgba(255,255,255,.55); outline-offse
       <div class="cbody">
         <div class="who"><span class="sdot amber"></span><b id="gWho">Accuretta</b><span class="smeta" id="gSub">needs permission</span>
           <span class="tag" id="gTag">Command</span><span class="pager" id="gPager"></span></div>
+        <div class="gnote" id="gNote" hidden></div>
         <div class="cmd" id="gCmdBox"><span id="gCmd"></span></div>
         <div class="diff" id="gDiff" hidden></div>
         <div class="meta"><span id="gStep"></span><span>Scope <em id="gScope"></em></span><span>Writes <em id="gWrites"></em></span><span id="gTarget"></span><span id="gModel" hidden></span></div>
@@ -1505,10 +1516,14 @@ function renderGate() {
   $('#gTag').textContent = KIND_LABEL[g.kind] || g.tagLabel || KIND_LABEL.command;
   $('#gCmd').textContent = g.cmd;
   $('#gCmdBox').title = g.cmd;
-  $('#gWho').textContent = g.who || 'Accuretta';
+  const log = !!g.fromLog;
+  $('.v-gate').classList.toggle('from-log', log);
+  $('#gNote').hidden = !log;
+  $('#gNote').textContent = g.fromLog || '';
+  $('#gWho').textContent = log ? 'Possible hidden instruction' : g.who || 'Accuretta';
   // Soft approval mode says why it stopped for this one.
-  $('#gSub').textContent = g.why ? `asks: it ${g.why}` : 'needs permission';
-  $('#gSub').title = g.why || '';
+  $('#gSub').textContent = log ? g.who || '' : g.why ? `asks: it ${g.why}` : 'needs permission';
+  $('#gSub').title = log ? '' : g.why || '';
   const reg = g.kind === 'registry';
   // Any gate can carry diff rows: registry queries get their best-effort
   // read-only diff, write/edit gates get the +/- preview from the bridge.
@@ -1532,9 +1547,9 @@ function renderGate() {
   const ap = $('#approveBtn'), strict = strictGate(g);
   ap.dataset.hold = strict ? HOLD_MS.approve : '';
   ap.innerHTML = strict
-    ? '<span class="hl-off">Hold to allow</span><span class="hl-on">Allowing</span>' + HOLD_RING
+    ? `<span class="hl-off">Hold to ${log ? 'run once' : 'allow'}</span><span class="hl-on">${log ? 'Running' : 'Allowing'}</span>` + HOLD_RING
     : 'Allow ' + keycaps(approvalKeys.approve, 'KeyY');
-  $('#denyBtn').innerHTML = 'Deny ' + keycaps(approvalKeys.deny, 'KeyN');
+  $('#denyBtn').innerHTML = (log ? "Don't run " : 'Deny ') + keycaps(approvalKeys.deny, 'KeyN');
   const al = $('#alwaysBtn');
   al.hidden = !g.always || strict;
   al.textContent = g.alwaysLabel || 'Always';

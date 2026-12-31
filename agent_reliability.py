@@ -110,7 +110,63 @@ def request_context(tool, args, result):
     elif tool == "rt_browser":
         method = "BROWSER"
         parameters["interaction"] = [str(args.get("action") or "snapshot").lower()]
+    elif tool == "tcp_send":
+        method = "TCP"
     return {"method": method, "parameters": parameters}
+
+
+def tcp_address(record):
+    """host:port of a raw network receipt; "" for every other receipt."""
+    result = record.get("result")
+    if record.get("tool") != "tcp_send" or not isinstance(result, dict) or not (result.get("host") and result.get("port")):
+        return ""
+    return f"{result['host']}:{result['port']}".lower()
+
+
+def request_method(record):
+    """Receipts of tcp_send from before 2026-12-30 say GET."""
+    return "TCP" if record.get("tool") == "tcp_send" else (record.get("request_context") or {}).get("method")
+
+
+def record_endpoint(record):
+    """(scheme, host, path) a receipt was captured from."""
+    address = tcp_address(record)
+    if address:
+        return "tcp", address, "/"
+    parts = urlsplit(record["target"])
+    return parts.scheme, parts.netloc, parts.path or "/"
+
+
+def names_endpoint(target, record):
+    """True when a finding's target is the endpoint a receipt was captured from. A
+    network service is written host:port, tcp://host:port or only host."""
+    address = tcp_address(record)
+    if address:
+        named = re.sub(r"^\w+://", "", str(target or "").strip().lower()).rstrip("/")
+        return named in (address, address.rpartition(":")[0])
+    parts = urlsplit(str(target or ""))
+    return (parts.scheme, parts.netloc, parts.path or "/") == record_endpoint(record)
+
+
+_HARMLESS_HEADERS = {"accept", "accept-encoding", "accept-language", "range", "user-agent"}
+
+
+def open_get(record):
+    """A plain GET without sign-in, key or cookie: anyone gets the same answer."""
+    headers = ((record.get("request_context") or {}).get("parameters") or {}).get("header") or []
+    return (request_method(record) == "GET" and record.get("identity") == "anonymous"
+            and set(headers) <= _HARMLESS_HEADERS and "@" not in record_endpoint(record)[1])
+
+
+def missing_address_control(records, control, location):
+    """True when the control is an address that does not exist on the same host.
+
+    An exposed file has no harmless request to its own address: every GET returns the
+    secret. A 404 or 410 next to it shows that the server doesn't return the text
+    everywhere. Only for plain GETs without a tested input."""
+    return (location == "none" and control["result"].get("status") in (404, 410)
+            and all(open_get(r) for r in [*records, control])
+            and len({record_endpoint(r)[:2] for r in [*records, control]}) == 1)
 
 
 def check_predicate(result, predicate):
@@ -150,7 +206,7 @@ def review_test_contract(records, control, challenge):
         return ["Supply a test contract with method, parameter location/name, and a response assertion."]
     method = contract.get("method")
     location, parameter = contract.get("location"), contract.get("parameter")
-    if not isinstance(method, str) or method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "BROWSER"}:
+    if not isinstance(method, str) or method not in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "BROWSER", "TCP"}:
         issues.append("Specify the actual HTTP method; scanner summaries are candidate evidence only.")
     if not isinstance(location, str) or location not in {"query", "body", "header", "interaction", "none"} or not isinstance(parameter, str):
         return issues + ["Specify query, body, header, interaction, or none and the exact tested input."]
@@ -158,7 +214,7 @@ def review_test_contract(records, control, challenge):
         issues.append("Parameter must be nonempty unless location is none.")
     for record in records:
         context = record.get("request_context") or {}
-        if context.get("method") != method:
+        if request_method(record) != method:
             issues.append("The test and reproduction must record the stated method.")
         if location != "none" and parameter not in context.get("parameters", {}).get(location, []):
             issues.append("The test and reproduction must record the tested parameter or interaction in the stated location.")
@@ -175,24 +231,30 @@ def review_test_contract(records, control, challenge):
         if control["call_id"] in {r["call_id"] for r in records}:
             issues.append("The control must come from a separate tool call.")
         strategy = contract.get("control_strategy") or "same_endpoint"
-        test_endpoint = {(urlsplit(r["target"]).scheme, urlsplit(r["target"]).netloc,
-                          urlsplit(r["target"]).path or "/") for r in records}
-        control_endpoint = (urlsplit(control["target"]).scheme, urlsplit(control["target"]).netloc,
-                            urlsplit(control["target"]).path or "/")
-        if strategy == "same_endpoint":
-            if len(test_endpoint | {control_endpoint}) != 1:
+        if strategy == "same_endpoint" and not missing_address_control(records, control, location):
+            refused = len(issues)
+            if len({record_endpoint(r) for r in [*records, control]}) != 1:
                 issues.append("A same-endpoint control must use the tested endpoint.")
-            context = control.get("request_context") or {}
-            if context.get("method") != method or (location != "none" and parameter not in context.get("parameters", {}).get(location, [])):
+            sent = request_method(control)
+            if sent != method:
+                issues.append("A same-endpoint control must use the stated method and tested input. "
+                              f"The control used {sent}, the tested requests used {method}.")
+            elif location != "none" and parameter not in (control.get("request_context") or {}).get("parameters", {}).get(location, []):
                 issues.append("A same-endpoint control must use the stated method and tested input.")
+            if len(issues) > refused and location == "none" and all(open_get(r) for r in records):
+                issues.append("For a file or page that anyone can open, send GET without sign-in to an address "
+                              "that does not exist on the same host. Its 404 answer is a valid control.")
         elif strategy == "equivalent":
             purpose = (challenge.get("control") or {}).get("purpose")
             if not isinstance(purpose, str) or len(purpose.strip()) < 12:
                 issues.append("Explain why the alternate control is equivalent to the tested behavior.")
-            if len({urlsplit(r["target"]).netloc for r in [*records, control]}) != 1:
+            if len({record_endpoint(r)[1] for r in [*records, control]}) != 1:
                 issues.append("An equivalent control must remain on the same authorized origin.")
-        else:
+        elif strategy != "same_endpoint":
             issues.append("Control strategy must be same_endpoint or equivalent.")
+        if control.get("tool") == "tcp_send" and not str(control["result"].get("response") or "").strip():
+            issues.append("The control got no reply from the service, so it compares nothing. Send another "
+                          "command that the service answers.")
         try:
             if check_predicate(control["result"], contract["assertion"]):
                 issues.append("The response assertion must fail on the control.")
@@ -215,7 +277,8 @@ class EvidenceStore:
 
     def record(self, chat_id, mission_id, call_id, tool, args, result):
         receipt_id = uuid.uuid4().hex
-        target = str(args.get("url") or args.get("target") or args.get("path") or args.get("host") or args.get("domain") or result.get("url") or "")
+        target = (tcp_address({"tool": tool, "result": result})
+                  or str(args.get("url") or args.get("target") or args.get("path") or args.get("host") or args.get("domain") or result.get("url") or ""))
         headers = args.get("headers") or {}
         credentials = {str(k).lower(): v for k, v in headers.items()
                        if str(k).lower() in {"authorization", "cookie"}}
@@ -329,10 +392,7 @@ def review_evidence(finding, records, challenge, control_record=None):
         issues.append("Reproduction must come from a separate tool call.")
     if not finding.get("target") or not finding.get("description"):
         issues.append("Provide the exact target and the claim being evaluated.")
-    finding_url = urlsplit(str(finding.get("target") or ""))
-    finding_endpoint = (finding_url.scheme, finding_url.netloc, finding_url.path or "/")
-    if any((urlsplit(r["target"]).scheme, urlsplit(r["target"]).netloc,
-            urlsplit(r["target"]).path or "/") != finding_endpoint for r in records):
+    if any(not names_endpoint(finding.get("target"), r) for r in records):
         issues.append("Every supporting observation must match the finding endpoint.")
     if any(r["state"] != "observed" for r in records):
         issues.append("Blocked, authentication-unavailable, or inconclusive observations cannot confirm the claim.")
@@ -347,6 +407,10 @@ def review_evidence(finding, records, challenge, control_record=None):
     control = challenge.get("control")
     if not isinstance(control, dict) or not control.get("evidence_id"):
         issues.append("Supply a separate control evidence ID.")
-    return {"eligible": not issues, "issues": issues, "finding_sha256": digest(finding),
+    contract = challenge.get("test") if isinstance(challenge.get("test"), dict) else {}
+    missing_address = bool(records and control_record and contract.get("control_strategy") != "equivalent"
+                           and missing_address_control(records, control_record, contract.get("location")))
+    return {**({"control_note": "an address that does not exist on the same host"} if missing_address else {}),
+            "eligible": not issues, "issues": issues, "finding_sha256": digest(finding),
             "evidence_ids": list(by_id), "challenge": challenge,
             "note": "Eligibility confirms evidence binding and review completeness, not independent proof of the model's interpretation. Report limitations and actual demonstrated impact."}

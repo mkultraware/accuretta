@@ -213,7 +213,8 @@ def compress_tool_result(name: str, result: Any, cap: int) -> str:
         scratch = dict(result)
         # Evidence and research results have their own reader; the rest get the
         # untouched result in a file, so the elided middle is never just gone.
-        if not (result.get("evidence_receipt") or result.get("research_source_id")):
+        # A tool that saved more than it returned (web_fetch) names its own file.
+        if not (result.get("evidence_receipt") or result.get("research_source_id") or result.get("_full_output")):
             saved = _save_full_output(name, s_full)
             if saved:
                 scratch["_full_output"] = (f"{saved} ({len(s_full):,} chars; read_file it "

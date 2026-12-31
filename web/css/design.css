@@ -379,6 +379,12 @@ body.wb-composer #app .composer-wrap > .composer { width: 100%; max-width: none;
 /* one row under the words: add and access at the left, the model and send at the right */
 body.wb-composer #app .composer-wrap > .composer { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto; grid-template-areas: "deck deck" "tray tray" "input input" "tools foot"; }
 body.wb-composer #app .composer-wrap > .composer:focus-within { border-color: var(--accent-ink); box-shadow: none; }
+/* the incident guide is loaded: a stronger edge, after dots have spelled its name (ui-incident-box.js) */
+body.wb-composer #app#app .composer-wrap > .composer.guide-on { border-color: var(--ink); transition: border-color var(--slow); }
+#app .composer .guide-dots { position: absolute; inset: 0 0 auto; z-index: 2; width: 100%; pointer-events: none; }
+#app .composer.guide-coming :is(.composer-input, .composer-mirror) { opacity: 0; }
+#app .composer.guide-coming:not(.guide-on) .skill-pill { visibility: hidden; }
+#app .composer .skill-pill > .ph-siren { color: var(--ink); }
 body.wb-composer #app .composer-wrap > .composer::before, body.wb-composer #app .composer-wrap > .composer::after { content: none; }
 #app .composer-projects :is(.project-chip, #ctx-gauge, .wb-ctx-row > *) { height: var(--ctl); padding: 0 var(--s8); gap: var(--s8); border: 0; border-radius: var(--r8); background: none; color: var(--ink); font: var(--cap-m); box-shadow: none; }
 #app .composer-projects :is(.project-chip, #ctx-gauge, .wb-ctx-row > button):hover { background: var(--hover); color: var(--ink); }
@@ -1415,6 +1421,25 @@ textarea.mcp-input { height: auto; padding: var(--s8) var(--s12); }
 #app #chat-inner .iac-status { min-height: var(--ctl); margin: 0; color: var(--good); font: var(--body-m); line-height: var(--ctl); }
 #app #chat-inner .inline-approval-card[data-decision="denied"] .iac-status { color: var(--quiet); }
 
+/* a possible hidden instruction: the only surface with the text and background colours swapped, in
+   every theme. #app is named again because the themes in looks.css draw cards too. */
+#app#app #chat-inner .inline-approval-card.from-log, #app#app .strip-stack .revealer-card.permissions.from-log {
+  --ink: var(--rev-ink); --quiet: var(--rev-quiet); --warn: var(--alarm); --bad: var(--alarm); --good: var(--rev-ink);
+  --hover: color-mix(in srgb, var(--rev-ink) 12%, transparent); --on: color-mix(in srgb, var(--rev-ink) 20%, transparent); --line: color-mix(in srgb, var(--rev-ink) 24%, transparent);
+  --accent: var(--rev-ink); --accent-hover: var(--rev-quiet); --on-accent: var(--rev);
+}
+#app#app #chat-inner .inline-approval-card.from-log { border: 1px solid var(--rev); background: var(--rev); box-shadow: none; }
+#app #chat-inner .from-log .iac-stage { display: block; }
+#app #chat-inner .from-log .iac-title-row > .ph { color: var(--alarm); font-size: 16px; }
+#app #chat-inner .from-log .iac-title { color: var(--alarm); font: var(--title); }
+#app #chat-inner .from-log u { text-decoration-thickness: 2px; text-underline-offset: 3px; }
+#app #chat-inner .from-log .iac-btn { box-shadow: none; }
+#app #chat-inner .from-log .iac-btn-deny { background: var(--accent); color: var(--on-accent); }
+#app #chat-inner .from-log .iac-btn-deny:hover { background: var(--accent-hover); }
+#app #chat-inner .from-log .iac-btn-approve { background: none; color: var(--ink); }
+#app #chat-inner .from-log .iac-btn-approve:hover { background: var(--hover); }
+#app #chat-inner .from-log .iac-btn-approve .hold-fill { background: var(--on); }
+
 /* stopped half way */
 #app #chat-inner .turn-stopped { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--quiet); font: var(--body); }
 #app #chat-inner .turn-stopped > svg { display: none; }
@@ -1459,6 +1484,13 @@ textarea.mcp-input { height: auto; padding: var(--s8) var(--s12); }
 #app #chat-inner .task-handoff:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 #app #chat-inner .task-handoff:is(.is-stopped, .is-failed) { margin-left: var(--s8); }
 #app #chat-inner .task-handoff.is-failed { color: var(--bad); }
+
+/* suggestions: the last thing under the newest reply. A press sends one as the user's message */
+#app #chat-inner .bubble-row:not(.user) > .bubble-col > .suggestions { display: flex; flex-wrap: wrap; gap: var(--s8); order: 11; margin-top: var(--s8); }
+#app .suggestions > .btn { max-width: 100%; height: auto; min-height: var(--ctl); padding-block: var(--s4); white-space: normal; overflow-wrap: anywhere; }
+#app #chat-inner .bubble-row:has(~ .bubble-row:not(.was-refused)) > .bubble-col > .suggestions, #app #chat-inner .bubble-row:not(.user) > .bubble-col > .suggestions[hidden] { display: none; }
+/* their row is always drawn: otherwise its edge cuts a button's shadow and focus ring */
+#app #chat-inner .bubble-row:has(> .bubble-col > .suggestions):not(:has(~ .bubble-row:not(.was-refused))) { content-visibility: visible; }
 
 /* typing in the box: the box shows the focus */
 #composer-input:focus, #composer-input:focus-visible { outline: none; }
@@ -1526,6 +1558,19 @@ textarea.mcp-input { height: auto; padding: var(--s8) var(--s12); }
 #app .revealer-card.permissions .perm-btn:is(.perm-btn-continue, .perm-btn-hold) { background: var(--accent); color: var(--on-accent); }
 #app .revealer-card.permissions .perm-btn-cancel { background: none; }
 #app .revealer-card.permissions .perm-btn-cancel:hover { background: var(--hover); }
+
+/* the same warning for another chat: its line and its open part are both swapped */
+#app#app .strip-stack .revealer-card.permissions.from-log > .strip-line { border-radius: var(--r8); background: var(--rev); }
+#app#app#app .strip-stack .revealer-card.permissions.from-log.strip-open > .strip-body { border: 1px solid var(--rev); background: var(--rev); box-shadow: none; }
+#app .from-log > .strip-line :is(.revealer-card-title, .revealer-card-icon, .revealer-card-icon > .ph) { flex: none; color: var(--alarm); }
+#app .from-log > .strip-line .revealer-card-title { max-width: none; }
+#app .from-log .permissions-note { margin: 0; color: var(--quiet); font: var(--body); }
+#app .from-log .permission-item u { text-decoration-thickness: 2px; text-underline-offset: 3px; }
+#app .revealer-card.permissions.from-log .permissions-actions { position: sticky; bottom: calc(-1 * var(--s16)); flex-direction: row; justify-content: flex-start; margin-bottom: calc(-1 * var(--s16)); padding: var(--s8) 0 var(--s16); background: var(--rev); }
+#app .revealer-card.permissions.from-log .perm-btn-cancel { background: var(--accent); color: var(--on-accent); }
+#app .revealer-card.permissions.from-log .perm-btn-cancel:hover { background: var(--accent-hover); }
+#app .revealer-card.permissions.from-log .perm-btn-hold { background: none; color: var(--ink); }
+#app .revealer-card.permissions.from-log .hold-fill { background: var(--on); }
 
 /* the files of an earlier task, folded */
 #app #chat-inner .saved-recovery { margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: var(--body); }

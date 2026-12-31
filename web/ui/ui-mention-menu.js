@@ -4,7 +4,7 @@
 window.Acc = window.Acc || {};
 window.Acc.sections = window.Acc.sections || {};
 window.Acc.sections["mention-menu"] = ({
-  api, appendAgentLog, autoResize, esc, loadWorkspaceFiles, state, toast,
+  api, appendAgentLog, autoResize, esc, incidentBox, loadWorkspaceFiles, state, toast,
 }) => {
   let _mentionItems = [];
   let _mentionActive = 0;
@@ -105,7 +105,7 @@ window.Acc.sections["mention-menu"] = ({
     if (!ta || !q || !item) { hideMentionMenu(); return; }
     if (item.kind === "skill") {
       // A skill was picked: consume the #token (q.at is the trigger char, as for @
-      // files) and call load_skill via /api/tools/call. The result arrives as the
+      // files) and load it (/api/skills/load). The result arrives as the
       // skill:loaded SSE event (deck card + pill + per-chat active slot).
       const before = ta.value.slice(0, q.at);
       const after = ta.value.slice(ta.selectionStart);
@@ -148,14 +148,6 @@ window.Acc.sections["mention-menu"] = ({
     return state.skills;
   }
 
-  function fireToolCall(name, argumentsObj) {
-    return fetch("/api/tools/call", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, arguments: argumentsObj })
-    }).then(r => r.json()).catch(() => null);
-  }
-
   function kTokens(n) {
     n = Number(n) || 0;
     return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
@@ -164,9 +156,13 @@ window.Acc.sections["mention-menu"] = ({
   function activateSkill(skill) {
     if (!skill || !state.chatId) return;
     appendAgentLog(`User activated skill: ${skill.name}.`);
-    fireToolCall("load_skill", { name: skill.name, chat_id: state.chatId })
-      .then(res => { if (res && res.error && state.chatId) toast("Skill failed to load: " + res.error, "err", 4000, "skill-load-fail"); })
-      .catch(() => {});
+    api("/api/skills/load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: skill.name, chat_id: state.chatId }),
+    })
+      .then(res => { if (res?.error) throw new Error(res.error); })
+      .catch(error => toast(`Couldn't load ${skill.name}: ${error?.message || error}`, "err", 4000, "skill-load-fail"));
   }
 
   async function clearActiveSkill() {
@@ -203,8 +199,9 @@ window.Acc.sections["mention-menu"] = ({
     }
   }
 
-  function renderSkillPill() {
+  function renderSkillPill(justLoaded = false) {
     const pill = document.getElementById("skill-pill");
+    incidentBox(justLoaded);
     if (!pill) return;
     const s = state.activeSkill;
     if (!s || !state.chatId) {
@@ -213,7 +210,8 @@ window.Acc.sections["mention-menu"] = ({
       return;
     }
     const suffix = s.budget ? ` · ~${kTokens(s.budget)} tok` : "";
-    pill.innerHTML = `${_SKILL_ICON}<span class="skill-pill-name">skill: ${esc(s.name)}${suffix}</span>` +
+    const [icon, name] = s.name === "incident-response" ? ['<i class="ph ph-siren"></i>', "Incident Response"] : [_SKILL_ICON, `skill: ${esc(s.name)}${suffix}`];
+    pill.innerHTML = `${icon}<span class="skill-pill-name">${name}</span>` +
       `<button class="skill-pill-x" title="Unload active skill" aria-label="Unload active skill">×</button>`;
     pill.classList.remove("hidden");
     pill.querySelector(".skill-pill-x").addEventListener("click", async (e) => {

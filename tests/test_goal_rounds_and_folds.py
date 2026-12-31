@@ -173,7 +173,8 @@ def run_scripted(script, *, goal: bool, plan=None, invoke_results=None, cancel_a
             if "tool" in step:
                 delta = {"content": f"Step {self.i}.", "tool_calls": [{"index": 0, "id": f"s{self.i}",
                          "function": {"name": step["tool"],
-                                      "arguments": json.dumps({"code": f"print({self.i})"})}}]}
+                                      "arguments": json.dumps({"path": "C:/w/notes.txt"} if step["tool"] == "read_file"
+                                                              else {"code": f"print({self.i})"})}}]}
             elif "think" in step:
                 delta = {"content": f"<think>{step['think']}</think>"}
             else:

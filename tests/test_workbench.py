@@ -378,6 +378,17 @@ class RedTeamUntrustedContentTests(unittest.TestCase):
         self.assertIn('label: "Playbooks"', APP)
         self.assertNotIn("Quick prompts", APP)
 
+    def test_incident_response_is_a_blue_team_playbook(self):
+        read = lambda name: (bridge.ROOT / name).read_text(encoding="utf-8")
+        page, helpers = read("index.html"), read("web/ui/ui-render-helpers.js")
+        blue = page[page.index('<div class="overflow-section-label">Blue team</div>'):page.index('id="skill-pill"')]
+        self.assertRegex(blue, r'id="quick-incident-response"[^>]*><i class="ph ph-siren"></i>Incident Response</button>')
+        start = helpers.index('$("#quick-incident-response")')
+        click = helpers[start:helpers.index("    });\n", start)]
+        self.assertIn('activateSkill({ name: "incident-response" })', click)
+        self.assertNotIn("send(", click, "the person describes the incident first")
+        self.assertTrue((bridge.ROOT / "builtin_skills" / "incident-response.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

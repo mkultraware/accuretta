@@ -35,6 +35,7 @@ from accuretta.runtime.model_catalog import _free_bytes
 from accuretta.runtime.model_catalog import _have_bytes
 from accuretta.runtime.model_catalog import _installed
 from accuretta.runtime.model_catalog import _models_dir
+from accuretta.runtime.model_catalog import _started
 from accuretta.runtime.model_catalog import entry_size
 from accuretta.runtime.model_display import model_display_info_for
 from accuretta.runtime.model_files import find_all_gguf_files
@@ -116,7 +117,7 @@ def _catalog_choices(hw: dict, server: str) -> list[dict]:
         if not reason and server and llama_lacks(entry.get("arch") or {}, server):
             reason = {"engine": True}
         item = {"id": entry["id"], "name": entry["name"], "about": entry.get("short") or entry["blurb"],
-                "size": entry_size(entry), "have": _have_bytes(entry), "here": _installed(entry),
+                "size": entry_size(entry), "have": _have_bytes(entry), "started": _started(entry), "here": _installed(entry),
                 "folder": str(_dest(entry, entry["files"][0]).parent), "needs": reason}
         (rest if reason else fits).append(item)
     if fits:

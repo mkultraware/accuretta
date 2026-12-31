@@ -16,7 +16,7 @@ SHARED = ("design.css", "phone.css", "looks.css")
 SPACE = {0, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64}
 TEXT = {12, 14, 16, 20, 28, 40}
 COLOURS = ("ground", "side", "float", "ink", "quiet", "line", "edge", "hover", "on", "accent", "accent-hover",
-           "accent-ink", "on-accent", "mine", "mine-ink", "good", "warn", "bad", "m-run", "m-ask", "m-good", "m-bad")
+           "accent-ink", "on-accent", "mine", "mine-ink", "good", "warn", "bad", "m-run", "m-ask", "m-good", "m-bad", "rev", "alarm")
 
 
 def _themes():
@@ -83,6 +83,16 @@ class EveryTheme(unittest.TestCase):
                 self.assertGreaterEqual(_contrast(c["on-accent"], c["accent"]), 4.5)
                 self.assertGreaterEqual(_contrast(c["mine-ink"], c["mine"]), 4.5)
                 self.assertGreaterEqual(_contrast(c["edge"], c["ground"]), 3)
+
+    def test_the_hidden_instruction_card_can_be_read(self):
+        """The one card with the text and background colours swapped, and its crimson heading."""
+        self.assertIn("--rev-ink: var(--ground); --rev-quiet: color-mix(in srgb, var(--ground) 84%, var(--rev));", TOKENS)
+        for theme, c in self.themes.items():
+            quiet = "#" + "".join(f"{round(int(c['ground'][i:i + 2], 16) * .84 + int(c['rev'][i:i + 2], 16) * .16):02x}" for i in (1, 3, 5))
+            with self.subTest(theme=theme):
+                for text in (c["ground"], quiet, c["alarm"]):
+                    self.assertGreaterEqual(_contrast(text, c["rev"]), 4.5)
+                self.assertGreaterEqual(_contrast(c["rev"], c["ground"]), 4.5)      # not like any card around it
 
     def test_the_older_names_follow_the_new_ones(self):
         for old, new in (("bg", "ground"), ("fg", "ink"), ("fg-muted", "quiet")):

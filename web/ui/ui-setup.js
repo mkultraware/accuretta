@@ -299,7 +299,7 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     } else if (engine && scan.engine_free != null && scan.engine_free < room) {
       bad = `Not enough disk space for llama.cpp: ${amount(room)} required, ${amount(scan.engine_free)} available.`;
     }
-    const go = !need ? "Start" : m && !m.here && m.have > 0 ? "Resume and start" : "Download and start";
+    const go = !need ? "Start" : m && !m.here && m.started ? "Resume and start" : "Download and start";
     return button("go", go, "su-btn", !!bad || busyClick)
       + `<span class="su-sum${bad || startError ? " su-bad" : ""}"${startError ? ' role="alert"' : ""}>${esc(startError || bad || words)}</span>`
       + button("skip", again ? "Close" : "Skip for now", "su-link");
@@ -385,7 +385,7 @@ window.Acc.sections["setup"] = ({ $, afterSetup, api, closeSettings, esc, newCha
     const quiet = !!back && !!scan;
     if (quiet) {
       const m = chosen();
-      if (m && !m.here && job?.model) m.have = Math.max(m.have || 0, job.model.written || 0);
+      if (m && !m.here && job?.model?.written > (m.have || 0)) { m.have = job.model.written; m.started = true; }
     } else { scan = null; showAll = false; }
     phase = quiet ? "pick" : "scan"; job = null; samples = []; editing = false; startError = ""; folderError = "";
     build(); draw(); pollSandbox();

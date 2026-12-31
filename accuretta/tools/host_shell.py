@@ -28,6 +28,7 @@ from accuretta.security.hard_blocks import _catastrophic_cmd
 from accuretta.security.hard_blocks import _clickfix_cmd
 from accuretta.security.path_guards import is_in_workspace
 from accuretta.security.registry_writes import registry_assess
+from accuretta.security.self_protect import bridge_code_threat
 from accuretta.security.self_protect import bridge_self_threat
 from accuretta.security.soft_commands import _REBUILDABLE_DIRS
 from accuretta.security.soft_commands import _soft_command_concerns
@@ -106,8 +107,9 @@ def _run_host_command(cmd: str, requested_cwd: str, timeout, code_preview: str =
         return _execution_not_run(message, "host", cmd, reason=reason,
                                   cwd=process_cwd, **details)
 
-    threat = bridge_self_threat(cmd)
-    catastrophic_hit = None if threat else _catastrophic_cmd(cmd)
+    # Wiping a drive or the user's folders takes Accuretta with it: name the bigger reason.
+    catastrophic_hit = _catastrophic_cmd(cmd)
+    threat = None if catastrophic_hit else bridge_self_threat(cmd, process_cwd)
     clickfix_hit = None if (threat or catastrophic_hit) else _clickfix_cmd(cmd)
     if threat or catastrophic_hit or clickfix_hit:
         _log_gate_decision({"kind": "powershell"}, {"status": "blocked"}, 0.0,
@@ -238,12 +240,11 @@ def tool_run_python(args: dict) -> dict:
     code = str(args.get("code") or "")
     if not code.strip():
         return {"error": "empty code", "not_executed": True}
-    for check in (bridge_self_threat, _catastrophic_cmd):
-        reason = check(code)
-        if reason:
-            return {"error": f"refused: this script {reason}.", "not_executed": True}
     requested_cwd = str(args.get("cwd") or "").strip()
     cwd = normalize_path(requested_cwd) if requested_cwd else _default_command_cwd()
+    reason = bridge_code_threat(code, cwd) or _catastrophic_cmd(code)
+    if reason:
+        return {"error": f"refused: this script {reason}.", "not_executed": True}
     launcher = _python_launcher(cwd)
     if not launcher:
         return {"error": "No Python interpreter was found. Install Python or create a .venv in the project.",

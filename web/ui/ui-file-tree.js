@@ -756,6 +756,7 @@ window.Acc.sections["file-tree"] = ({
     return title ? `From "${title}"` : String(a.command || "").split("\n")[0].slice(0, 160);
   }
   function askTitle(approval) {
+    if (approval?.details?.from_log) return "Possible hidden instruction";
     const title = String(approval?.title || "").trim();
     const hit = ASK_TITLES.find(([pattern]) => pattern.test(title));
     return hit ? title.replace(hit[0], hit[1]) : title || "Allow this action?";
@@ -862,7 +863,21 @@ window.Acc.sections["file-tree"] = ({
     const added = counts.adds ?? d.added, deleted = counts.dels ?? d.deleted;
     const size = file && (added || deleted)
       ? `<span class="iac-size"><b>+${Number(added) || 0}</b> <i>-${Number(deleted) || 0}</i></span>` : "";
-    return `<div class="iac-what" tabindex="0"><span>${esc(text)}</span>${size}</div>`;
+    return `<div class="iac-what" tabindex="0"><span>${d.from_log ? _markAddress(text, d.from_log.address) : esc(text)}</span>${size}</div>`;
+  }
+  // A command that uses an address from a log. Its card has the text and background colours
+  // swapped, which no other card has, so it isn't taken for an ordinary question.
+  function _markAddress(text, address) {
+    const at = address ? text.toLowerCase().indexOf(address) : -1;
+    return at < 0 ? esc(text) : `${esc(text.slice(0, at))}<u>${esc(text.slice(at, at + address.length))}</u>${esc(text.slice(at + address.length))}`;
+  }
+  function _logLineHtml(log) {
+    if (!log?.text) return "";
+    const place = `${log.file || "Log"}${log.line ? `, line ${log.line}` : ""}`;
+    return `<div class="permission-item">
+        <span class="permission-item-icon"><i class="ph ph-file-text"></i></span>
+        <span class="permission-item-text">${esc(place)}: <code>${_markAddress(String(log.text), log.address)}</code></span>
+      </div>`;
   }
   function _inlineApprovalStageHtml(a, queuedCount = 0) {
     const d = a.details || {};
@@ -874,7 +889,26 @@ window.Acc.sections["file-tree"] = ({
     const desc = [said ? `Reason: ${said}.` : "",
       d.kind === "delete" && d.dir ? "This deletes the folder and all of its contents." : ""].filter(Boolean).join(" ")
       || (subject || note ? "" : "Review and confirm before this action runs.");
-    const facts = renderPermissionsChecklist(a, true).trim();
+    const facts = _logLineHtml(d.from_log) + renderPermissionsChecklist(a, true).trim();
+    if (d.from_log) return `
+      <div class="iac-copy">
+        <div class="iac-title-row">
+          <i class="ph ph-warning-octagon" aria-hidden="true"></i>
+          <span class="iac-title">${esc(askTitle(a))}</span>
+          ${queuedCount > 1 ? `<span class="iac-queue">1 of ${queuedCount}</span>` : ""}
+        </div>
+        <p class="iac-desc">${esc(note)}</p>
+        ${subject}
+        ${facts ? `<div class="iac-details" inert><div>${facts}</div></div>` : ""}
+        <div class="iac-foot">
+          <span class="iac-status" hidden></span>
+          <div class="iac-actions">
+            <button type="button" class="iac-btn iac-btn-deny" data-act="deny">Don't run</button>
+            <button type="button" class="iac-btn iac-btn-approve perm-btn-hold"><span class="hold-fill"></span><span class="hold-label">Hold to run once</span></button>
+          </div>
+          <button type="button" class="iac-details-btn" aria-expanded="false">Details</button>
+        </div>
+      </div>`;
     const always = d.allow_always && !d.critical
       ? `<button type="button" class="iac-btn iac-btn-always" data-act="always" title="${esc(d.allow_always_label || "Remember this action for this session")}">Allow in this session</button>` : "";
     return `
@@ -953,6 +987,7 @@ window.Acc.sections["file-tree"] = ({
       card.appendChild(stage);
     }
     const apply = () => {
+      card.classList.toggle("from-log", !!a.details?.from_log);
       stage.innerHTML = _inlineApprovalStageHtml(a, queuedCount);
       _wireInlineApprovalStage(card, a);
       if (animateMorph && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
@@ -1088,14 +1123,18 @@ window.Acc.sections["file-tree"] = ({
         return;
       }
       const card = document.createElement("div");
-      card.className = "revealer-card permissions collapsed " + depthClass;
+      const log = a.details?.from_log;
+      card.className = `revealer-card permissions collapsed ${log ? "from-log " : ""}${depthClass}`;
       card.dataset.cardType = "permissions";
       card.dataset.approvalId = a.id;
       
-      const checklistHtml = renderPermissionsChecklist(a);
+      const checklistHtml = !log ? renderPermissionsChecklist(a) : `<div class="permission-item">
+          <span class="permission-item-icon"><i class="ph ph-terminal-window"></i></span>
+          <span class="permission-item-text">Command: <code>${_markAddress(String(a.command || ""), log.address)}</code></span>
+        </div>${_logLineHtml(log)}${renderPermissionsChecklist(a, true)}`;
       // Soft mode says why it stopped; the first reason rides in the header so
       // it reads without expanding the card.
-      const softReasons = Array.isArray(a.details?.soft_reasons) ? a.details.soft_reasons.map(String) : [];
+      const softReasons = !log && Array.isArray(a.details?.soft_reasons) ? a.details.soft_reasons.map(String) : [];
       const statsHtml = softReasons.length
         ? `<span class="revealer-card-stats perm-soft-reason" title="${esc(softReasons.join("\n"))}">Asks because it ${esc(softReasons[0])}${softReasons.length > 1 ? ` (+${softReasons.length - 1} more)` : ""}</span>`
         : `<span class="revealer-card-stats">${esc(askedIn(a))}</span>`;
@@ -1111,26 +1150,26 @@ window.Acc.sections["file-tree"] = ({
 
       card.innerHTML = `
         <div class="revealer-card-head">
-          <span class="revealer-card-icon">${approvalIconSvg(a)}</span>
+          <span class="revealer-card-icon">${log ? '<i class="ph ph-warning-octagon"></i>' : approvalIconSvg(a)}</span>
           <span class="revealer-card-title">${esc(askTitle(a))}</span>
           ${statsHtml}
           <span class="grow"></span>
           ${depth === 0 && approvals.length > 1 ? `<span class="approval-stack-count">${approvals.length} pending</span>` : ""}
           <div class="perm-head-actions">
-            <button class="perm-quick perm-quick-deny" data-act="deny" type="button" title="Don't allow">Don't allow</button>
+            <button class="perm-quick perm-quick-deny" data-act="deny" type="button" title="${log ? "Don't run" : "Don't allow"}">${log ? "Don't run" : "Don't allow"}</button>
             ${a.details && a.details.critical
-              ? `<button class="perm-quick perm-btn-hold" type="button" title="Press and hold to allow"><span class="hold-fill"></span><span class="hold-label">Hold to allow</span></button>`
+              ? `<button class="perm-quick perm-btn-hold" type="button" title="Press and hold to ${log ? "run once" : "allow"}"><span class="hold-fill"></span><span class="hold-label">Hold to ${log ? "run once" : "allow"}</span></button>`
               : `<button class="perm-quick perm-quick-approve" data-act="approve" type="button" title="Allow once">Allow once</button>`}
           </div>
           <button class="revealer-card-toggle" type="button"><i class="ph ph-caret-down"></i></button>
         </div>
         <div class="revealer-card-body">
           ${reasonsHtml}
-          <div class="permissions-intro">What it wants to do</div>
+          ${log ? `<p class="permissions-note">${esc(a.details.critical_note || "")}</p>` : `<div class="permissions-intro">What it wants to do</div>`}
           <div class="permissions-checklist">
             ${checklistHtml}
           </div>
-          ${a.details && a.details.critical ? `<div class="permissions-critical"><i class="ph ph-warning-octagon"></i> ${esc(a.details.critical_note || "Protected action. This can change Windows itself. Press and hold to confirm.")}</div>` : ``}
+          ${a.details && a.details.critical && !log ? `<div class="permissions-critical"><i class="ph ph-warning-octagon"></i> ${esc(a.details.critical_note || "Protected action. This can change Windows itself. Press and hold to confirm.")}</div>` : ``}
           ${a.details && a.details.allow_always ? `<div class="permissions-options">
             <label class="permission-option-label">
               <input type="checkbox" id="perm-remember-session">
@@ -1139,9 +1178,9 @@ window.Acc.sections["file-tree"] = ({
             </label>
           </div>` : ``}
           <div class="permissions-actions">
-            <button class="perm-btn perm-btn-cancel" data-act="deny">Don't allow</button>
+            <button class="perm-btn perm-btn-cancel" data-act="deny">${log ? "Don't run" : "Don't allow"}</button>
             ${a.details && a.details.critical
-              ? `<button class="perm-btn perm-btn-hold" type="button"><span class="hold-fill"></span><span class="hold-label">Hold to allow</span></button>`
+              ? `<button class="perm-btn perm-btn-hold" type="button"><span class="hold-fill"></span><span class="hold-label">Hold to ${log ? "run once" : "allow"}</span></button>`
               : `<button class="perm-btn perm-btn-continue" data-act="approve">Allow once</button>`}
           </div>
         </div>
