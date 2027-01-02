@@ -7,7 +7,7 @@ window.Acc.sections["live-events"] = ({
   $, AGENT_AVATAR_HTML, api, appendAgentLog, appendSandboxText, attackRailFinalize,
   collapseWorkBlock, decidedApprovals, ensureCompactionRow, ensureSkillSaveRow, esc,
   finalizeToolGroup, finishCompactionRow, finishSkillSaveRow, foldBoundaryVisibleIdx, forgetChat, handleEvent,
-  isRenderedMessage, leaveWelcome, loadChats, loadMemories, loadModels, loadSecurityOverview,
+  isRenderedMessage, leaveWelcome, loadChats, loadClientContext, loadMemories, loadModels, loadSecurityOverview,
   loadSettings, loadSkills, loadWorkspace, mcpConnectEvent, openRequestedChat, osintCardFinalize,
   populateSettingsForm, receiveApproval, reflectApprovalInLiveTurn, refreshDesktopStatus,
   renderApprovals, renderBubble, renderChatList, renderCtxGauge, renderMessages, renderModelPill,
@@ -285,6 +285,8 @@ window.Acc.sections["live-events"] = ({
         renderApprovals();
       } else if (evt.type === "settings:update") {
         loadSettings().then(renderStatus).then(renderModelPill);
+      } else if (evt.type === "remote:update") {
+        loadClientContext();
       } else if (evt.type === "security:update") {
         // the popup too: it may have been answered on another screen
         if ($("#security-page")?.classList.contains("open") || _toasts.has("security-attention")) loadSecurityOverview();

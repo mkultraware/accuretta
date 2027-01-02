@@ -15,7 +15,7 @@ window.Acc.sections["render-helpers"] = ({
   loadClientContext, loadCmdHistory, loadMemories, loadModelByPath, loadModelHealth, loadSettings,
   loadUsageStats, loadWorkspaceFiles, markLoadControlTouched, mentionMenuKeydown, newChat,
   openCmdHistory, openFaq, openFaqAt, openPalette, openSecurityOverview,
-  openSettings, openUsageStats, paletteCommit, paletteMove,
+  openSettings, openSettingsAt, openUsageStats, paletteCommit, paletteMove,
   persistUiPreference, pickedPath, playCue, previewAppearanceColors, previewWorkspaceHtml,
   previewWorkspaceMarkdown, previewWorkspaceSource, reflectIdeToggles, refreshDesktopStatus,
   refreshGitHubStatus, refreshModels, refreshPaletteList, refreshSandboxStatus,
@@ -275,9 +275,10 @@ window.Acc.sections["render-helpers"] = ({
       if (willOpen) {
         // On a phone the top row has no room for where commands run, so it is here.
         const where = document.getElementById("execution-target-select");
+        const realOpts = where ? Array.from(where.options).filter(o => o.value !== "__connect__") : [];
         const item = menu.querySelector('[data-more="target"]');
         menu.querySelector('[data-more="pane"]').hidden = !isMobile();
-        item.hidden = !(isMobile() && where?.options.length > 1);
+        item.hidden = !(isMobile() && realOpts.length > 1);
         item.querySelector("span").textContent = `Commands run on ${where?.selectedOptions[0]?.textContent?.trim() || "This PC"}`;
         positionMenu();
         requestAnimationFrame(positionMenu);
@@ -294,8 +295,12 @@ window.Acc.sections["render-helpers"] = ({
       else if (act === "export") exportChat();
       else if (act === "target") {
         const where = document.getElementById("execution-target-select");
-        where.selectedIndex = (where.selectedIndex + 1) % where.options.length;
-        where.dispatchEvent(new Event("change", { bubbles: true }));
+        const realOpts = where ? Array.from(where.options).filter(o => o.value !== "__connect__") : [];
+        if (realOpts.length > 1) {
+          const curIdx = Math.max(0, realOpts.findIndex(o => o.value === where.value));
+          where.value = realOpts[(curIdx + 1) % realOpts.length].value;
+          where.dispatchEvent(new Event("change", { bubbles: true }));
+        }
       }
       else if (act === "delete" && state.chatId) deleteChat(state.chatId);
       else if (act === "shutdown") $("#btn-shutdown-side")?.click();
@@ -1039,11 +1044,17 @@ window.Acc.sections["render-helpers"] = ({
     $("#btn-send").addEventListener("click", send);
     $("#btn-stop").addEventListener("click", stopStreaming);
     $("#execution-target-select")?.addEventListener("change", async (e) => {
-      state.executionTarget = e.currentTarget.value || "host";
+      const picked = e.currentTarget.value || "host";
+      if (picked === "__connect__") {
+        e.currentTarget.value = state.executionTarget || "host";
+        openSettingsAt("remote");
+        return;
+      }
+      state.executionTarget = picked;
       localStorage.setItem("accuretta:execution-target", state.executionTarget);
       try { await loadClientContext(); } catch (_) {}
       const machine = (state.remoteAccess?.machines || []).find(m => m.id === state.executionTarget);
-      toast(machine ? `Commands now run on ${machine.label || "the paired Mac"}` : "Commands now run on this PC", "info", 2200);
+      toast(machine ? `Commands run on ${machine.label || "remote device"}` : "Commands run on this PC", "info", 2200);
     });
     $("#composer-input").addEventListener("input", e => autoResize(e.target));
     $("#composer-input").addEventListener("keydown", e => {
@@ -1243,6 +1254,44 @@ window.Acc.sections["render-helpers"] = ({
         toast("HTTPS setup failed: " + (err.message || err), "err", 4500);
       } finally { btn.disabled = false; }
     });
+    $("#remote-agent-os")?.addEventListener("change", (e) => {
+      e.currentTarget.dataset.userPicked = "1";
+    });
+    $("#sw-remote-autostart")?.addEventListener("click", (e) => {
+      e.currentTarget.classList.toggle("on");
+    });
+    $("#btn-remote-connect")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const osVal = $("#remote-agent-os")?.value || "windows";
+        const result = await api("/api/remote/agent/connect", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            os: osVal,
+            label: ($("#remote-agent-label")?.value || "").trim(),
+            allowed_roots: ($("#remote-agent-roots")?.value || "").split("\n").map(x => x.trim()).filter(Boolean),
+            autostart: !!$("#sw-remote-autostart")?.classList.contains("on"),
+          }),
+        });
+        if (!result.ok) throw new Error(result.error || "Could not create connect command");
+        const box = $("#remote-connect-command");
+        const row = $("#remote-connect-command-row");
+        const hint = $("#remote-connect-command-hint");
+        if (box) box.value = result.command || "";
+        if (hint) hint.textContent = result.hint || (osVal === "windows" ? "Paste in PowerShell on Windows." : "Paste in Terminal on macOS or Linux.");
+        if (row) row.hidden = false;
+        toast("Connect command ready", "ok", 2500);
+      } catch (err) {
+        toast("Couldn't create connect command: " + (err.message || err), "err", 4500);
+      } finally { btn.disabled = false; }
+    });
+    $("#btn-copy-connect-command")?.addEventListener("click", async () => {
+      const command = $("#remote-connect-command")?.value || "";
+      if (!command) return;
+      try { await copyText(command); toast("Command copied", "ok", 1800); }
+      catch (_) { toast("Clipboard unavailable", "warn", 2200); }
+    });
     $("#btn-remote-prepare")?.addEventListener("click", async (e) => {
       const nodeId = $("#remote-peer-select")?.value || "";
       const username = ($("#remote-username")?.value || "").trim();
@@ -1280,6 +1329,25 @@ window.Acc.sections["render-helpers"] = ({
       const card = e.target.closest(".remote-machine");
       if (!card) return;
       const machineId = card.dataset.machine || "";
+      const isAgent = card.dataset.transport === "agent";
+      if (e.target.closest(".remote-disconnect")) {
+        const button = e.target.closest(".remote-disconnect");
+        button.disabled = true;
+        try {
+          const result = await api("/api/remote/agent/detach", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ machine_id: machineId, remove: false }),
+          });
+          if (!result.ok) throw new Error(result.error || "Disconnect failed");
+          if (state.executionTarget === machineId) {
+            state.executionTarget = "host";
+            localStorage.setItem("accuretta:execution-target", "host");
+          }
+          await loadClientContext();
+          toast("Device disconnected", "ok", 2200);
+        } catch (err) { toast("Couldn't disconnect device: " + (err.message || err), "err", 4000); }
+        finally { button.disabled = false; }
+      }
       if (e.target.closest(".remote-verify")) {
         const button = e.target.closest(".remote-verify");
         button.disabled = true;
@@ -1296,9 +1364,11 @@ window.Acc.sections["render-helpers"] = ({
       }
       if (e.target.closest(".remote-remove")) {
         const ok = await confirmModal({
-          title: "Remove Mac pairing?",
-          message: "This deletes Accuretta's dedicated SSH key from the PC. The matching public-key line can also be removed from the Mac later.",
-          confirmText: "Remove pairing", danger: true,
+          title: isAgent ? "Remove remote device?" : "Remove Mac pairing?",
+          message: isAgent
+            ? "This disconnects the device and revokes its saved background token."
+            : "This deletes Accuretta's dedicated SSH key from the PC. The matching public-key line can also be removed from the Mac later.",
+          confirmText: isAgent ? "Remove device" : "Remove pairing", danger: true,
         });
         if (!ok) return;
         const result = await api("/api/remote/pair/remove", {
@@ -1311,7 +1381,7 @@ window.Acc.sections["render-helpers"] = ({
             localStorage.setItem("accuretta:execution-target", "host");
           }
           await loadClientContext();
-          toast("Mac pairing removed", "ok", 2200);
+          toast(isAgent ? "Remote device removed" : "Mac pairing removed", "ok", 2200);
         } else toast(result.error || "Remove failed", "err", 3000);
       }
     });

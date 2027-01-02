@@ -87,6 +87,7 @@ def _security_model_summary(kind: str, evidence: dict) -> dict | None:
         "stream": False,
         "temperature": 0.1,
         "max_tokens": max_tokens,
+        "cache_prompt": False,
         "chat_template_kwargs": {"enable_thinking": False, "thinking_budget": 0},
     }
     try:

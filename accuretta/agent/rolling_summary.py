@@ -165,6 +165,9 @@ def _summarize_slice(prefix: str, rendered: str, chat_id: str, notify: bool,
         "stream": False,
         "temperature": 0.1,
         "max_tokens": output_tokens,
+        # One-off compaction chunks must never be parked as kept chats (which
+        # evicts real conversations from Maya's slot cache).
+        "cache_prompt": False,
         # Summary tokens must be spent on the state block, not an invisible
         # reasoning preamble. llama.cpp ignores unknown template kwargs, so
         # this remains safe for non-reasoning models.

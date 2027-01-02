@@ -128,6 +128,8 @@ class LaunchFlagsTests(unittest.TestCase):
             "MAYA_NC_MTP_VRAM": "64",
             "MAYA_NC_MTP_RAM": "192",
         })
+        got32 = maya_mod.nemochonk_launch("m.gguf", 262144, "cuda", [{"total_gb": 24.0}], windows=True, ram_gb=32.0)
+        self.assertEqual(got32["env"]["MAYA_NC_SLOT_MIB"], "2560")
 
     def test_drafting_off_only_when_the_user_says_so(self):
         got = maya_mod.nemochonk_launch("m", 262144, "cuda", [{"total_gb": 24.0}], drafting_allowed=False)
@@ -237,6 +239,7 @@ class LaunchTests(_Base):
                 bridge_patch("_maya_cuda_dirs", lambda eng: ["X:/cuda/bin/x64"]), \
                 bridge_patch("nemochonk_backend", lambda exe, env=None: "cuda"), \
                 bridge_patch("detect_vram_gb", lambda: {"total_gb": 24.0, "gpus": [{"total_gb": 24.0}]}), \
+                bridge_patch("_system_ram_info", lambda: (32.0, 20.0)), \
                 bridge_patch("find_llama_bin", lambda: ""):
             res = proc._start_impl(self.model, wait=False, port_override=59872)
         self.assertTrue(res["ok"], res)
@@ -251,7 +254,7 @@ class LaunchTests(_Base):
             "MAYA_NC_BATCH_MAX": "4096",
             "MAYA_NC_SLOT_KEEP": "1",
             "MAYA_NC_SLOT_CAP": "4",
-            "MAYA_NC_SLOT_MIB": "1536",
+            "MAYA_NC_SLOT_MIB": "2560",
             "MAYA_NC_SLOT_FILE_MIB": "4096",
             "MAYA_Q4_SNAPSHOTS": "16",
             "MAYA_Q4_SNAPSHOT_MIB": "1024",

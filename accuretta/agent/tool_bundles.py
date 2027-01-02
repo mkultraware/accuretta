@@ -125,8 +125,8 @@ _HOST_TARGET_INTENT_RE = re.compile(
 
 
 _REMOTE_TARGET_INTENT_RE = re.compile(
-    rf"(?:\b{_TARGET_ACTION}\s+(?:the\s+)?(?:mac|macbook|macos|paired\s+mac|remote\s+mac(?:hine)?)\b"
-    r"|\bmac(?:book)?\s+workspace\b|\bmeant\s+(?:on\s+)?(?:the\s+)?(?:mac|macbook|paired\s+mac)\b)",
+    rf"(?:\b{_TARGET_ACTION}\s+(?:the\s+|this\s+|my\s+)?(?:mac|macbook|macos|paired\s+mac|remote\s+mac(?:hine)?|remote\s+device|laptop|windows\s+laptop|linux(?:\s+machine|\s+laptop|\s+box)?|other\s+pc|connected\s+device)\b"
+    r"|\bmac(?:book)?\s+workspace\b|\bmeant\s+(?:on\s+)?(?:the\s+|this\s+)?(?:mac|macbook|paired\s+mac|laptop|remote\s+device)\b)",
     re.IGNORECASE,
 )
 
@@ -139,11 +139,24 @@ def _user_explicitly_requested_execution_target(target: str, machine: dict | Non
         return bool(_HOST_TARGET_INTENT_RE.search(text))
     if _REMOTE_TARGET_INTENT_RE.search(text):
         return True
-    label = str((machine or {}).get("label") or "").strip()
-    if not label or label.casefold() not in text.casefold():
-        return False
-    prefix = text.casefold().split(label.casefold(), 1)[0][-80:]
-    return bool(re.search(_TARGET_ACTION + r"\s+(?:the\s+)?$", prefix, re.IGNORECASE))
+    for candidate in (str((machine or {}).get("label") or "").strip(), str((machine or {}).get("hostname") or "").strip()):
+        if not candidate or candidate.casefold() not in text.casefold():
+            continue
+        prefix = text.casefold().split(candidate.casefold(), 1)[0][-80:]
+        if re.search(_TARGET_ACTION + r"\s+(?:the\s+|this\s+|my\s+)?$", prefix, re.IGNORECASE):
+            return True
+    return False
+
+
+def _target_list_payload(remotes: list[dict]) -> list[dict]:
+    return [
+        {"id": "host", "label": "This PC", "os": "host"},
+        *[{
+            "id": str(row.get("id") or ""),
+            "label": str(row.get("label") or "Remote device"),
+            "os": str(row.get("os") or "macOS"),
+        } for row in remotes],
+    ]
 
 
 def tool_switch_execution_target(args: dict) -> dict:
@@ -153,33 +166,69 @@ def tool_switch_execution_target(args: dict) -> dict:
         return {"error": "No active chat is available for an execution-target switch."}
 
     requested = str(args.get("target") or "").strip()
+    low = requested.lower()
     remotes = _ready_remote_machines()
     resolved = requested
     machine = None
-    if requested.lower() in {"pc", "windows", "inference_pc", "inference-host"}:
+
+    if low in {"host", "pc", "this pc", "this_pc", "inference_pc", "inference-host", "inference pc"}:
         resolved = "host"
-    elif requested.lower() in {"mac", "remote", "paired_mac", "paired-mac"}:
+    elif low == "windows":
+        win_remotes = [r for r in remotes if str(r.get("os") or "").lower() == "windows"]
+        if len(win_remotes) == 1:
+            machine = win_remotes[0]
+            resolved = str(machine.get("id") or "")
+        elif len(win_remotes) == 0:
+            resolved = "host"
+        else:
+            return {
+                "error": "Multiple Windows devices are connected. Pass an exact device id or label.",
+                "available_targets": _target_list_payload(remotes),
+            }
+    elif low in {"mac", "macos", "paired_mac", "paired-mac"}:
+        mac_remotes = [r for r in remotes if str(r.get("os") or "macOS").lower() in {"macos", "darwin"}]
+        pool = mac_remotes or remotes
+        if len(pool) != 1:
+            return {
+                "error": "A Mac alias is only unambiguous when exactly one ready Mac exists.",
+                "available_targets": _target_list_payload(remotes),
+            }
+        machine = pool[0]
+        resolved = str(machine.get("id") or "")
+    elif low in {"linux", "unix"}:
+        lin_remotes = [r for r in remotes if str(r.get("os") or "").lower() in {"linux", "unix"}]
+        if len(lin_remotes) != 1:
+            return {
+                "error": "A Linux alias is only unambiguous when exactly one ready Linux device exists.",
+                "available_targets": _target_list_payload(remotes),
+            }
+        machine = lin_remotes[0]
+        resolved = str(machine.get("id") or "")
+    elif low in {"remote", "laptop", "device"}:
         if len(remotes) != 1:
             return {
-                "error": "A paired Mac alias is only unambiguous when exactly one ready Mac exists.",
-                "available_targets": [
-                    {"id": "host", "label": "This PC"},
-                    *[{"id": str(row.get("id") or ""), "label": str(row.get("label") or "Paired Mac")}
-                      for row in remotes],
-                ],
+                "error": "A remote alias is only unambiguous when exactly one ready remote device exists.",
+                "available_targets": _target_list_payload(remotes),
             }
         machine = remotes[0]
         resolved = str(machine.get("id") or "")
-    elif requested != "host":
+    elif resolved != "host":
         machine = next((row for row in remotes if str(row.get("id") or "") == requested), None)
+        if machine is None:
+            by_name = [
+                row for row in remotes
+                if requested.casefold() in {
+                    str(row.get("label") or "").strip().casefold(),
+                    str(row.get("hostname") or "").strip().casefold(),
+                }
+            ]
+            if len(by_name) == 1:
+                machine = by_name[0]
+                resolved = str(machine.get("id") or "")
         if machine is None:
             return {
                 "error": f"Unknown or unavailable execution target: {requested}",
-                "available_targets": [
-                    {"id": "host", "label": "This PC"},
-                    *[{"id": str(row.get("id") or ""), "label": str(row.get("label") or "Paired Mac")}
-                      for row in remotes],
-                ],
+                "available_targets": _target_list_payload(remotes),
             }
 
     previous = _selected_execution_target(chat_id)
@@ -205,7 +254,7 @@ def tool_switch_execution_target(args: dict) -> dict:
             }
     current = dict(_client_context_by_chat.get(chat_id) or {})
     current["execution_target"] = resolved
-    current["target_label"] = str(machine.get("label") or "Paired Mac") if machine else "This PC"
+    current["target_label"] = str(machine.get("label") or "Remote device") if machine else "This PC"
     _client_context_by_chat[chat_id] = current
     if resolved != "host":
         _unlock_bundle(chat_id, "remote")
@@ -213,13 +262,16 @@ def tool_switch_execution_target(args: dict) -> dict:
     if resolved == "host":
         next_step = "Use the inference-PC workspace tools now exposed, such as list_directory, find_files, and read_file."
     else:
-        next_step = "Use the remote Mac tools now exposed, such as remote_list_directory and remote_read_file."
+        os_name = str((machine or {}).get("os") or "remote")
+        shell_hint = "PowerShell commands via remote_shell" if os_name.lower() == "windows" else "shell commands via remote_shell"
+        next_step = f"Use the remote tools now exposed for this {os_name} device ({shell_hint}, remote_list_directory, remote_read_file)."
     return {
         "ok": True,
         "execution_target_changed": previous != resolved,
         "execution_target": resolved,
         "previous_target": previous,
         "target_label": current["target_label"],
+        "target_os": str((machine or {}).get("os") or "host") if machine else "host",
         "next_step": next_step,
     }
 

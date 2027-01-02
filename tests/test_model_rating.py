@@ -47,6 +47,7 @@ class Rating(unittest.TestCase):
     def test_known_models_and_what_is_made_from_them(self):
         self.assertEqual(self.rate("NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf"), (85, False))
         self.assertEqual(self.rate("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"), (85, False))
+        self.assertEqual(self.rate("Agnes-3.1-Flash-NumaroQ-IQ4_XS-00001-of-00002.gguf"), (75, False))
         self.assertEqual(self.rate("Ornith-1.5-9B-Q8_0.gguf"), (40, False))
         self.assertEqual(self.rate("Cyber-Frost-35B-Q4_K_M.gguf", ["Hf", "Qwen4 35B A3B"]), (70, False))
 

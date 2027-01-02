@@ -1,27 +1,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Accuretta's fix for llama.cpp's slot save, swapped into the llama.cpp builds the
-app downloaded itself.
+"""Accuretta's patches for llama.cpp, swapped into the llama.cpp builds the app
+downloaded itself.
 
-Official llama.cpp saves a slot (chats kept on disk, kv_disk) by copying the
-chat's memory from the graphics card into ordinary pageable RAM. On 2026-12-13
-one such save, on an RTX 4090 that already logged driver errors, landed on a
-driver fault and Windows blue-screened. ggml-org/llama.cpp#34590 copies through a
-pinned buffer instead. Until a llama.cpp release has it, a GitHub job in this
-repository (.github/workflows/llama-fix.yml, tools/llama-fix/) builds llama.dll
-with that change for each new release and publishes it on the "llama-fix" release
-with status.json. Every Windows zip of a llama.cpp release takes llama.dll from
-the same build, so the one file fits any of them; only CUDA builds get it for now.
+A GitHub job in this repository (.github/workflows/llama-fix.yml,
+tools/llama-fix/) builds llama.dll with Accuretta's upstream-pending patches
+(pinned chat-state saves from ggml-org/llama.cpp#34590 and automatic shared-layer
+deduplication for qwen4exp models) for each new llama.cpp release and publishes
+it on the "llama-fix" release with status.json. Every Windows zip of a llama.cpp
+release takes llama.dll from the same windows-cpu build, so one file fits CUDA,
+Vulkan and CPU packages alike.
 
 The swap only happens in a build the app downloaded (under
 bin/llama/releases/<tag>/<kind>, or put into the user's own folder by an update)
-whose llama.dll is still the exact official file of that release; a build the user
-brought or built themselves is never touched. The new file is downloaded and
-checked in the background ("staged" next to llama.dll), and swapped in right
-before llama-server starts, because a running server holds llama.dll open. The
-official file stays beside it as llama.dll.official and comes back, for good for
-that build, when llama-server exits during start-up with the swap. Once the job
-records a llama.cpp build that has the change itself, nothing is swapped from that
-build on.
+whose llama.dll (or preserved llama.dll.official from an earlier swap) is the
+exact official file of that release; a build the user brought or built themselves
+is never touched. The new file is downloaded and checked in the background
+("staged" next to llama.dll), and swapped in right before llama-server starts,
+because a running server holds llama.dll open. The official file stays beside it
+as llama.dll.official and comes back, for good for that build, when llama-server
+exits during start-up with the swap. Once the job records a llama.cpp build that
+has every patch itself, nothing is swapped from that build on.
 """
 from __future__ import annotations
 
@@ -47,7 +45,7 @@ from accuretta.runtime.llama_download import MANAGED_LLAMA_DIR
 RELEASE_TAG = "llama-fix"
 _RELEASE_API = f"https://api.github.com/repos/{_UPDATE_REPO}/releases/tags/{RELEASE_TAG}"
 _DOWNLOAD_PREFIX = f"https://github.com/{_UPDATE_REPO}/releases/download/{RELEASE_TAG}/"
-_KINDS = {"cuda"}
+_KINDS = {"cuda", "vulkan", "cpu"}
 _MAX_ZIP = 64 * 1024 * 1024
 
 DLL = "llama.dll"
@@ -143,11 +141,38 @@ def _entry(build: int, status: dict) -> dict:
     return entry if entry.get("asset") and entry.get("fixed_sha256") and entry.get("official_sha256") else {}
 
 
+def _can_replace(folder: Path, current_sha: str, official_shas: list[str]) -> bool:
+    """True when live llama.dll is official, or an earlier swap preserved the official file."""
+    if not official_shas:
+        return False
+    if current_sha in official_shas:
+        return True
+    official = folder / OFFICIAL
+    if not official.exists():
+        return False
+    try:
+        return _sha256(official) in official_shas
+    except OSError:
+        return False
+
+
+def _format_patch_summary(patches: list[str] | None) -> str:
+    """Human-readable summary of applied patches for the backend log."""
+    labels = {
+        "pinned-state-save": "pinned chat-saving fix (ggml-org/llama.cpp#34590)",
+        "qwen4exp-shared-layers": "qwen4exp shared-layer deduplication",
+    }
+    if not patches:
+        return labels["pinned-state-save"]
+    parts = [labels.get(str(p), str(p)) for p in patches]
+    return ", ".join(parts)
+
+
 def fix_state(server: str, *, fetch: bool = False) -> str:
     """What the fix means for this llama-server: "applied", "staged", "available",
     "not_needed" (llama.cpp has it itself), "failed" (it didn't start with it),
     "unknown" (no fix published for this build yet) or "" (not a build the app
-    downloaded, not CUDA, or not Windows)."""
+    downloaded or not Windows)."""
     if os.name != "nt" or not server:
         return ""
     info = _managed(server)
@@ -170,15 +195,21 @@ def fix_state(server: str, *, fetch: bool = False) -> str:
     except OSError:
         return ""
     staged_info = _read_json(folder / STAGED_INFO)
+    entry = _entry(build, status)
+    if entry:
+        if current == entry["fixed_sha256"]:
+            return "applied"
+        if ((folder / STAGED).exists()
+                and staged_info.get("fixed_sha256") == entry["fixed_sha256"]
+                and _can_replace(folder, current, entry["official_sha256"])):
+            return "staged"
+        if _can_replace(folder, current, entry["official_sha256"]):
+            return "available"
+        return "unknown"
     if staged_info.get("fixed_sha256") == current:
         return "applied"
-    entry = _entry(build, status)
-    if entry and current == entry["fixed_sha256"]:
-        return "applied"
-    if (folder / STAGED).exists() and current in (staged_info.get("official_sha256") or []):
+    if (folder / STAGED).exists() and _can_replace(folder, current, staged_info.get("official_sha256") or []):
         return "staged"
-    if entry and current in entry["official_sha256"]:
-        return "available"
     return "unknown"
 
 
@@ -232,8 +263,11 @@ def stage(server: str) -> bool:
             return False
         os.replace(work / DLL, folder / STAGED)
         (folder / STAGED_INFO).write_text(json.dumps({
-            "build": build, "fixed_sha256": entry["fixed_sha256"],
-            "official_sha256": list(entry["official_sha256"])}), encoding="utf-8")
+            "build": build,
+            "fixed_sha256": entry["fixed_sha256"],
+            "official_sha256": list(entry["official_sha256"]),
+            "patches": list(entry.get("patches") or []),
+        }), encoding="utf-8")
         return True
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return False
@@ -273,19 +307,29 @@ def swap_in(server: str, log: Callable[[str], None] | None = None) -> bool:
     try:
         if _sha256(staged) != meta.get("fixed_sha256"):
             return False
-        if _sha256(live) not in (meta.get("official_sha256") or []):
-            return False
-        os.replace(live, folder / OFFICIAL)
-        try:
+        official_shas = list(meta.get("official_sha256") or [])
+        official_path = folder / OFFICIAL
+        live_sha = _sha256(live)
+        if official_path.exists():
+            # Upgrading an already-patched build: preserve the original official backup.
+            if _sha256(official_path) not in official_shas:
+                return False
             os.replace(staged, live)
-        except OSError:
-            os.replace(folder / OFFICIAL, live)
-            return False
+        else:
+            if live_sha not in official_shas:
+                return False
+            os.replace(live, official_path)
+            try:
+                os.replace(staged, live)
+            except OSError:
+                os.replace(official_path, live)
+                return False
     except OSError:
         return False
     if log:
-        log(f"[accuretta] llama.cpp b{build}: using Accuretta's llama.dll with the chat-saving fix "
-            f"(ggml-org/llama.cpp#34590); the official file is kept as {OFFICIAL}")
+        summary = _format_patch_summary(meta.get("patches"))
+        log(f"[accuretta] llama.cpp b{build}: using Accuretta's patched llama.dll "
+            f"({summary}); the official file is kept as {OFFICIAL}")
     return True
 
 

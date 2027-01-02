@@ -155,10 +155,14 @@ window.Acc.sections["data-loading"] = ({
       machines.filter(m => m.status === "ready" && m.enabled !== false).forEach(machine => {
         const option = document.createElement("option");
         option.value = machine.id;
-        option.textContent = machine.label || "Paired Mac";
+        option.textContent = machine.label || "Remote device";
         select.appendChild(option);
       });
-      const valid = Array.from(select.options).some(o => o.value === wanted);
+      const connectOpt = document.createElement("option");
+      connectOpt.value = "__connect__";
+      connectOpt.textContent = "Connect device…";
+      select.appendChild(connectOpt);
+      const valid = Array.from(select.options).some(o => o.value === wanted && o.value !== "__connect__");
       state.executionTarget = valid ? wanted : "host";
       select.value = state.executionTarget;
     }

@@ -148,14 +148,18 @@ def nemochonk_max_tokens(answer_room: int, current: int, ctx_room: int) -> int:
 
 
 def nemochonk_launch(model_path: str, ctx: int, backend: str, gpus: list, mmproj: str = "",
-                     vision_gpu: bool = False, drafting_allowed: bool = True, windows: bool | None = None) -> dict:
+                     vision_gpu: bool = False, drafting_allowed: bool = True, windows: bool | None = None,
+                     ram_gb: float = 0.0) -> dict:
     """The engine arguments and environment maya-nemochonk starts with (see
     above). `gpus` is detect_vram_gb()'s list ({total_gb, ...} per card);
-    drafting_allowed False is the user's Speculative decoding: off."""
+    drafting_allowed False is the user's Speculative decoding: off. `ram_gb`
+    sizes the parked-chat RAM budget (2.5 GiB on 32 GB+ PCs so two large chats
+    or a compaction do not evict parked chats, 1.5 GiB on smaller PCs)."""
     windows = (os.name == "nt") if windows is None else windows
     totals = [float((g or {}).get("total_gb") or 0) for g in (gpus or [])]
     one_small_card = len(totals) <= 1 and (not totals or totals[0] < 60)
     drafting = "off" if not drafting_allowed else ("lookup" if backend == "cpu" else "auto")
+    slot_mib = 2560 if float(ram_gb or 0) >= 28.0 else 1536
     args = ["--backend", backend, "--model", model_path, "--max-context", str(int(ctx)),
             "--kv", "q8" if int(ctx) >= 131072 else "f16", "--drafting", drafting]
     if windows and backend != "cpu":
@@ -168,7 +172,7 @@ def nemochonk_launch(model_path: str, ctx: int, backend: str, gpus: list, mmproj
         # auxiliary calls restore KV + GDP state instead of re-prefilling from 0.
         "MAYA_NC_SLOT_KEEP": "1",
         "MAYA_NC_SLOT_CAP": "4",
-        "MAYA_NC_SLOT_MIB": "1536",
+        "MAYA_NC_SLOT_MIB": str(slot_mib),
         "MAYA_NC_SLOT_FILE_MIB": "4096",
         # Keep 16 GDP restore checkpoints within a bounded 1 GiB RAM budget so
         # long multi-turn chats never evict early turn-boundary checkpoints.

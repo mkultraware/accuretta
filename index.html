@@ -47,7 +47,7 @@
 <link rel="stylesheet" href="/assets/vendor/web/icons.css">
 <!-- The design itself, what changes when there is less room, and what each theme
      changes besides colour. These load last. -->
-<link rel="stylesheet" href="/web/css/design.css?v=25">
+<link rel="stylesheet" href="/web/css/design.css?v=27">
 <link rel="stylesheet" href="/web/css/phone.css?v=18">
 <link rel="stylesheet" href="/web/css/showcase.css?v=6">
 <link rel="stylesheet" href="/web/css/looks.css?v=5">
@@ -82,7 +82,7 @@
           </g>
         </svg>
         <span class="brand-title">Accuretta</span>
-        <span class="v" id="brand-v">v2.1.1</span>
+        <span class="v" id="brand-v">v2.1.2</span>
         <span class="grow"></span>
         <button class="iconbtn" id="btn-toggle-sidebar" title="Collapse sidebar"><i class="ph ph-sidebar-simple"></i></button>
       </div>
@@ -1626,38 +1626,72 @@
     <div class="form-row remote-actions">
       <button class="btn sm" id="btn-tailscale-serve" type="button"><i class="ph ph-lock-key"></i>Enable HTTPS address</button>
       <a class="remote-serve-link" id="remote-serve-url" href="#" target="_blank" rel="noopener" hidden></a>
+      <span class="hint">Private HTTPS inside your tailnet. No router ports are opened.</span>
     </div>
-    <div class="form-row">
-      <span class="hint">HTTPS fixes browser clipboard restrictions on the Mac. Tailscale Serve publishes only inside your tailnet; no router ports are opened.</span>
-    </div>
-    <div class="form-row">
-      <label for="remote-peer-select">Mac on your tailnet</label>
-      <select id="remote-peer-select"><option value="">No Mac detected</option></select>
-      <span class="hint">On the Mac, first turn on System Settings &rarr; General &rarr; Sharing &rarr; Remote Login. Allow access for the account you enter below.</span>
-    </div>
-    <div class="form-row inline remote-pair-row">
-      <label for="remote-username">macOS account name</label>
-      <input type="text" id="remote-username" placeholder="short account name" autocomplete="off" spellcheck="false">
+    <div class="form-row inline">
+      <label for="remote-agent-os">Device OS</label>
+      <select id="remote-agent-os">
+        <option value="windows">Windows</option>
+        <option value="macos">macOS</option>
+        <option value="linux">Linux</option>
+      </select>
     </div>
     <div class="form-row inline remote-pair-row">
-      <label for="remote-label">Display name</label>
-      <input type="text" id="remote-label" placeholder="MacBook Pro" autocomplete="off">
+      <label for="remote-agent-label">Display name</label>
+      <input type="text" id="remote-agent-label" placeholder="Optional" autocomplete="off">
     </div>
     <div class="form-row">
-      <label for="remote-roots">Folders Accuretta may use on the Mac</label>
-      <textarea id="remote-roots" rows="3" spellcheck="false">~/Desktop&#10;~/Documents&#10;~/Downloads</textarea>
+      <label for="remote-agent-roots">Allowed folders</label>
+      <textarea id="remote-agent-roots" rows="3" spellcheck="false">~/Desktop&#10;~/Documents&#10;~/Downloads</textarea>
+    </div>
+    <div class="form-row inline">
+      <label>Start on sign-in</label>
+      <span class="hint">Leave off for a borrowed device. Close the terminal window to disconnect.</span>
+      <div class="sw" id="sw-remote-autostart"></div>
     </div>
     <div class="form-row remote-actions">
-      <button class="btn sm" id="btn-remote-prepare" type="button"><i class="ph ph-key"></i>Create pairing command</button>
+      <button class="btn sm" id="btn-remote-connect" type="button"><i class="ph ph-link-simple"></i>Create connect command</button>
     </div>
-    <div class="form-row remote-pair-command" id="remote-pair-command-row" hidden>
-      <label for="remote-pair-command">Run this once in Terminal on the Mac</label>
-      <textarea id="remote-pair-command" rows="5" readonly spellcheck="false"></textarea>
-      <button class="btn sm" id="btn-copy-pair-command" type="button"><i class="ph ph-copy"></i>Copy command</button>
+    <div class="form-row remote-pair-command" id="remote-connect-command-row" hidden>
+      <label for="remote-connect-command">Connect command</label>
+      <span class="hint" id="remote-connect-command-hint">Paste in PowerShell on Windows.</span>
+      <textarea id="remote-connect-command" rows="4" readonly spellcheck="false"></textarea>
+      <button class="btn sm" id="btn-copy-connect-command" type="button"><i class="ph ph-copy"></i>Copy command</button>
     </div>
     <div class="form-row">
       <div class="remote-machine-list" id="remote-machine-list"></div>
     </div>
+    <details class="remote-ssh-fold">
+      <summary>Mac SSH pairing</summary>
+      <div class="remote-ssh-body">
+        <div class="form-row">
+          <label for="remote-peer-select">Mac on your tailnet</label>
+          <select id="remote-peer-select"><option value="">No Mac detected</option></select>
+          <span class="hint">On the Mac, enable System Settings &rarr; General &rarr; Sharing &rarr; Remote Login for the account below.</span>
+        </div>
+        <div class="form-row inline remote-pair-row">
+          <label for="remote-username">macOS account name</label>
+          <input type="text" id="remote-username" placeholder="short account name" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="form-row inline remote-pair-row">
+          <label for="remote-label">Display name</label>
+          <input type="text" id="remote-label" placeholder="MacBook Pro" autocomplete="off">
+        </div>
+        <div class="form-row">
+          <label for="remote-roots">Allowed folders</label>
+          <textarea id="remote-roots" rows="3" spellcheck="false">~/Desktop&#10;~/Documents&#10;~/Downloads</textarea>
+        </div>
+        <div class="form-row remote-actions">
+          <button class="btn sm" id="btn-remote-prepare" type="button"><i class="ph ph-key"></i>Create pairing command</button>
+        </div>
+        <div class="form-row remote-pair-command" id="remote-pair-command-row" hidden>
+          <label for="remote-pair-command">Pairing command</label>
+          <span class="hint">Run once in Terminal on the Mac.</span>
+          <textarea id="remote-pair-command" rows="4" readonly spellcheck="false"></textarea>
+          <button class="btn sm" id="btn-copy-pair-command" type="button"><i class="ph ph-copy"></i>Copy command</button>
+        </div>
+      </div>
+    </details>
     <div class="form-row inline">
       <label for="set-remote-timeout">Remote command timeout (seconds)</label>
       <input type="number" id="set-remote-timeout" min="10" max="3600" step="10" value="120">
@@ -1974,7 +2008,7 @@
 <script src="/web/ui/ui-attachments.js?v=3"></script>
 <script src="/web/ui/ui-desktop-kill-switch.js?v=4"></script>
 <script src="/web/ui/ui-chat.js?v=8"></script>
-<script src="/web/ui/ui-data-loading.js?v=4"></script>
+<script src="/web/ui/ui-data-loading.js?v=5"></script>
 <script src="/web/ui/ui-bootstrap.js?v=3"></script>
 <script src="/web/ui/ui-hover-popover.js?v=2"></script>
 <script src="/web/ui/ui-autolinker.js?v=2"></script>
@@ -1987,15 +2021,15 @@
 <script src="/web/ui/ui-tool-labels.js?v=1"></script>
 <script src="/web/ui/ui-tool-icons.js?v=3"></script>
 <script src="/web/ui/ui-presence.js?v=2"></script>
-<script src="/web/ui/ui-render-helpers.js?v=10"></script>
-<script src="/web/ui/ui-llama-update.js?v=3"></script>
+<script src="/web/ui/ui-render-helpers.js?v=11"></script>
+<script src="/web/ui/ui-llama-update.js?v=4"></script>
 <script src="/web/ui/ui-maya-install.js?v=3"></script>
 <script src="/web/ui/ui-get-a-model.js?v=7"></script>
 <script src="/web/ui/ui-setup.js?v=3"></script>
 <script src="/web/ui/ui-lock-notes.js?v=4"></script>
 <script src="/web/ui/ui-effort-stream.js?v=3"></script>
 <script src="/web/ui/ui-ctx-breakdown.js?v=2"></script>
-<script src="/web/ui/ui-live-events.js?v=14"></script>
+<script src="/web/ui/ui-live-events.js?v=15"></script>
 <script src="/web/ui/ui-notifications.js?v=5"></script>
 <script src="/web/ui/ui-utilities.js?v=8"></script>
 <script src="/web/ui/ui-state.js?v=4"></script>
@@ -2004,13 +2038,13 @@
 <script src="/web/ui/ui-backend-log.js?v=1"></script>
 <script src="/web/ui/ui-memories-panel.js?v=3"></script>
 <script src="/web/ui/ui-vram-tune.js?v=3"></script>
-<script src="/web/ui/ui-settings.js?v=5"></script>
+<script src="/web/ui/ui-settings.js?v=6"></script>
 <script src="/web/ui/ui-file-actions.js?v=3"></script>
 <script src="/web/ui/ui-github-activity.js?v=4"></script>
 <script src="/web/ui/ui-command-palette.js?v=18"></script>
 <script src="/web/ui/ui-cost-widget-init.js?v=1"></script>
 <script src="/web/ui/ui-turn-changes.js?v=3"></script>
 <script src="/web/ui/ui-speech.js?v=3"></script>
-<script src="/web/js/app.js?v=2026123101"></script>
+<script src="/web/js/app.js?v=2026123102"></script>
 </body>
 </html>

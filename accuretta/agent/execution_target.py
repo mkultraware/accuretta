@@ -10,7 +10,7 @@ from accuretta.agent.action_audit import _DESKTOP_TOOL_NAMES
 from accuretta.core.chats import _get_current_chat
 from accuretta.core.tool_names import _resolve_tool_name
 from accuretta.runtime.model_observation import _client_context_by_chat
-from accuretta.tools.remote_machines import _load_remote_machines
+from accuretta.tools.remote_machines import _list_all_remote_machines
 
 
 _REMOTE_TOOL_NAMES = {
@@ -60,7 +60,7 @@ def _execution_target_allows_tool(name: str, chat_id: str = "") -> bool:
 
 def _ready_remote_machines() -> list[dict]:
     return [
-        row for row in _load_remote_machines().get("machines", [])
+        row for row in _list_all_remote_machines()
         if row.get("status") == "ready" and row.get("enabled", True)
     ]
 

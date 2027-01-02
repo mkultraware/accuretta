@@ -202,11 +202,19 @@ class ReasoningFieldTests(unittest.TestCase):
         self.assertNotIn("reasoning_content", current)
         self.assertIn("<think>\nnew plan\n</think>", current["content"])
 
-    def test_native_mode_is_untouched(self):
+    def test_native_mode_follows_template_field(self):
         with bridge_patch("_prior_thinking_mode", lambda settings=None: "native"):
             earlier, current = self.sent(True)
-        self.assertIn("<think>\nold plan\n</think>", earlier["content"])
-        self.assertNotIn("reasoning_content", current)
+            inline_earlier, inline_current = self.sent(False)
+        # Templates that read reasoning_content (Qwen4, Agnes 3.1) keep earlier
+        # reasoning in reasoning_content instead of doubling <think> tags.
+        self.assertEqual(earlier["reasoning_content"], "old plan")
+        self.assertEqual(earlier["content"], "Checked.")
+        self.assertEqual(current["reasoning_content"], "new plan")
+        self.assertEqual(current["content"], "Checking auth.")
+        # Templates without reasoning_content (inline <think>) stay verbatim.
+        self.assertIn("<think>\nold plan\n</think>", inline_earlier["content"])
+        self.assertNotIn("reasoning_content", inline_current)
 
     def test_split_edges(self):
         split = bridge._split_reasoning_field

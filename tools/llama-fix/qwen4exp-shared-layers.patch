@@ -1,0 +1,199 @@
+diff --git a/src/models/models.h b/src/models/models.h
+index b1468af..8eb11c8 100644
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -3229,9 +3229,13 @@ struct llama_model_qwen4exp : public llama_model_base {
+ 
+     void load_arch_hparams(llama_model_loader & ml) override;
+     void load_arch_tensors(llama_model_loader & ml) override;
++    void post_arch_tensors(llama_model_loader & ml) override;
+     uint32_t graph_nodes_per_tensor() const override { return 32; }
+     memory_layers get_memory_layers(const llama_memory_params & params, const llama_cparams & cparams) const override;
+ 
++    // maps each deduplicated layer index to the canonical layer whose weights it shares (-1 if unique)
++    std::vector<int> shared_layer_src;
++
+     // if false, the derived model does not use the LM head and builds its own output
+     virtual bool has_lm_head() const { return true; }
+ 
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 021a6fe..c22f85a 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include <algorithm>
+ #include <cinttypes>
++#include <cstdlib>
+ #include <cstring>
+ 
+ // bad metadata must be catchable: GGML_ASSERT aborts the whole process
+@@ -333,8 +334,146 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+         layer.ffn_down_shexp     = create_tensor(tn(LLM_TENSOR_FFN_DOWN_SHEXP,     "weight", il), { n_ff_shexp, n_embd }, flags);
+     };
+ 
++    // Detect weight-shared recurrent layers (e.g. Agnes 3.1 Flash repeats layers 16-19
++    // at 20-23 and 24-27) by verifying byte-identical non-expert tensors across layers.
++    // Sharing one physical copy per equivalence class saves VRAM with zero architecture
++    // assumptions and selects the highest-precision quantized copy when expert quants differ.
++    shared_layer_src.assign(n_layer, -1);
++    const char * dedup_env = std::getenv("LLAMA_QWEN4EXP_DEDUP");
++    const bool enable_dedup = !(dedup_env && std::strcmp(dedup_env, "0") == 0);
++    if (enable_dedup && !(trunk_flags & TENSOR_SKIP) && !ml.files.empty() && n_layer > 1) {
++        auto read_weight_bytes = [&](const llama_model_loader::llama_tensor_weight * w, std::vector<uint8_t> & out) -> bool {
++            if (!w || !w->tensor || w->idx >= ml.files.size() || !ml.files[w->idx]) {
++                return false;
++            }
++            const size_t nb = ggml_nbytes(w->tensor);
++            out.resize(nb);
++            if (nb > 0) {
++                ml.files[w->idx]->seek(w->offs, SEEK_SET);
++                ml.files[w->idx]->read_raw(out.data(), nb);
++            }
++            return true;
++        };
++
++        auto fnv1a_64 = [](const std::vector<uint8_t> & b) -> uint64_t {
++            uint64_t h = 14695981039346656037ULL;
++            for (uint8_t c : b) {
++                h ^= c;
++                h *= 1099511628211ULL;
++            }
++            return h;
++        };
++
++        // Partition every blk.<il>.* tensor into non-expert (must match byte-for-byte)
++        // and routed-expert byte totals (used to pick the highest-precision copy).
++        std::vector<std::vector<std::pair<std::string, const llama_model_loader::llama_tensor_weight *>>> non_exp(n_layer);
++        std::vector<size_t> exp_bytes(n_layer, 0);
++        for (const auto & kv : ml.weights_map) {
++            int il = -1;
++            int consumed = 0;
++            if (std::sscanf(kv.first.c_str(), "blk.%d.%n", &il, &consumed) != 1 || consumed <= 0 || il < 0 || il >= n_layer) {
++                continue;
++            }
++            const std::string suffix = kv.first.substr((size_t) consumed);
++            if (suffix.find("_exps.") != std::string::npos) {
++                exp_bytes[il] += ggml_nbytes(kv.second.tensor);
++            } else {
++                non_exp[il].emplace_back(suffix, &kv.second);
++            }
++        }
++
++        // Fast pre-filter using router (or hc_attn_norm) hash so non-shared models read <100 MB total.
++        std::vector<uint64_t> sig(n_layer, 0);
++        std::vector<bool> has_sig(n_layer, false);
++        std::vector<uint8_t> tmp_a, tmp_b;
++        for (int il = 0; il < n_layer; ++il) {
++            if (hparams.is_ple(il) || non_exp[il].empty()) {
++                continue;
++            }
++            const auto * key_w = ml.get_weight(tn(LLM_TENSOR_FFN_GATE_INP, "weight", il).str().c_str());
++            if (!key_w) {
++                key_w = ml.get_weight(tn(LLM_TENSOR_HC_ATTN_NORM, "weight", il).str().c_str());
++            }
++            if (key_w && read_weight_bytes(key_w, tmp_a)) {
++                sig[il] = fnv1a_64(tmp_a) ^ (hparams.is_recr(il) ? 0x9e3779b97f4a7c15ULL : 0ULL);
++                has_sig[il] = true;
++            }
++        }
++
++        auto layers_match_non_exp = [&](int a, int b) -> bool {
++            if (hparams.is_recr(a) != hparams.is_recr(b) || hparams.is_ple(a) || hparams.is_ple(b)) {
++                return false;
++            }
++            if (non_exp[a].size() != non_exp[b].size() || non_exp[a].empty()) {
++                return false;
++            }
++            for (size_t i = 0; i < non_exp[a].size(); ++i) {
++                if (non_exp[a][i].first != non_exp[b][i].first) {
++                    return false;
++                }
++                const auto * wa = non_exp[a][i].second;
++                const auto * wb = non_exp[b][i].second;
++                if (wa->tensor->type != wb->tensor->type || ggml_nbytes(wa->tensor) != ggml_nbytes(wb->tensor)) {
++                    return false;
++                }
++                if (!read_weight_bytes(wa, tmp_a) || !read_weight_bytes(wb, tmp_b)) {
++                    return false;
++                }
++                if (tmp_a != tmp_b) {
++                    return false;
++                }
++            }
++            return true;
++        };
++
++        std::vector<bool> visited(n_layer, false);
++        int n_shared = 0;
++        size_t saved_bytes = 0;
++        for (int a = 0; a < n_layer; ++a) {
++            if (visited[a] || !has_sig[a]) {
++                continue;
++            }
++            std::vector<int> group = { a };
++            for (int b = a + 1; b < n_layer; ++b) {
++                if (!visited[b] && has_sig[b] && sig[a] == sig[b] && layers_match_non_exp(a, b)) {
++                    group.push_back(b);
++                }
++            }
++            if (group.size() <= 1) {
++                continue;
++            }
++            // Pick the highest-precision copy (largest routed-expert payload);
++            // break ties toward higher layer indices so shared layers stay on GPU longer under --n-cpu-moe.
++            int best = group[0];
++            for (int il : group) {
++                visited[il] = true;
++                if (exp_bytes[il] > exp_bytes[best] || (exp_bytes[il] == exp_bytes[best] && il > best)) {
++                    best = il;
++                }
++            }
++            for (int il : group) {
++                if (il != best) {
++                    shared_layer_src[il] = best;
++                    n_shared++;
++                    saved_bytes += exp_bytes[il];
++                    for (const auto & p : non_exp[il]) {
++                        saved_bytes += ggml_nbytes(p.second->tensor);
++                    }
++                }
++            }
++        }
++        if (n_shared > 0) {
++            LLAMA_LOG_INFO("%s: deduplicated %d weight-shared qwen4exp layer(s) (saved %.1f MiB)\n",
++                           __func__, n_shared, (double) saved_bytes / (1024.0 * 1024.0));
++        }
++    }
++
+     for (int il = 0; il < n_layer; ++il) {
+-        load_block(il, trunk_flags);
++        if (shared_layer_src[il] >= 0) {
++            load_block(il, trunk_flags | TENSOR_SKIP);
++        } else {
++            load_block(il, trunk_flags);
++        }
+     }
+ 
+     // the MTP block: one full-attention QSA layer fed by [enorm(e) ; hnorm(h)_s] -> eh_proj per hc stream
+@@ -352,6 +491,20 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+     }
+ }
+ 
++void llama_model_qwen4exp::post_arch_tensors(llama_model_loader &) {
++    // Share the physical weights of repeated layers while each layer keeps its own KV and recurrent state.
++    for (size_t il = 0; il < shared_layer_src.size() && il < layers.size(); ++il) {
++        const int src = shared_layer_src[il];
++        if (src >= 0 && (size_t) src < layers.size()) {
++            ggml_tensor * k_s = layers[il].k_cache_s;
++            ggml_tensor * v_s = layers[il].v_cache_s;
++            layers[il] = layers[src];
++            layers[il].k_cache_s = k_s;
++            layers[il].v_cache_s = v_s;
++        }
++    }
++}
++
+ llama_model::memory_layers llama_model_qwen4exp::get_memory_layers(const llama_memory_params & params, const llama_cparams &) const {
+     memory_layers res = get_memory_layers_trunk();
+ 

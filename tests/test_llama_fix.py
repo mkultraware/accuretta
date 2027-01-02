@@ -59,16 +59,21 @@ class FixTests(unittest.TestCase):
         (folder / "llama.dll").write_bytes(dll)
         return str(folder / "llama-server.exe")
 
-    def publish(self, build=13171, fixed=FIXED, official=(OFFICIAL,), fixed_from=0, zipped=None):
+    def publish(self, build=13171, fixed=FIXED, official=(OFFICIAL,), fixed_from=0, zipped=None,
+                patches=None):
         name = f"llama-fix-b{build}-win-x64.zip"
         with zipfile.ZipFile(self.pub / name, "w") as z:
             z.writestr("llama.dll", zipped if zipped is not None else fixed)
-        status = {"version": 1, "fixed_upstream_from": fixed_from, "builds": {str(build): {
+        entry = {
             "tag": f"b{build}", "asset": name, "fixed_sha256": _sha(fixed),
-            "official_sha256": [_sha(o) for o in official]}}}
+            "official_sha256": [_sha(o) for o in official],
+        }
+        if patches is not None:
+            entry["patches"] = list(patches)
+        status = {"version": 1, "fixed_upstream_from": fixed_from, "builds": {str(build): entry}}
         (self.pub / "status.json").write_text(json.dumps(status), encoding="utf-8")
 
-    def test_only_builds_the_app_downloaded_and_only_cuda(self):
+    def test_only_builds_the_app_downloaded_across_windows_backends(self):
         self.publish()
         elsewhere = self.tmp / "my-llama" / "llama-server.exe"
         elsewhere.parent.mkdir()
@@ -76,10 +81,11 @@ class FixTests(unittest.TestCase):
         (elsewhere.parent / "llama.dll").write_bytes(OFFICIAL)
         self.assertEqual(lf.fix_state(str(elsewhere), fetch=True), "")
         self.assertFalse(lf.stage(str(elsewhere)))
-        self.assertEqual(lf.fix_state(self.build(kind="vulkan"), fetch=True), "")
+        for kind in ("cuda", "vulkan", "cpu"):
+            self.assertEqual(lf.fix_state(self.build(kind=kind), fetch=True), "available")
 
     def test_stage_then_swap_keeps_the_official_file(self):
-        self.publish()
+        self.publish(patches=["pinned-state-save", "qwen4exp-shared-layers"])
         server = self.build()
         folder = Path(server).parent
         self.assertEqual(lf.fix_state(server, fetch=True), "available")
@@ -91,8 +97,31 @@ class FixTests(unittest.TestCase):
         self.assertEqual((folder / "llama.dll").read_bytes(), FIXED)
         self.assertEqual((folder / "llama.dll.official").read_bytes(), OFFICIAL)
         self.assertIn("ggml-org/llama.cpp#34590", logged[0])
+        self.assertIn("shared-layer deduplication", logged[0])
         self.assertEqual(lf.fix_state(server), "applied")
         self.assertFalse(lf.swap_in(server), "nothing left to swap")
+
+    def test_upgrading_an_already_patched_build_keeps_original_official_backup(self):
+        self.publish(fixed=FIXED, patches=["pinned-state-save"])
+        server = self.build()
+        folder = Path(server).parent
+        self.assertTrue(lf.stage(server))
+        self.assertTrue(lf.swap_in(server))
+        self.assertEqual((folder / "llama.dll").read_bytes(), FIXED)
+        self.assertEqual((folder / "llama.dll.official").read_bytes(), OFFICIAL)
+
+        fixed_v2 = b"MZ accuretta llama.dll b13171 with pinned save + qwen4exp dedup"
+        self.publish(fixed=fixed_v2, patches=["pinned-state-save", "qwen4exp-shared-layers"])
+        lf._STATUS.clear()
+        self.assertEqual(lf.fix_state(server, fetch=True), "available")
+        self.assertTrue(lf.stage(server))
+        self.assertEqual(lf.fix_state(server), "staged")
+        self.assertTrue(lf.swap_in(server))
+        self.assertEqual((folder / "llama.dll").read_bytes(), fixed_v2)
+        self.assertEqual((folder / "llama.dll.official").read_bytes(), OFFICIAL)
+        self.assertEqual(lf.fix_state(server), "applied")
+        self.assertTrue(lf.undo(server, "start-up failed"))
+        self.assertEqual((folder / "llama.dll").read_bytes(), OFFICIAL)
 
     def test_a_build_the_user_changed_is_left_alone(self):
         self.publish()
@@ -160,7 +189,7 @@ class WiringTests(unittest.TestCase):
     def test_settings_shows_when_the_fix_is_in_use(self):
         js = frontend_source()
         self.assertIn('st.fix === "applied"', js)
-        self.assertIn("save fix", js)
+        self.assertIn(" · patched", js)
 
 
 class JobTests(unittest.TestCase):
@@ -190,16 +219,38 @@ class JobTests(unittest.TestCase):
     def test_builds_a_new_release(self):
         out = self.run_plan({"builds": {}}, {"merged": False})
         self.assertEqual((out["action"], out["tag"], out["build"]), ("build", "b13180", 13180))
+        self.assertEqual(out["patches"], "pinned-state-save,qwen4exp-shared-layers")
 
-    def test_skips_a_release_already_built(self):
-        self.assertEqual(self.run_plan({"builds": {"13180": {}}}, {"merged": False})["action"], "skip")
+    def test_skips_only_when_already_built_with_same_patches(self):
+        cur_sha = job._patches_sha256(list(job.PATCHES))
+        self.assertEqual(
+            self.run_plan({"builds": {"13180": {"patches_sha256": cur_sha}}}, {"merged": False})["action"],
+            "skip",
+        )
+        # An older single-patch build for the same tag gets rebuilt with the new patch set.
+        self.assertEqual(
+            self.run_plan({"builds": {"13180": {"patches_sha256": "old"}}}, {"merged": False})["action"],
+            "build",
+        )
 
-    def test_records_when_llama_cpp_has_the_change(self):
+    def test_drops_merged_patch_while_building_remaining_patches(self):
         merged = {"merged": True, "merge_commit_sha": "abc"}
-        self.assertEqual(self.run_plan({"builds": {}}, merged, {"status": "ahead"})["action"], "mark_fixed")
-        self.assertEqual(self.run_plan({"builds": {}}, merged, {"status": "behind"})["action"], "build")
-        self.assertEqual(self.run_plan({"fixed_upstream_from": 13175, "builds": {}}, {"merged": False})["action"],
-                         "skip")
+        out = self.run_plan({"builds": {}}, merged, {"status": "ahead"})
+        self.assertEqual(out["action"], "build")
+        self.assertEqual(out["patches"], "qwen4exp-shared-layers")
+        self.assertEqual(out["newly_fixed"], "pinned-state-save=13180")
+        behind = self.run_plan({"builds": {}}, merged, {"status": "behind"})
+        self.assertEqual(behind["patches"], "pinned-state-save,qwen4exp-shared-layers")
+
+    def test_records_mark_fixed_only_when_every_patch_is_upstream(self):
+        single_patch = (job.PATCHES[0],)
+        merged = {"merged": True, "merge_commit_sha": "abc"}
+        with patch.object(job, "PATCHES", single_patch):
+            self.assertEqual(self.run_plan({"builds": {}}, merged, {"status": "ahead"})["action"], "mark_fixed")
+            self.assertEqual(
+                self.run_plan({"fixed_upstream_from": 13175, "builds": {}}, {"merged": False})["action"],
+                "skip",
+            )
 
     def test_reads_what_official_files_take_from_llama_dll(self):
         sample = ("Dump of file llama-server-impl.dll\n\n  Section contains the following imports:\n\n"
@@ -220,13 +271,21 @@ class JobTests(unittest.TestCase):
             self.assertIn(flag, wf)
         self.assertIn("contents: write", wf)
         self.assertRegex(wf, r"cron: \"[^\"]+\"")
-        self.assertTrue((ROOT / "tools" / "llama-fix" / "pinned-state-save.patch").is_file())
+        self.assertIn("llama_fix_job.py apply llama-src", wf)
+        for p in job.PATCHES:
+            self.assertTrue((ROOT / "tools" / "llama-fix" / p["file"]).is_file())
 
-    def test_the_patch_is_the_upstream_change(self):
-        patch_text = (ROOT / "tools" / "llama-fix" / "pinned-state-save.patch").read_text(encoding="utf-8")
-        self.assertIn("class llama_io_write_file", patch_text)
-        self.assertIn("ggml_backend_dev_host_buffer_type", patch_text)
-        self.assertNotRegex(patch_text, r"[^\x00-\x7f]")
+    def test_the_patches_are_clean_ascii(self):
+        save_patch = (ROOT / "tools" / "llama-fix" / "pinned-state-save.patch").read_text(encoding="utf-8")
+        self.assertIn("class llama_io_write_file", save_patch)
+        self.assertIn("ggml_backend_dev_host_buffer_type", save_patch)
+        self.assertNotRegex(save_patch, r"[^\x00-\x7f]")
+
+        dedup_patch = (ROOT / "tools" / "llama-fix" / "qwen4exp-shared-layers.patch").read_text(encoding="utf-8")
+        self.assertIn("shared_layer_src", dedup_patch)
+        self.assertIn("post_arch_tensors", dedup_patch)
+        self.assertIn("LLAMA_QWEN4EXP_DEDUP", dedup_patch)
+        self.assertNotRegex(dedup_patch, r"[^\x00-\x7f]")
 
 
 if __name__ == "__main__":

@@ -38,10 +38,10 @@ window.Acc.sections["llama-update"] = ({ api, confirmModal, refreshModels, toast
     const kind = KIND_LABELS[st.kind] || st.kind || "";
     const fixed = st.fix === "applied";
     build.textContent = st.path
-      ? `${st.build ? `b${st.build}` : "unknown build"}${kind ? ` · ${kind}` : ""}${fixed ? " · save fix" : ""}`
+      ? `${st.build ? `b${st.build}` : "unknown build"}${kind ? ` · ${kind}` : ""}${fixed ? " · patched" : ""}`
       : "not found";
     build.title = (st.path || "") + (fixed
-      ? "\nUses Accuretta's llama.dll, which saves chats through pinned memory (ggml-org/llama.cpp#34590). The official file is kept as llama.dll.official."
+      ? "\nUses Accuretta's patched llama.dll (pinned chat saves and shared-layer deduplication). The official file is kept as llama.dll.official."
       : "");
     btn.disabled = running || !st.supported || st.offline || !st.path;
     btn.querySelector("span").textContent = running ? "Updating…"

@@ -60,10 +60,18 @@ def hold_prompt_head(chat: dict, device: str = "", project: str = "", rules: tup
             if hint:
                 last[UPDATE] = {"recall": hint}
         return dict(now)
-    # What the model was told last, in the part of the chat it still reads: an
-    # update folded into the summary is gone, and is told again if it still holds.
+    # What the model was told last, in the part of the chat it still reads.
+    # When the unfolded tail does not start with a user message, _ensure_user_anchor
+    # places a stand-in user message at wire[1] carrying all folded updates from
+    # msgs[:start], so those updates remain active in the prompt.
     told = dict(held)
     start = int(chat.get("summary_through", 0) or 0)
+    if start > 0 and (start >= len(msgs) or not isinstance(msgs[start], dict)
+                      or msgs[start].get("role") != "user"):
+        for m in msgs[:start]:
+            if isinstance(m, dict) and m.get("role") == "user" and isinstance(m.get(UPDATE), dict):
+                told.update(m[UPDATE])
+        told.pop("recall", None)
     for m in msgs[start:]:
         if m is not last and isinstance(m, dict) and isinstance(m.get(UPDATE), dict):
             told.update(m[UPDATE])
@@ -93,21 +101,22 @@ def _already_read(rules: str, msgs: list) -> bool:
 
 def carry_head_update(chat: dict, gone: list, start: int) -> None:
     """Messages `gone` leave the part the model reads (folded into the summary,
-    or dropped as too old); the chat goes on from `start`. What they said about
-    the date and device moves to the first user message that stays."""
+    or dropped as too old); the chat goes on from `start`. When `msgs[start]`
+    is a user message, carry all folded head updates onto it. Otherwise
+    _ensure_user_anchor places a stand-in user message before `msgs[start]` with
+    the folded updates, leaving chat["prompt_head"] untouched so a mid-turn fold
+    never diverges from the next turn's system prompt."""
+    msgs = chat.get("messages") or []
+    source = msgs[:start] if start > 0 else (gone or ())
     told: dict = {}
-    for m in gone or ():
+    for m in source:
         if isinstance(m, dict) and isinstance(m.get(UPDATE), dict):
             told.update(m[UPDATE])
     told.pop("recall", None)                # it was about the first message
     if not told:
         return
-    for m in (chat.get("messages") or [])[start:]:
-        if isinstance(m, dict) and m.get("role") == "user":
-            m[UPDATE] = {**told, **(m.get(UPDATE) or {})}
-            return
-    if isinstance(chat.get(HELD), dict):
-        chat[HELD].update(told)
+    if 0 <= start < len(msgs) and isinstance(msgs[start], dict) and msgs[start].get("role") == "user":
+        msgs[start][UPDATE] = {**told, **(msgs[start].get(UPDATE) or {})}
 
 
 def head_update_text(update: dict) -> str:

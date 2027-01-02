@@ -63,6 +63,7 @@ from accuretta.runtime.model_advisor import _model_is_dense
 from accuretta.runtime.model_advisor import _record_load_sample
 from accuretta.runtime.model_config import _MODEL_CONFIG_KEYS
 from accuretta.runtime.model_config import _save_model_config
+from accuretta.runtime.system_ram import _system_ram_info
 from accuretta.runtime.model_files import _resolve_mmproj_for_tune
 from accuretta.runtime.model_files import _spec_fingerprint
 from accuretta.runtime.model_files import find_spec_draft_for
@@ -1543,12 +1544,17 @@ class LlamaProcess:
             gpus = detect_vram_gb().get("gpus") or []
         except Exception:
             gpus = []
+        try:
+            ram_info = _system_ram_info()
+            ram_gb = float(ram_info[0]) if ram_info else 0.0
+        except Exception:
+            ram_gb = 0.0
         # Nano drafts with nothing to load (lookup, and its own MTP on big
         # cards): on unless the user switched drafting off. spec_strategy is
         # about llama.cpp's draft models and stays "off" for this model.
         drafting_allowed = str(s.get("spec_draft_mode") or "auto").strip().lower() != "off"
         launch = nemochonk_launch(model_path, ctx, backend, gpus, mmproj=mmproj_path, vision_gpu=vision_gpu,
-                                  drafting_allowed=drafting_allowed)
+                                  drafting_allowed=drafting_allowed, ram_gb=ram_gb)
         if backend == "cpu":
             notes.append("[maya] this maya-nemochonk build has no GPU backend: running on the CPU (slow)")
 

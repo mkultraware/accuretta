@@ -1079,6 +1079,13 @@ window.Acc.sections["settings"] = ({
       serveLink.href = serve.url || "#";
       serveLink.textContent = serve.url || "";
     }
+    const agentOsSelect = $("#remote-agent-os");
+    if (agentOsSelect && !agentOsSelect.dataset.userPicked) {
+      const clientOs = String(data.context?.os || "").toLowerCase();
+      if (clientOs === "macos") agentOsSelect.value = "macos";
+      else if (clientOs === "linux") agentOsSelect.value = "linux";
+      else if (clientOs === "windows") agentOsSelect.value = "windows";
+    }
     const peerSelect = $("#remote-peer-select");
     if (peerSelect) {
       const prior = peerSelect.value;
@@ -1095,15 +1102,35 @@ window.Acc.sections["settings"] = ({
     const machineList = $("#remote-machine-list");
     if (machineList) {
       const machines = Array.isArray(data.machines) ? data.machines : [];
-      machineList.innerHTML = machines.length ? machines.map(machine => `
-        <div class="remote-machine" data-machine="${esc(machine.id)}">
-          <strong>${esc(machine.label || "Paired Mac")}</strong>
-          <small>${esc(machine.username || "user")}@${esc(machine.hostname || machine.ip || "Mac")} · ${esc(machine.status || "prepared")}</small>
-          <span class="remote-machine-actions">
-            ${machine.status !== "ready" ? '<button class="btn sm remote-verify" type="button">Verify</button>' : '<span class="hint">ready</span>'}
-            <button class="iconbtn remote-remove" type="button" title="Remove pairing"><i class="ph ph-trash"></i></button>
-          </span>
-        </div>`).join("") : '<span class="hint">No Mac paired yet.</span>';
+      machineList.innerHTML = machines.length ? machines.map(machine => {
+        const isAgent = machine.transport === "agent";
+        const osLabel = machine.os || "macOS";
+        const subtitle = isAgent
+          ? `${osLabel} · ${machine.status === "ready" ? "Connected" : "Offline"}${machine.autostart ? " · Auto-start" : ""}`
+          : `${machine.username || "user"}@${machine.hostname || machine.ip || "Mac"} · ${machine.status || "prepared"}`;
+        let actions = "";
+        if (isAgent) {
+          if (machine.status === "ready") {
+            actions += '<button class="btn sm remote-disconnect" type="button">Disconnect</button>';
+          } else {
+            actions += '<span class="hint">Offline</span>';
+          }
+          if (!machine.ephemeral) {
+            actions += '<button class="iconbtn remote-remove" type="button" title="Remove device"><i class="ph ph-trash"></i></button>';
+          }
+        } else {
+          actions += machine.status !== "ready"
+            ? '<button class="btn sm remote-verify" type="button">Verify</button>'
+            : '<span class="hint">Ready</span>';
+          actions += '<button class="iconbtn remote-remove" type="button" title="Remove pairing"><i class="ph ph-trash"></i></button>';
+        }
+        return `
+        <div class="remote-machine" data-machine="${esc(machine.id)}" data-transport="${esc(machine.transport || "ssh")}">
+          <strong>${esc(machine.label || "Remote device")}</strong>
+          <small>${esc(subtitle)}</small>
+          <span class="remote-machine-actions">${actions}</span>
+        </div>`;
+      }).join("") : '<span class="hint">No remote devices connected.</span>';
     }
   }
 

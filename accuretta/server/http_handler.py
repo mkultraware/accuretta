@@ -105,6 +105,7 @@ from accuretta.core.chats import get_chats
 from accuretta.core.command_cwd import _project_workspace_metadata
 from accuretta.core.effort import _normalize_effort_choice
 from accuretta.core.endpoints import LLAMA
+from accuretta.core.endpoints import PORT
 from accuretta.core.errors import _error_store
 from accuretta.core.events import broadcast_event
 from accuretta.core.events import replay_events_since
@@ -274,8 +275,17 @@ from accuretta.tools.github_projects import _github_rest
 from accuretta.tools.memory_tools import _load_memories
 from accuretta.tools.memory_tools import _save_memories
 from accuretta.tools.memory_tools import tool_forget
+from accuretta.tools.remote_agent import create_remote_connect_code
+from accuretta.tools.remote_agent import disconnect_agent
+from accuretta.tools.remote_agent import disconnect_agent_by_token
+from accuretta.tools.remote_agent import poll_agent_job
+from accuretta.tools.remote_agent import register_agent
+from accuretta.tools.remote_agent import render_agent_script
+from accuretta.tools.remote_agent import render_agent_source
+from accuretta.tools.remote_agent import submit_agent_result
 from accuretta.tools.remote_helpers import _public_remote_machine
 from accuretta.tools.remote_machines import _handler_client_context
+from accuretta.tools.remote_machines import _list_all_remote_machines
 from accuretta.tools.remote_machines import _load_remote_machines
 from accuretta.tools.remote_pairing import _ssh_keygen_exe
 from accuretta.tools.remote_pairing import _tailscale_serve_status
@@ -626,10 +636,47 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.scheme not in {"http", "https"} or parsed.netloc.lower() != self.headers.get("Host", "").lower():
                 return False
         if path.startswith("/api/") and self.command not in {"GET", "HEAD", "OPTIONS"}:
+            # Remote helper endpoints run from PowerShell/Python outside a browser, so
+            # they authenticate with their own join code or per-device bearer token
+            # instead of the browser's ephemeral CSRF token. Browser origins are still
+            # rejected above, and _peer_ok() + _host_ok() still hold.
+            if not origin and path in {
+                "/api/remote/agent/register",
+                "/api/remote/agent/poll",
+                "/api/remote/agent/result",
+                "/api/remote/agent/disconnect",
+            }:
+                return True
             supplied = self.headers.get("X-Accuretta-Token", "")
             if not secrets.compare_digest(supplied, _REQUEST_TOKEN):
                 return False
         return True
+
+    def _bearer_token(self) -> str:
+        auth = str(self.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        return ""
+
+    def _agent_base_url(self) -> str:
+        override = (os.environ.get("ACCURETTA_REMOTE_BASE_URL") or "").strip()
+        if override:
+            return override.rstrip("/")
+        snapshot = _tailscale_snapshot()
+        serve = _tailscale_serve_status(snapshot)
+        if serve.get("configured") and serve.get("url") and f":{PORT}" in str(serve.get("detail") or ""):
+            return str(serve["url"]).rstrip("/")
+        host = str(self.headers.get("Host") or "").strip()
+        if host:
+            host_only = host[1:host.find("]")] if host.startswith("[") and "]" in host else host.split(":", 1)[0]
+            if host_only.lower().endswith(".ts.net") or (self.headers.get("Tailscale-User-Login") or "").strip():
+                return f"https://{host}"
+            if host_only not in {"127.0.0.1", "localhost", "::1"}:
+                return f"http://{host}"
+        ts_ip = next((ip for ip in (snapshot.get("self_ips") or []) if ":" not in ip), "")
+        if ts_ip:
+            return f"http://{ts_ip}:{PORT}"
+        return f"http://{host or f'127.0.0.1:{PORT}'}"
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1188,6 +1235,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, {**cur, "sampling_info": sampling_info(cur)})
         if p == "/api/phone-push":
             return self._send_json(200, push_info())
+        if p == "/api/remote/agent/script":
+            qs = urllib.parse.parse_qs(parsed.query)
+            code = (qs.get("code") or [""])[0]
+            script_os = (qs.get("os") or ["windows"])[0]
+            script, err = render_agent_script(code, script_os)
+            if not script:
+                return self._send_bytes(400, (err + "\n").encode("utf-8"), "text/plain; charset=utf-8")
+            return self._send_bytes(200, script.encode("utf-8"), "text/plain; charset=utf-8")
+        if p == "/api/remote/agent/source":
+            qs = urllib.parse.parse_qs(parsed.query)
+            script_os = (qs.get("os") or ["windows"])[0]
+            script, err = render_agent_source(self._bearer_token(), script_os)
+            if not script:
+                return self._send_bytes(401, (err + "\n").encode("utf-8"), "text/plain; charset=utf-8")
+            return self._send_bytes(200, script.encode("utf-8"), "text/plain; charset=utf-8")
         if p == "/api/client-context":
             qs = urllib.parse.parse_qs(parsed.query)
             hint = {
@@ -1201,7 +1263,7 @@ class Handler(BaseHTTPRequestHandler):
                      if str(p.get("os") or "").lower() in {"macos", "darwin"}]
             return self._send_json(200, {
                 "context": _handler_client_context(self, hint),
-                "machines": [_public_remote_machine(m) for m in _load_remote_machines().get("machines", [])],
+                "machines": [_public_remote_machine(m) for m in _list_all_remote_machines()],
                 "mac_peers": peers,
                 "tailscale": {
                     "ok": snapshot.get("ok", False), "state": snapshot.get("state", "unknown"),
@@ -1802,6 +1864,34 @@ class Handler(BaseHTTPRequestHandler):
                 notch_sync()
             broadcast_event({"type": "settings:update"})
             return self._send_json(200, {**cur, "sampling_info": sampling_info(cur)})
+        if p == "/api/remote/agent/connect":
+            result = create_remote_connect_code(
+                target_os=body.get("os") or "windows",
+                label=body.get("label") or "",
+                allowed_roots=body.get("allowed_roots"),
+                autostart=bool(body.get("autostart")),
+                base_url=self._agent_base_url(),
+            )
+            return self._send_json(200 if result.get("ok") else 400, result)
+        if p == "/api/remote/agent/register":
+            peer_ip = str((self.client_address or ("",))[0] or "")
+            result = register_agent(body, peer_ip=peer_ip)
+            return self._send_json(200 if result.get("ok") else 400, result)
+        if p == "/api/remote/agent/poll":
+            status, result = poll_agent_job(self._bearer_token(), meta=body)
+            return self._send_json(status, result)
+        if p == "/api/remote/agent/result":
+            status, result = submit_agent_result(self._bearer_token(), body)
+            return self._send_json(status, result)
+        if p == "/api/remote/agent/disconnect":
+            status, result = disconnect_agent_by_token(self._bearer_token())
+            return self._send_json(status, result)
+        if p == "/api/remote/agent/detach":
+            result = disconnect_agent(
+                body.get("machine_id") or "",
+                remove=bool(body.get("remove")),
+            )
+            return self._send_json(200 if result.get("ok") else 404, result)
         if p == "/api/remote/serve/enable":
             result = enable_tailscale_serve()
             return self._send_json(200 if result.get("ok") else 500, result)

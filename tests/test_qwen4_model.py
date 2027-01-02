@@ -133,5 +133,45 @@ class Qwen4TurnPayloadTests(unittest.TestCase):
         self.assertEqual(p["presence_penalty"], 0.0)
 
 
+class NativePriorThinkingWireTests(unittest.TestCase):
+    """Models with native_prior_thinking keep earlier reasoning across turns,
+    and send it in `reasoning_content` when their template reads that field
+    (Qwen4, Agnes 3.1) or inline `<think>` when their template does not."""
+
+    HISTORY = [
+        {"role": "user", "content": "first question"},
+        {"role": "assistant", "content": "<think>\nFirst thought.\n</think>\n\nFirst answer."},
+        {"role": "user", "content": "second question"},
+        {"role": "assistant", "content": "<think>\nSecond thought.\n</think>\n\nSecond answer."},
+        {"role": "user", "content": "third question"},
+    ]
+
+    def _wire(self, model_path: str, reads_rc: bool):
+        s = {**bridge.DEFAULT_SETTINGS, "model_path": model_path}
+        with bridge_patch("get_settings", lambda: s), \
+             bridge_patch("_template_reads_reasoning_content", lambda path: reads_rc):
+            view = bridge._thinking_wire_view(self.HISTORY, s)
+            return bridge._sanitize_messages_for_openai(view, stub_old_tools=False)
+
+    def test_qwen4_and_agnes_split_into_reasoning_content_without_stripping_turns(self):
+        agnes = r"D:\MODELS\Agnes-3.1-Flash\Agnes-3.1-Flash-NumaroQ-IQ4_XS-00001-of-00002.gguf"
+        for model in (QWEN4, agnes):
+            msgs = self._wire(model, reads_rc=True)
+            replies = [m for m in msgs if m["role"] == "assistant"]
+            self.assertEqual(len(replies), 2, model)
+            self.assertEqual(replies[0].get("reasoning_content"), "First thought.", model)
+            self.assertEqual(replies[0]["content"], "First answer.", model)
+            self.assertNotIn("<think>", replies[0]["content"], model)
+            self.assertEqual(replies[1].get("reasoning_content"), "Second thought.", model)
+            self.assertEqual(replies[1]["content"], "Second answer.", model)
+
+    def test_inline_think_templates_still_keep_verbatim_tags(self):
+        nanbeige = r"D:\MODELS\Nanbeige4.3-33B-AD-IQ4_XS.gguf"
+        msgs = self._wire(nanbeige, reads_rc=False)
+        replies = [m for m in msgs if m["role"] == "assistant"]
+        self.assertNotIn("reasoning_content", replies[0])
+        self.assertIn("<think>\nFirst thought.\n</think>", replies[0]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()

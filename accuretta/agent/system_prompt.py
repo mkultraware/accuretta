@@ -442,11 +442,14 @@ def _client_context_prompt(ctx: dict) -> str:
         f"Active browser client: {client_os}{' over a private remote connection' if remote else ' on the inference host'}.",
     ]
     if machine:
-        label = re.sub(r"[\r\n]+", " ", str(machine.get("label") or "paired Mac"))[:80]
-        lines.append(f"Initial command and file target: paired macOS machine '{label}'.")
+        label = re.sub(r"[\r\n]+", " ", str(machine.get("label") or "remote device"))[:80]
+        remote_os = str(machine.get("os") or "macOS")
+        is_win = remote_os.lower() == "windows"
+        shell_name = "PowerShell" if is_win else ("zsh/sh" if remote_os.lower() == "macos" else "bash/sh")
+        lines.append(f"Initial command and file target: connected {remote_os} device '{label}' ({shell_name}).")
         lines.append(
-            "Use the remote_* tools for terminal and file actions. For a newly generated Mac file, "
-            "write directly with remote_write_file; do not stage it with the PC write_file tool. "
+            f"Use the remote_* tools for terminal ({shell_name} via remote_shell) and file actions on '{label}'. "
+            "For a newly generated remote file, write directly with remote_write_file; do not stage it with the PC write_file tool. "
             "If the complete code already exists in a prior visible code block, call remote_write_file "
             "with source='visible_code_block'. "
             "For a large new file, use remote_file_begin, append chunks of at most 6000 characters with "

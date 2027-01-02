@@ -7,6 +7,7 @@ Moved out of bridge.py unchanged; bridge.py re-exports every name here.
 from __future__ import annotations
 
 import contextvars
+import ntpath
 import os
 import posixpath
 import tempfile
@@ -20,17 +21,18 @@ _SOFT_REAL_LINUX: contextvars.ContextVar[bool] = contextvars.ContextVar("_soft_r
 
 
 class MacScope(NamedTuple):
-    """The paired Mac a command is judged for: the folders the pairing shares
+    """The remote machine a command is judged for: the folders the pairing shares
     (they play the workspace there), its home folder (where its shell starts),
     and what Accuretta started there in the background: program and script
     names, full script paths and process ids. `owners` holds what was looked
-    up on the Mac just before: (key, ((pid, folder, command line), ...)) for
-    each port listener, pkill pattern or process id the command stops."""
+    up on the remote machine just before: (key, ((pid, folder, command line), ...))
+    for each port listener, pkill pattern or process id the command stops."""
     roots: tuple[str, ...]
     home: str
     started: frozenset = frozenset()
     pids: frozenset = frozenset()
     owners: tuple = ()
+    is_windows: bool = False
 
 
 # Set while a command for the paired Mac is judged (see mac_gate).
@@ -69,6 +71,26 @@ def _mac_target_ok(mac: MacScope, base: str, extra: int, *, delete: bool) -> boo
     if not delete and not extra and mac.home:
         parent, name = posixpath.split(base)
         if parent == mac.home.rstrip("/") and name and not name.startswith("."):
+            return True
+    return False
+
+
+def _win_remote_target_ok(mac: MacScope, base: str, extra: int, *, delete: bool) -> bool:
+    """Soft path check for a remote Windows machine using its own allowed folders."""
+    norm_base = ntpath.normpath(base.replace("/", "\\"))
+    if mac.home:
+        win_temp = ntpath.normpath(ntpath.join(mac.home, "AppData", "Local", "Temp"))
+        depth = _soft_depth_under(norm_base, win_temp)
+        if depth >= 0 and depth + extra >= 1:
+            return True
+    for root in mac.roots:
+        norm_root = ntpath.normpath(root.replace("/", "\\"))
+        depth = _soft_depth_under(norm_base, norm_root)
+        if depth >= 0 and depth + extra >= (2 if delete else 1):
+            return True
+    if not delete and not extra and mac.home:
+        parent, name = ntpath.split(norm_base)
+        if os.path.normcase(parent.rstrip("\\")) == os.path.normcase(mac.home.rstrip("\\")) and name and not name.startswith("."):
             return True
     return False
 
@@ -113,6 +135,9 @@ def _soft_target_ok(resolved: tuple[str, str] | None, *, delete: bool) -> bool:
             # The user's own WSL distro (not Accuretta's sandbox): only /tmp is scratch.
             return base.startswith("/tmp/") and (len([p for p in base.split("/") if p]) + extra) >= 2
         return (len([p for p in base.split("/") if p]) + extra) >= 2
+    mac = _SOFT_MAC.get()
+    if mac is not None and mac.is_windows:
+        return _win_remote_target_ok(mac, base, extra, delete=delete)
     for root in _soft_temp_roots():
         depth = _soft_depth_under(base, root)
         if depth >= 0 and depth + extra >= 1:

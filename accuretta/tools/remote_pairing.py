@@ -287,6 +287,15 @@ def remove_remote_pairing(machine_id: str) -> dict:
     row = _remote_machine(machine_id)
     if not row:
         return {"ok": False, "error": "Pairing not found."}
+    if row.get("transport") == "agent":
+        from accuretta.tools.remote_agent import disconnect_agent
+        res = disconnect_agent(machine_id, remove=True)
+        if res.get("ok"):
+            return {
+                "ok": True,
+                "note": "Remote device disconnected and removed.",
+            }
+        return res
     data = _load_remote_machines()
     data["machines"] = [m for m in data["machines"] if m.get("id") != machine_id]
     _save_remote_machines(data)

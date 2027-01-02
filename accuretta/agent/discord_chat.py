@@ -226,7 +226,7 @@ def _run_discord_turn(user_text: str, chat_id: str, use_tools: bool) -> str:
             _roll = chat.get("rolling_summary", "")
             if _roll:
                 system_prompt += ("\n\n=== EARLIER IN THIS SESSION (older turns condensed to save context; "
-                                  "treat as established facts — do not redo work or re-ask) ===\n" + _roll)
+                                  "treat these as established facts — do not redo work or re-ask) ===\n" + _roll)
             system_prompt += ("\n\nWhen you fix a bug, settle a design decision, or the user states a constraint, "
                               "call pin_note to lock it in for this session so you never undo it or repeat the mistake.")
             if _text_tools:

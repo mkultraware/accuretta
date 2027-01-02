@@ -374,5 +374,88 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--moe-cache-mib") + 1], "1024")
 
 
+class SharedLayerAndDisplayMarginTests(unittest.TestCase):
+    """Deduplicated/shared-weight MoE models occupy less VRAM than their file
+    size, and non-uniform skipped layers need binary search rather than linear
+    division when pulling excess experts back onto the GPU. MoE-cached runs on
+    display GPUs also keep an extra 320 MiB fallback margin when llama.cpp's own
+    free budget is not available."""
+
+    DEDUP = {**QWEN4, "size_gb": 22.42, "file_gb": 33.15, "ple_gb": 10.73,
+             "block_count": 49, "quant": "IQ4_XS",
+             "name": "Agnes-3.1-Flash-NumaroQ-IQ4_XS-00001-of-00002.gguf"}
+
+    def setUp(self):
+        sandbox_user_files(self)
+
+    def _run_dedup(self, *, dedup_saved_mib=3433.0, skipped_range=(16, 24),
+                   floor=70, free_gb=22.9, ram=(31.1, 25.0), llama_free=None,
+                   caps_extra=None):
+        """Simulate a shared-layer model where layers in `skipped_range` cost 0 MiB."""
+        base_w = self.DEDUP["size_gb"] * 1024 - dedup_saved_mib
+        layer_mib = 408.0
+
+        def fake_fit(model_path, ctx, *, ngl, n_cpu_moe, kv_k, kv_v, ubatch, batch, flash):
+            kv = bridge._kv_total_bytes(self.DEDUP, kv_k, ctx, kv_v) / 2 ** 20
+            real_off = sum(1 for il in range(min(n_cpu_moe, 49))
+                           if not (skipped_range[0] <= il < skipped_range[1]))
+            weights = max(1500.0, base_w - real_off * layer_mib)
+            compute = 600.0 + QWEN4_COMPUTE * ctx * ubatch
+            return {"devices": {"CUDA0": weights + kv + compute}, "ctx": {"CUDA0": kv},
+                    "compute": {"CUDA0": compute}, "host": 0.0}
+
+        settings = {**bridge.DEFAULT_SETTINGS, "min_decode_tok_s": floor}
+        gpu = [{"name": "RTX 4090", "total_gb": 24.0, "free_gb": free_gb,
+                "bw_gbps": 1008.0, "bw_src": "4090"}]
+        caps = {**bridge.llama_caps(""), "lazy_mode": True, "moe_cache": True,
+                "probed": True, **(caps_extra or {})}
+        with bridge_patch("get_settings", lambda: settings), \
+             bridge_patch("_fit_params_measure", fake_fit), \
+             bridge_patch("_tune_gpus", lambda vram: gpu), \
+             bridge_patch("_running_instance_mem_mb", lambda: (0.0, 0.0)), \
+             bridge_patch("find_spec_draft_for", lambda p: {}), \
+             bridge_patch("_system_ram_info", lambda: ram), \
+             bridge_patch("_ram_bandwidth_gbps", lambda: 82.0), \
+             bridge_patch("_typical_fill_tokens", lambda p: (32768, "test")), \
+             bridge_patch("_decode_calibration", lambda p, f: (1.0, 0)), \
+             bridge_patch("llama_caps", lambda *a: dict(caps)), \
+             bridge_patch("storage_read_iops", lambda p: 60000.0), \
+             bridge_patch("llama_usable_mib",
+                          lambda d: (llama_free - LLAMA_PLAN_MARGIN_MIB) if llama_free else None):
+            return bridge.auto_tune("agnes.gguf", free_gb, profile=dict(self.DEDUP),
+                                    min_ctx=0, proven_cfg={})
+
+    def test_measured_dedup_weights_cut_cpu_moe_offload(self):
+        stock = self._run_dedup(dedup_saved_mib=0.0, skipped_range=(0, 0), floor=70)
+        dedup = self._run_dedup(dedup_saved_mib=3433.0, skipped_range=(16, 24), floor=70)
+        self.assertLess(dedup["n_cpu_moe"], stock["n_cpu_moe"])
+        self.assertIn("measured GPU weights (llama-fit-params)", dedup["notes"])
+        self.assertNotIn("measured GPU weights (llama-fit-params)", stock["notes"])
+
+    def test_binary_search_pullback_crosses_skipped_layers(self):
+        # Layers 16..23 are skipped (0 MiB each). Even when exact-fit settles
+        # tightly, binary search strips all 0-cost skipped layers from n_cpu_moe
+        # (21 -> 16), and with spare VRAM at 256k it pulls below 16 too.
+        tight = self._run_dedup(dedup_saved_mib=3433.0, skipped_range=(16, 24), floor=70)
+        self.assertEqual(tight["n_cpu_moe"], 16)
+        self.assertEqual(tight["quant_downshift"], "")
+        self.assertGreaterEqual(tight["num_ctx"], 262144)
+
+        roomy = self._run_dedup(dedup_saved_mib=3433.0, skipped_range=(16, 24), floor=90)
+        self.assertLess(roomy["n_cpu_moe"], 16)
+        self.assertEqual(roomy["quant_downshift"], "")
+        self.assertGreaterEqual(roomy["num_ctx"], 262144)
+
+    def test_display_gpu_keeps_extra_margin_when_moe_cache_is_active_without_llama_usable(self):
+        # Without llama_usable_mib (Vulkan/Linux/first boot), a cached MoE plan
+        # subtracts an extra 320 MiB on device 0 (640 MiB + user GPU reserve).
+        cached = tune()
+        plain = tune(caps_extra={"moe_cache": False})
+        expected_plain = int(round(22.9 * 1024 - 320.0 - 0.25 * 1024))
+        expected_cached = int(round(22.9 * 1024 - 640.0 - 0.25 * 1024))
+        self.assertIn(f"of {expected_plain:,} MiB usable", plain["notes"])
+        self.assertIn(f"of {expected_cached:,} MiB usable", cached["notes"])
+
+
 if __name__ == "__main__":
     unittest.main()

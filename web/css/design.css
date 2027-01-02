@@ -1067,6 +1067,18 @@ html[data-custom-colors] :is(.sidebar, .wb-statusbar, .settings-tools, .modal, .
 #settings-drawer .model-health-rec-head > span { padding: 0; border: 0; background: none; color: var(--quiet); font: var(--cap); }
 #settings-drawer :is(.remote-status-card, .setup-scanner-card, .email-card) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
 #settings-drawer .remote-status-title { color: var(--ink); font: var(--body-m); }
+#settings-drawer .remote-ssh-fold { margin-top: var(--s8); padding-top: var(--s8); border-top: 1px solid var(--line); }
+#settings-drawer .remote-ssh-body { display: grid; gap: var(--s8); padding-top: var(--s8); }
+#settings-drawer .remote-machine { border-color: var(--line); background: none; }
+#settings-drawer .remote-machine strong { color: var(--ink); font: var(--body-m); }
+#settings-drawer .remote-machine small { color: var(--quiet); font: var(--cap); }
+#settings-drawer #remote-agent-roots { font-family: var(--font-mono); font-size: var(--t-cap); line-height: var(--l-cap); }
+#settings-drawer .form-row.remote-actions > .hint { flex-basis: 100%; }
+#settings-drawer .form-row.remote-pair-command { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4) var(--s12); align-items: center; }
+#settings-drawer .form-row.remote-pair-command > label { grid-column: 1; grid-row: 1; }
+#settings-drawer .form-row.remote-pair-command > .hint { grid-column: 1; grid-row: 2; }
+#settings-drawer .form-row.remote-pair-command > .btn { grid-column: 2; grid-row: 1 / span 2; justify-self: end; align-self: center; margin-top: 0; }
+#settings-drawer .form-row.remote-pair-command > textarea { grid-column: 1 / -1; grid-row: 3; width: 100%; min-height: 92px; margin-top: var(--s4); }
 #settings-drawer .sandbox-chip { padding: 0; border: 0; background: none; color: var(--quiet); font: var(--cap); }
 #settings-drawer .sandbox-chip[data-state="ready"] { color: var(--good); }
 #settings-drawer .email-server { grid-column: 2; display: grid; grid-template-columns: minmax(0, 1fr) 80px; gap: var(--s8); }

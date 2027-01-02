@@ -22,6 +22,7 @@ from accuretta.runtime.gguf import read_gguf_metadata
 _RATINGS = (
     (r"nemochonk nano|mistral 5( 0)? nano", 85),
     (r"muse glimmer 1 5", 85),
+    (r"agnes 3 1 flash", 75),
     (r"qwen4 35b", 70),
     (r"qwen3 8 27b", 65),
     (r"inkling 2 mini", 65),

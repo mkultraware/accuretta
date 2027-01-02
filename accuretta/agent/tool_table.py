@@ -963,15 +963,16 @@ TOOLS.update({
     },
     "remote_shell": {
         "description": (
-            "Run a one-shot terminal command on the paired Mac selected in the top bar. "
-            "Use this instead of PowerShell when the selected target is the Mac. Narrow "
-            "read-only commands run directly; changes always ask the user. Never falls back to the PC."
+            "Run a one-shot terminal command on the remote device selected in the top bar "
+            "(PowerShell on Windows, zsh/bash on macOS and Linux). Use this instead of local PC tools "
+            "when a remote device is selected. Read-only commands run directly; changes follow the "
+            "selected approval mode. Never falls back to the inference PC."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "macOS shell command."},
-                "machine": {"type": "string", "description": "Optional paired-machine id; normally omit to use the selected target."},
+                "command": {"type": "string", "description": "Shell command for the selected remote OS (PowerShell on Windows, POSIX shell on macOS/Linux)."},
+                "machine": {"type": "string", "description": "Optional remote device id; normally omit to use the selected target."},
                 "timeout": {"type": "integer", "description": "Seconds, default from Settings, max 3600."},
             },
             "required": ["command"],
@@ -979,11 +980,11 @@ TOOLS.update({
         "fn": tool_remote_shell,
     },
     "remote_list_directory": {
-        "description": "List one allowed folder on the selected paired Mac. Read-only and confined to the roots chosen during pairing.",
+        "description": "List one allowed folder on the selected remote device. Read-only and confined to the device's allowed folders.",
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Mac path, absolute or ~/..."},
+                "path": {"type": "string", "description": "Remote path, absolute or ~/..."},
                 "machine": {"type": "string"},
             },
             "required": ["path"],
@@ -991,11 +992,11 @@ TOOLS.update({
         "fn": tool_remote_list_directory,
     },
     "remote_read_file": {
-        "description": "Read a chunk of a file from an allowed folder on the selected paired Mac. Returns a SHA-256 staleness token.",
+        "description": "Read a chunk of a file from an allowed folder on the selected remote device. Returns a SHA-256 staleness token.",
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Mac path, absolute or ~/..."},
+                "path": {"type": "string", "description": "Remote path, absolute or ~/..."},
                 "offset": {"type": "integer", "description": "Byte offset, default 0."},
                 "length": {"type": "integer", "description": "Bytes to read, default 65536, max 262144."},
                 "machine": {"type": "string"},
@@ -1006,8 +1007,8 @@ TOOLS.update({
     },
     "remote_write_file": {
         "description": (
-            "Write UTF-8 text directly and atomically to an allowed Mac path. Use this for ordinary "
-            "new files instead of staging through the PC workspace. Always asks the user and rejects "
+            "Write UTF-8 text directly and atomically to an allowed path on the selected remote device. "
+            "Use this for ordinary new files instead of staging through the PC workspace. Rejects "
             "a stale file previously read by this chat. Provide content for new text, or "
             "source='visible_code_block' to copy a prior visible chat fence losslessly. For large new "
             "files use remote_file_begin/append/commit."
@@ -1015,7 +1016,7 @@ TOOLS.update({
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Mac destination, absolute or ~/..."},
+                "path": {"type": "string", "description": "Remote destination, absolute or ~/..."},
                 "content": {"type": "string"},
                 "source": {"type": "string", "enum": ["visible_code_block"], "description": "Copy a prior visible assistant code fence instead of sending content again."},
                 "language": {"type": "string", "description": "Optional fence language such as html when source is visible_code_block."},
@@ -1030,14 +1031,14 @@ TOOLS.update({
     },
     "remote_file_begin": {
         "description": (
-            "Begin one large UTF-8 file write to the selected Mac. This asks for approval once and "
+            "Begin one large UTF-8 file write to the selected remote device. This asks for approval once and "
             "returns an upload_id. Then call remote_file_append repeatedly with ordered chunks of at "
             "most 6000 characters, followed by remote_file_commit."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Allowed Mac destination path."},
+                "path": {"type": "string", "description": "Allowed remote destination path."},
                 "machine": {"type": "string"},
             },
             "required": ["path"],
@@ -1046,7 +1047,7 @@ TOOLS.update({
     },
     "remote_file_append": {
         "description": (
-            "Append the next ordered chunk to a staged Mac file. No extra approval is requested. "
+            "Append the next ordered chunk to a staged remote file. No extra approval is requested. "
             "Use at most 6000 characters and never repeat a chunk already acknowledged as ok."
         ),
         "parameters": {
@@ -1060,7 +1061,7 @@ TOOLS.update({
         "fn": tool_remote_file_append,
     },
     "remote_file_commit": {
-        "description": "Atomically write a completed staged file to the Mac and return its byte count and SHA-256.",
+        "description": "Atomically write a completed staged file to the selected remote device and return its byte count and SHA-256.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -1072,7 +1073,7 @@ TOOLS.update({
         "fn": tool_remote_file_commit,
     },
     "remote_file_abort": {
-        "description": "Discard an unfinished staged Mac file without writing it.",
+        "description": "Discard an unfinished staged remote file without writing it.",
         "parameters": {
             "type": "object",
             "properties": {"upload_id": {"type": "string"}},
@@ -1081,12 +1082,12 @@ TOOLS.update({
         "fn": tool_remote_file_abort,
     },
     "remote_copy_to": {
-        "description": "Copy one PC workspace file to an allowed path on the selected Mac. Always asks the user and verifies transport success.",
+        "description": "Copy one PC workspace file to an allowed path on the selected remote device and verify transport success.",
         "parameters": {
             "type": "object",
             "properties": {
                 "source": {"type": "string", "description": "Existing file inside the PC workspace."},
-                "destination": {"type": "string", "description": "Allowed Mac destination path."},
+                "destination": {"type": "string", "description": "Allowed remote destination path."},
                 "machine": {"type": "string"},
             },
             "required": ["source", "destination"],
@@ -1094,11 +1095,11 @@ TOOLS.update({
         "fn": tool_remote_copy_to,
     },
     "remote_copy_from": {
-        "description": "Copy one file from an allowed path on the selected Mac into the PC workspace. Always asks the user and verifies size plus SHA-256.",
+        "description": "Copy one file from an allowed path on the selected remote device into the PC workspace and verify size plus SHA-256.",
         "parameters": {
             "type": "object",
             "properties": {
-                "source": {"type": "string", "description": "Allowed Mac source path."},
+                "source": {"type": "string", "description": "Allowed remote source path."},
                 "destination": {"type": "string", "description": "Destination inside the PC workspace."},
                 "machine": {"type": "string"},
             },
@@ -2330,7 +2331,8 @@ TOOLS.update({
 
 TOOLS["switch_execution_target"] = {
     "description": (
-        "Switch this chat's command/file target when the user names a different device. "
+        "Switch this chat's command/file target when the user names a different device "
+        "(the inference PC or any connected Windows, macOS, or Linux remote device). "
         "Routing only; reads/writes/runs nothing. Never switch on a mere no-match."
     ),
     "parameters": {
@@ -2338,7 +2340,7 @@ TOOLS["switch_execution_target"] = {
         "properties": {
             "target": {
                 "type": "string",
-                "description": "'host', 'remote', or an exact paired-machine id.",
+                "description": "'host', 'remote', an OS alias ('windows', 'mac', 'linux'), or an exact device id or label.",
             },
         },
         "required": ["target"],

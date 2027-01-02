@@ -56,6 +56,15 @@ _MODEL_SAMPLING_PRESETS: tuple[tuple[re.Pattern, dict, frozenset, dict], ...] = 
       "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0},
      frozenset({"vendor_agentic_sampling", "native_prior_thinking"}),
      {}),
+    # Agnes 3.1 Flash model card and generation_config.json (2026-12): temp 1.0,
+    # top_p 0.95, top_k 20, min_p 0, no penalties. Its template sets
+    # preserve_thinking = true by default, so earlier reasoning stays verbatim
+    # across turns and keeps the hybrid prompt cache intact.
+    (re.compile(r"agnes[-_ ]?3[._]1(?!\d)", re.I),
+     {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
+      "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0},
+     frozenset({"vendor_agentic_sampling", "native_prior_thinking"}),
+     {}),
     # Muse Glimmer 1.5 model card (Meta, 2026-12): temperature 1.0, top_p 0.95,
     # top_k 64, with no separate agentic set, so tool turns keep it too (the
     # GGUF's general.sampling keys say the same). No "native_prior_thinking":

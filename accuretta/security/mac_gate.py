@@ -12,6 +12,7 @@ turning off protections) stay in remote_tools.
 """
 from __future__ import annotations
 
+import ntpath
 import posixpath
 import re
 import shlex
@@ -55,6 +56,28 @@ _MAC_ASK_RES = tuple((re.compile(p, re.IGNORECASE), label) for p, label in (
     (r"\bdscl\b[^;&|\n]*\s-(?:create|delete|passwd|change|append)\b", "changes Mac user accounts"),
 ))
 
+_WIN_REMOTE_ASK_RES = tuple((re.compile(p, re.IGNORECASE), label) for p, label in (
+    (r"\breg(?:\.exe)?\s+(?:add|delete|import|restore)\b", "changes the Windows registry on the remote device"),
+    (r"\b(?:Set-ItemProperty|New-ItemProperty|Remove-ItemProperty)\b[^;&|\n]*(?:HKLM:|HKCU:|Registry::)",
+     "changes the Windows registry on the remote device"),
+    (r"\bschtasks(?:\.exe)?\s+/(?:create|delete|change)\b", "changes scheduled tasks on the remote Windows device"),
+    (r"\b(?:New-Service|Set-Service|sc(?:\.exe)?\s+(?:create|delete|config))\b",
+     "changes Windows services on the remote device"),
+    (r"\bnet(?:\.exe)?\s+user\b", "changes Windows user accounts on the remote device"),
+    (r"\bcmdkey(?:\.exe)?\b", "accesses saved Windows credentials on the remote device"),
+    (r"\b(?:Stop-Computer|Restart-Computer|shutdown(?:\.exe)?\s+/[sr])\b",
+     "shuts down or restarts the remote Windows device"),
+))
+
+_LINUX_REMOTE_ASK_RES = tuple((re.compile(p, re.IGNORECASE), label) for p, label in (
+    (r"\bcrontab\b(?!\s+-l\b)", "changes scheduled tasks on the remote Linux device"),
+    (r"\bsystemctl\s+(?:enable|disable|mask|unmask|start|stop|restart|reload)\b",
+     "changes system services on the remote Linux device"),
+    (r"\b(?:ufw|iptables|nft)\b", "changes firewall rules on the remote Linux device"),
+    (r"\b(?:useradd|usermod|userdel|passwd)\b", "changes user accounts on the remote Linux device"),
+    (r"\b(?:reboot|halt|poweroff|shutdown)\b", "shuts down or restarts the remote Linux device"),
+))
+
 
 _INTERPRETERS = re.compile(r"python[\d.]*|node|ruby|perl|php|deno|bun|bash|sh|zsh")
 
@@ -63,11 +86,21 @@ _LEAD_WORDS = {"nohup", "exec", "time", "command", "env"}
 
 
 def mac_scope(details: dict) -> MacScope:
-    """The Mac a request is for, from its approval details."""
+    """The remote machine a request is for, from its approval details."""
     machine = str(details.get("machine") or "")
-    roots = tuple(posixpath.normpath(str(r)) for r in (details.get("mac_roots") or []) if str(r).startswith("/"))
-    home = str(details.get("mac_home") or "")
-    home = posixpath.normpath(home) if home.startswith("/") else ""
+    is_win = str(details.get("remote_os") or "").strip().lower() in {"windows", "win", "win32"}
+    if is_win:
+        roots = tuple(
+            ntpath.normpath(str(r).replace("/", "\\"))
+            for r in (details.get("mac_roots") or [])
+            if re.match(r"^[A-Za-z]:[\\/]", str(r))
+        )
+        home_raw = str(details.get("mac_home") or "").replace("/", "\\")
+        home = ntpath.normpath(home_raw) if re.match(r"^[A-Za-z]:\\", home_raw) else ""
+    else:
+        roots = tuple(posixpath.normpath(str(r)) for r in (details.get("mac_roots") or []) if str(r).startswith("/"))
+        home = str(details.get("mac_home") or "")
+        home = posixpath.normpath(home) if home.startswith("/") else ""
     with _MAC_STARTED_LOCK:
         rec = _MAC_STARTED.get(machine) or {}
         started, pids = frozenset(rec.get("names", ())), frozenset(rec.get("pids", ()))
@@ -77,7 +110,7 @@ def mac_scope(details: dict) -> MacScope:
             owners.append((str(key), tuple((int(p), str(d), str(c)) for p, d, c in rows)))
         except (TypeError, ValueError):
             continue
-    return MacScope(roots, home, started, pids, tuple(owners))
+    return MacScope(roots, home, started, pids, tuple(owners), is_windows=is_win)
 
 
 def mac_stop_lookup_keys(command: str) -> list[str]:
@@ -136,39 +169,44 @@ def parse_mac_lookup(stdout: str) -> dict[str, list[tuple[int, str, str]]]:
 
 
 def mac_shell_concerns(command: str, details: dict, code_out: list | None = None) -> list[str]:
-    """Soft mode's reasons to ask before a command on the paired Mac (empty:
+    """Soft mode's reasons to ask before a command on a remote device (empty:
     it can run)."""
     text = command or ""
     if not text.strip():
         return []
+    remote_os = str(details.get("remote_os") or "macOS").strip().lower()
+    is_win = remote_os in {"windows", "win", "win32"}
+    is_linux = remote_os in {"linux", "unix"}
     scope = mac_scope(details)
     token = _SOFT_MAC.set(scope)
     try:
-        concerns = _soft_command_concerns(text, "sandbox", scope.home or None, code_out=code_out)
-        code, _ = _shell_code_view(text, True)
+        kind = "powershell" if is_win else "sandbox"
+        concerns = _soft_command_concerns(text, kind, scope.home or None, code_out=code_out)
+        code, _ = _shell_code_view(text, not is_win)
     finally:
         _SOFT_MAC.reset(token)
-    for pattern, label in _MAC_ASK_RES:
+    extra_rules = _WIN_REMOTE_ASK_RES if is_win else (_LINUX_REMOTE_ASK_RES if is_linux else _MAC_ASK_RES)
+    for pattern, label in extra_rules:
         if pattern.search(code):
             concerns.append(label)
     return list(dict.fromkeys(concerns))
 
 
 def mac_write_concerns(kind: str, details: dict) -> list[str]:
-    """Reasons to ask before a file write or copy on the Mac. The tools keep
-    every write inside the shared folders, so only replacing a Mac file that
-    Accuretta hasn't read first asks (there is no undo on the Mac)."""
+    """Reasons to ask before a file write or copy on a remote device. The tools
+    keep every write inside the shared folders, so only replacing an unread
+    remote file asks."""
     path = str(details.get("path") or "")
-    if kind == "remote_file_copy" and details.get("direction") == "from_mac":
+    if kind == "remote_file_copy" and details.get("direction") in {"from_mac", "from_remote"}:
         return []                                  # lands in the PC workspace
     if details.get("replaces") and not details.get("checked"):
-        return [f"replaces a file on the Mac that it hasn't read: {path}"]
+        return [f"replaces a file on the remote device that it hasn't read: {path}"]
     return []
 
 
 def mac_goal_gated(kind: str, command: str, details: dict) -> bool:
     """/goal keeps the gate for what it keeps on the PC: deleting outside the
-    rules, history rewrites, code it can't vet, and Mac-only risks."""
+    rules, history rewrites, code it can't vet, and OS-specific remote risks."""
     if kind != "remote_shell":
         return bool(mac_write_concerns(kind, details))
     code_concerns: list[str] = []
@@ -178,8 +216,8 @@ def mac_goal_gated(kind: str, command: str, details: dict) -> bool:
         return True
     if code_concerns:
         return True
-    mac_only = {label for _, label in _MAC_ASK_RES}
-    return any(_concern_category(c)[0] in ("delete", "history") or c in mac_only
+    remote_only = {label for _, label in (*_MAC_ASK_RES, *_WIN_REMOTE_ASK_RES, *_LINUX_REMOTE_ASK_RES)}
+    return any(_concern_category(c)[0] in ("delete", "history") or c in remote_only
                or c.startswith(("formats", "reads a private key", "puts files in a protected folder"))
                for c in concerns)
 

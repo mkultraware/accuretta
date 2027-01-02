@@ -78,6 +78,10 @@ class WhereItComesFromTests(_Files):
         path = self.file("Nanbeige4.3-33B-Q4_K_M.gguf", temp=0.3)
         best = bridge.recommended_sampling(path)
         self.assertEqual((best.source, best.sampling["temperature"], best.no_tools), ("preset", 1.0, {"temperature": 0.6}))
+        agnes = self.file("Agnes-3.1-Flash-NumaroQ-IQ4_XS-00001-of-00002.gguf", temp=0.5)
+        agnes_rec = bridge.recommended_sampling(agnes)
+        self.assertEqual((agnes_rec.source, agnes_rec.sampling["temperature"], agnes_rec.sampling["top_k"]), ("preset", 1.0, 20))
+        self.assertIn("native_prior_thinking", bridge._model_features(agnes))
 
     def test_a_fine_tune_uses_the_model_it_was_made_from(self):
         path = gguf(self.dir / "Night-Owl-Q4_K_M.gguf", {

@@ -869,9 +869,11 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     # measured.
     _mtp_q4 = bool(mtp_mb and arch_name.startswith("qwen4"))
     if _mtp_q4 and hy["hybrid"]:
-        # Its recurrent state is ~70 MiB (69.8 measured), not the 27B's ~150,
-        # so the three extra copies the draft keeps cost 3 × 70.
-        mtp_fixed_mb -= 3 * (150.0 - 70.0)
+        # llama-fit-params already includes the MTP block's weights in model_mib,
+        # and qwen4exp's MTP draft context has no recurrent layers (qwen4exp.cpp
+        # sets recr = false for LLAMA_CONTEXT_TYPE_MTP). The draft's own f16 KV
+        # and indexer cache (plus compute when unshared) are priced by _mtp_gap.
+        mtp_fixed_mb = 0.0
     _kv_layers =(max(1, n_layer // hy["interval"]) if hy["hybrid"] and hy["interval"] else n_layer) or 1
 
     def _mtp_gap(m: dict | None, c: int, ub: int, dev: str) -> float:
@@ -1153,6 +1155,33 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         exact = min(ctx_tiers[0], (base_ctx + extra) // 4096 * 4096)
         return exact if exact >= int(base_ctx * 1.05) else base_ctx
 
+    # Measure actual on-GPU model weights before solving MoE offload when
+    # llama-fit-params is available. Weight-shared/deduplicated models (such as
+    # patched qwen4exp) occupy less VRAM and RAM than raw GGUF file size; using
+    # the measured footprint keeps the solver from over-offloading expert layers.
+    solve_size_mb = size_mb
+    if is_moe and n_layer > 0 and bool(_s_tune.get("exact_fit", True)) and src == "gguf":
+        _m_base = _fit_params_measure(
+            model_path, 4096, ngl=99, n_cpu_moe=0,
+            kv_k=out["kv_cache_type"],
+            kv_v=out.get("kv_cache_type_v") or out["kv_cache_type"],
+            ubatch=512, batch=512, flash=bool(_s_tune.get("flash_attn", True)),
+        )
+        if _m_base and _m_base.get("devices"):
+            _w_base = sum(
+                max(0.0, float(_m_base["devices"][d])
+                    - float((_m_base.get("ctx") or {}).get(d, 0.0))
+                    - float((_m_base.get("compute") or {}).get(d, 0.0)))
+                for d in _m_base["devices"]
+            )
+            if 0 < _w_base < size_mb * 0.96:
+                solve_size_mb = _w_base
+                notes.append(
+                    f"measured GPU weights (llama-fit-params): {solve_size_mb / 1024:.1f} GB "
+                    f"vs {size_mb / 1024:.1f} GB in file ({(size_mb - solve_size_mb) / 1024:.1f} GB saved, "
+                    f"e.g. shared layers)."
+                )
+
     def _solve(kv_dtype: str, pinned_tier: int = 0, v_dtype: str = ""):
         """Pick (ctx, n_cpu_moe) for a KV dtype pair (v_dtype="" mirrors kv_dtype).
 
@@ -1166,7 +1195,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         tier_notes: list[str] = []
         kv_tag = f"{kv_dtype}/{v_dtype}" if v_dtype and v_dtype != kv_dtype else kv_dtype
         if is_moe and n_layer > 0:
-            expert_total_mb = max(size_mb * (1 - dense_share) - embed_mb, size_mb * 0.1)
+            expert_total_mb = max(solve_size_mb * (1 - dense_share) - embed_mb, solve_size_mb * 0.1)
             expert_per_layer_mb = expert_total_mb / n_layer
             # Hard offload ceiling: 85% of layers when the speed model can
             # price the tradeoff (past that almost no compute stays on the
@@ -1189,12 +1218,12 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                 available_for_model = budget_mb - kv_mb - compute_buf_mb - embed_mb
                 if available_for_model <= 0:
                     continue  # KV alone busts the budget
-                if available_for_model >= size_mb:
+                if available_for_model >= solve_size_mb:
                     # Whole model + KV + compute fits. No offload, max speed.
                     chosen_ctx = tier
                     chosen_n_cpu_moe = 0
                     break
-                shortfall = size_mb - available_for_model
+                shortfall = solve_size_mb - available_for_model
                 need_offload = int((shortfall + expert_per_layer_mb - 1) // expert_per_layer_mb)
                 if need_offload > max_offload_layers:
                     continue
@@ -1230,7 +1259,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             if chosen_n_cpu_moe > 0 and chosen_n_cpu_moe >= max_offload_layers and expert_per_layer_mb > 0:
                 kv_check = _kvx(kv_dtype, chosen_ctx, v_dtype)
                 avail_check = budget_mb - kv_check - compute_buf_mb - embed_mb
-                shortfall_check = size_mb - avail_check
+                shortfall_check = solve_size_mb - avail_check
                 need_check = int((shortfall_check + expert_per_layer_mb - 1) // expert_per_layer_mb)
                 if need_check > max_offload_layers:
                     cur_q = profile.get("quant", "Q4_K_M")
@@ -1253,7 +1282,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             # budget, and the top-up guard keeps 96 MB unspent for jitter.
             if not pinned_tier and chosen_ctx < ctx_tiers[0] and expert_per_layer_mb > 0:
                 vram_used = (kv_at_chosen + compute_buf_mb + embed_mb
-                             + size_mb - chosen_n_cpu_moe * expert_per_layer_mb)
+                             + solve_size_mb - chosen_n_cpu_moe * expert_per_layer_mb)
                 topped = _topup_ctx(chosen_ctx, budget_mb - vram_used, kv_dtype, v_dtype)
                 if topped != chosen_ctx:
                     tier_notes.append(
@@ -1473,7 +1502,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
 
     _llama_free_read: list = []           # one fresh reading per tune at most
 
-    def _fit_avail(devs: list) -> dict:
+    def _fit_avail(devs: list, *, extra_margin_mb: float = 0.0) -> dict:
         """MiB a new load may use on each device: free now, plus what the
         running instance holds (a reload frees it), capped by a user-set VRAM
         tier, minus a small margin (+ the GPU reserve on the display card)."""
@@ -1495,7 +1524,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                 if tier_gb > 0 and len(devs) == 1:
                     others = float(g.get("total_gb") or tier_gb) * 1024 - free_mb
                     free_mb = min(free_mb, tier_gb * 1024 - max(others, 0.0))
-            avail[d] = free_mb - 320.0 - (vram_reserve_gb * 1024 if i == 0 else 0.0)
+            avail[d] = free_mb - 320.0 - ((vram_reserve_gb * 1024 + extra_margin_mb) if i == 0 else 0.0)
             # A plan past llama.cpp's own check makes it move part of the model
             # to the CPU at every start, so that check is the ceiling.
             usable = llama_usable_mib(d)
@@ -1733,8 +1762,8 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         except (TypeError, ValueError):
             cache_mb = 0.0
     elif moe_in_ram and dense_share and n_layer and _tune_caps.get("moe_cache") and _ram_now:
-        _cpu_expert_mb = out["n_cpu_moe"] * size_mb * (1 - dense_share) / n_layer
-        _share_gb = size_mb / 1024 * min(out["n_cpu_moe"], n_layer) / n_layer   # as the spawn counts it
+        _cpu_expert_mb = out["n_cpu_moe"] * solve_size_mb * (1 - dense_share) / n_layer
+        _share_gb = solve_size_mb / 1024 * min(out["n_cpu_moe"], n_layer) / n_layer   # as the spawn counts it
         _inst_ram_mb = _running_instance_mem_mb()[0]
         _free_gb = float(_ram_now[1]) + max(_inst_ram_mb, 0.0) / 1024
         if _pin_expert_offload(_share_gb, _free_gb, float(_ram_now[0])):
@@ -1775,7 +1804,13 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
         m0 = _fit(c0)
         if m0:
             devs = list(m0["devices"])
-            avail = _fit_avail(devs)
+            # When a multi-GB MoE expert cache runs on a display GPU (device 0),
+            # reserve an extra 320 MiB below live free VRAM (640 MiB total plus
+            # the user GPU reserve) so Vulkan/Linux/first-boot plans without
+            # llama_usable_mib keep safe display headroom instead of squeezing
+            # near 0 MiB free.
+            _cache_display_margin = 320.0 if cache_mb > 0 else 0.0
+            avail = _fit_avail(devs, extra_margin_mb=_cache_display_margin)
             _mtp_now = ((mtp_fixed_mb + mtp_compute_per_512 * _ub / 512)
                         if mtp_mb and (out["spec_strategy"] == "draft-mtp" or not arch_name.startswith("qwen4")) else 0.0)
             extras_fixed = mmproj_mb + draft_mb + _mtp_now + cache_mb
@@ -1852,8 +1887,56 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
                             f"exact fit: this model's compute buffer grows with context × ubatch "
                             f"({_comp_slope * 1024:.0f} MiB per 1k tokens at ubatch {_ub_from}), so "
                             f"ubatch {_ub_from} → {_ub} buys context (prompts read a little slower).")
+            def _pull_back_moe(at_ctx: int, *, allow_zero: bool = False) -> tuple[int, dict | None]:
+                """Lower out['n_cpu_moe'] via binary search against llama-fit-params so
+                non-uniform or deduplicated layers do not leave excess experts in RAM.
+                Returns (layers_pulled_back, fitted_measurement)."""
+                orig = int(out["n_cpu_moe"])
+                lo_floor = 0 if allow_zero else 1
+                if orig <= lo_floor:
+                    return 0, None
+                out["n_cpu_moe"] = orig - 1
+                m_one = _fit(at_ctx)
+                if not m_one or any(v > avail[d] for d, v in _need(m_one, at_ctx).items()):
+                    out["n_cpu_moe"] = orig
+                    return 0, None
+                best_nc, best_m = orig - 1, m_one
+                lo, hi = lo_floor, orig - 2
+                while lo <= hi:
+                    mid = (lo + hi) // 2
+                    out["n_cpu_moe"] = mid
+                    mm = _fit(at_ctx)
+                    if mm and all(v <= avail[d] for d, v in _need(mm, at_ctx).items()):
+                        best_nc, best_m = mid, mm
+                        hi = mid - 1
+                    else:
+                        lo = mid + 1
+                out["n_cpu_moe"] = best_nc
+                return orig - best_nc, best_m
+
             n0 = _need(m0, c0)
             room = {d: avail[d] - n0[d] for d in devs}
+            # When the chosen tier already holds at least the default 256k window
+            # and llama-fit-params reports spare VRAM while expert layers sit in
+            # RAM, pull excess expert layers back onto the GPU before stretching
+            # context further (faster replies and less RAM used).
+            if (is_moe and dense_share and n_layer and out["n_cpu_moe"] > 0
+                    and not honored_proven and c0 >= _CTX_CEILING_DEFAULT
+                    and all(r > 0 for r in room.values())):
+                prev_nc = int(out["n_cpu_moe"])
+                pulled, m_pulled = _pull_back_moe(c0, allow_zero=(cache_mb == 0 and not moe_in_ram))
+                if pulled > 0 and m_pulled:
+                    m0 = m_pulled
+                    m1 = _fit(alt)
+                    slopes = _slopes(m0, m1) if m1 else {}
+                    n0 = _need(m0, c0)
+                    room = {d: avail[d] - n0[d] for d in devs}
+                    if out["n_cpu_moe"] <= n_layer * 0.5:
+                        out["quant_downshift"] = ""
+                    notes.append(
+                        f"exact fit: spare VRAM at {c0:,} tokens pulled expert layers back onto "
+                        f"the GPU (n_cpu_moe {prev_nc} → {out['n_cpu_moe']})."
+                    )
             grow = min((room[d] / slopes[d] for d in devs if slopes.get(d, 0) > 0), default=0.0)
             target = int((c0 + grow) // 1024 * 1024)
             target = min(max(target, _ctx_floor_exact), ctx_cap)
@@ -1924,32 +2007,25 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
             else:
                 notes.append(f"exact fit (llama-fit-params): {c0:,} tokens confirmed — "
                              f"{used:,.0f} of {total_avail:,.0f} MiB usable.")
-            # Context is at the ceiling and memory is left: on MoE, pull expert
-            # layers back from system RAM — every reply gets faster.
+            # Pull any remaining excess expert layers back onto the GPU at the
+            # settled context: covers context-ceiling slack, post-shedding
+            # overshoot, and 0-MiB deduplicated layers inside --n-cpu-moe.
             if (is_moe and dense_share and n_layer and out["n_cpu_moe"] > 0
-                    and out["num_ctx"] >= ctx_cap):
-                per_layer = size_mb * (1 - dense_share) / n_layer
-                shed_from_moe = out["n_cpu_moe"]
-
-                def _fits_now() -> bool:
-                    mt = _fit(out["num_ctx"])
-                    return bool(mt) and all(v <= avail[d] for d, v in _need(mt, out["num_ctx"]).items())
-
-                mt = _fit(out["num_ctx"])
-                if mt:
-                    spare = min(avail[d] - v for d, v in _need(mt, out["num_ctx"]).items())
-                    back = int(spare // max(per_layer, 1))
-                    if back > 0:
-                        out["n_cpu_moe"] = max(0, out["n_cpu_moe"] - back)
-                        # llama.cpp has the last word: step back until it fits.
-                        while out["n_cpu_moe"] < shed_from_moe and not _fits_now():
-                            out["n_cpu_moe"] += 1
-                if out["n_cpu_moe"] < shed_from_moe:
-                    _mf = _fit(out["num_ctx"])
-                    if _mf:
-                        exact_mem = (sum(_need(_mf, out["num_ctx"]).values()), total_avail)
-                    notes.append(f"context is at the {ctx_cap:,} ceiling, so spare VRAM pulled expert "
-                                 f"layers back from RAM: n_cpu_moe {shed_from_moe} → {out['n_cpu_moe']}.")
+                    and not honored_proven and not out.get("does_not_fit")):
+                shed_from_moe = int(out["n_cpu_moe"])
+                pulled_fin, m_fin = _pull_back_moe(
+                    out["num_ctx"], allow_zero=(cache_mb == 0 and out["num_ctx"] >= ctx_cap))
+                if pulled_fin > 0:
+                    if m_fin:
+                        exact_mem = (sum(_need(m_fin, out["num_ctx"]).values()), total_avail)
+                    if out["n_cpu_moe"] <= n_layer * 0.5:
+                        out["quant_downshift"] = ""
+                    if out["num_ctx"] >= ctx_cap:
+                        notes.append(f"context is at the {ctx_cap:,} ceiling, so spare VRAM pulled expert "
+                                     f"layers back from RAM: n_cpu_moe {shed_from_moe} → {out['n_cpu_moe']}.")
+                    else:
+                        notes.append(f"exact fit: pulled expert layers back onto the GPU at "
+                                     f"{out['num_ctx']:,} tokens (n_cpu_moe {shed_from_moe} → {out['n_cpu_moe']}).")
             # Context is maxed and memory is left: spend it on prompt speed.
             # ubatch 2048 roughly doubles prefill on big cards but its compute
             # buffer costs ~2 GB, so it only wins when context can't grow.
@@ -1984,7 +2060,7 @@ def auto_tune(model_path: str, vram_gb: float, profile: dict = None, min_ctx: in
     # prompt isn't slowed by them). Mapped from the file, it stays pageable.
     if ple_mode == "lazy" and not ple_settled and ram_cap_mb is not None:
         if is_moe and dense_share and n_layer:
-            _cpu_mb = out["n_cpu_moe"] * size_mb * (1 - dense_share) / n_layer
+            _cpu_mb = out["n_cpu_moe"] * solve_size_mb * (1 - dense_share) / n_layer
         elif not is_moe and n_layer and 0 < out["num_gpu"] < n_layer:
             _cpu_mb = (n_layer - out["num_gpu"]) * size_mb / n_layer
         else:

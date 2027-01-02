@@ -108,6 +108,7 @@ def _rt_read_program(program_text: str) -> dict:
         "stream": False,
         "temperature": 0.0,
         "max_tokens": 2400,
+        "cache_prompt": False,
         "chat_template_kwargs": _thinking_off_kwargs(),
         "response_format": {"type": "json_object"},
     }

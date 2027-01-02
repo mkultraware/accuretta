@@ -1,9 +1,9 @@
-# Builds llama.dll with Accuretta's chat-saving fix (ggml-org/llama.cpp#34590) for
-# the newest official llama.cpp release that doesn't have it yet, the same way
-# llama.cpp's own windows-cpu release job builds it, and publishes it on this
-# repository's "llama-fix" release. The app swaps it into the llama.cpp builds it
-# downloaded (accuretta/runtime/llama_fix.py). Once a llama.cpp release has the
-# change itself, this records that and builds nothing more.
+# Builds llama.dll with Accuretta's upstream-pending patches (pinned chat saves
+# in ggml-org/llama.cpp#34590 and automatic qwen4exp shared-layer deduplication)
+# for the newest official llama.cpp release, the same way llama.cpp's own
+# windows-cpu release job builds it, and publishes it on this repository's
+# "llama-fix" release. The app swaps it into the llama.cpp builds it downloaded
+# (accuretta/runtime/llama_fix.py). Each patch drops off once llama.cpp ships it.
 # Details: tools/llama-fix/llama_fix_job.py
 name: llama.cpp fix
 
@@ -41,11 +41,11 @@ jobs:
         if: steps.plan.outputs.action == 'build'
         run: python tools/llama-fix/llama_fix_job.py official ${{ steps.plan.outputs.tag }}
 
-      - name: Source with the change
+      - name: Source with the patches
         if: steps.plan.outputs.action == 'build'
         run: |
           git clone --depth 1 --branch ${{ steps.plan.outputs.tag }} https://github.com/ggml-org/llama.cpp.git llama-src
-          git -C llama-src apply ../tools/llama-fix/pinned-state-save.patch
+          python tools/llama-fix/llama_fix_job.py apply llama-src "${{ steps.plan.outputs.patches }}"
 
       - name: Toolchain version
         id: llvm
@@ -83,4 +83,4 @@ jobs:
 
       - name: Publish
         if: steps.plan.outputs.action == 'build'
-        run: python tools/llama-fix/llama_fix_job.py publish ${{ steps.plan.outputs.tag }}
+        run: python tools/llama-fix/llama_fix_job.py publish ${{ steps.plan.outputs.tag }} "${{ steps.plan.outputs.patches }}" "${{ steps.plan.outputs.newly_fixed }}"

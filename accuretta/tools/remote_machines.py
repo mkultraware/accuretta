@@ -38,12 +38,56 @@ def _load_remote_machines() -> dict:
     return {"machines": clean}
 
 
+def _list_all_remote_machines() -> list[dict]:
+    """Saved SSH/persistent machines overlaid with live helper device status."""
+    saved = _load_remote_machines().get("machines", [])
+    live_by_id: dict[str, dict] = {}
+    try:
+        from accuretta.tools.remote_agent import list_agent_machines
+        for row in list_agent_machines():
+            live_by_id[str(row.get("id") or "")] = row
+    except Exception:
+        pass
+
+    merged: list[dict] = []
+    seen: set[str] = set()
+    for row in saved:
+        mid = str(row.get("id") or "")
+        seen.add(mid)
+        if row.get("transport") == "agent":
+            if mid in live_by_id:
+                merged.append(dict(live_by_id[mid]))
+            else:
+                offline = dict(row)
+                offline["status"] = "offline"
+                offline["online"] = False
+                merged.append(offline)
+        else:
+            merged.append(dict(row))
+    for mid, row in live_by_id.items():
+        if mid not in seen:
+            merged.append(dict(row))
+    return merged
+
+
 def _remote_machine(machine_id: str) -> dict | None:
     mid = str(machine_id or "").strip()
     if not _REMOTE_ID_RE.fullmatch(mid):
         return None
+    try:
+        from accuretta.tools.remote_agent import live_agent_machine
+        live = live_agent_machine(mid)
+        if live and live.get("enabled", True):
+            return live
+    except Exception:
+        pass
     for row in _load_remote_machines().get("machines", []):
         if row.get("id") == mid and row.get("enabled", True):
+            if row.get("transport") == "agent":
+                offline = dict(row)
+                offline["status"] = "offline"
+                offline["online"] = False
+                return offline
             return row
     return None
 
@@ -88,7 +132,7 @@ def _handler_client_context(handler, raw_hint: Any = None) -> dict:
         "remote": remote,
         "transport": transport,
         "peer_ip": peer_text if tailnet_peer else "",
-        "target_label": machine.get("label", "Mac") if machine else "This PC",
+        "target_label": machine.get("label", "Remote device") if machine else "This PC",
         "inference_os": "Windows" if os.name == "nt" else ("macOS" if sys.platform == "darwin" else "Linux"),
     }
 

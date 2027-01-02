@@ -402,17 +402,25 @@ def _maybe_roll_summary(chat: dict, ctx_limit: int, force: bool = False,
             _summary_folds_inflight.discard(chat_id)
 
 
+# Tail sections that chat_system_prompt / _run_discord_turn append AFTER the
+# rolling summary. Inserting a first mid-turn summary before these keeps the
+# system prompt byte-identical to what the next user turn builds from scratch.
+_SUMMARY_TAIL_RE = re.compile(
+    r"\n\n(?:When you fix a bug|GOAL MODE \(hands-free\):|TOOL CALLING)"
+)
+
+
 # Matches the "=== EARLIER IN THIS SESSION ===" block both call sites splice
 # into the system prompt (web and discord use slightly different wording —
 # the [^)]* covers both). Non-greedy up to the next instruction block.
 _SUMMARY_SECTION_RE = re.compile(
     r"\n\n=== EARLIER IN THIS SESSION \(older turns condensed to save context;[^)]*\) ===\n"
-    r"[\s\S]*?(?=\n\n(?:When you fix a bug|TOOL CALLING)|$)"
+    r"[\s\S]*?(?=\n\n(?:When you fix a bug|GOAL MODE \(hands-free\):|TOOL CALLING)|$)"
 )
 
 
 def _splice_rolling_summary(system_content: str, new_summary: str) -> str:
-    """Replace (or append) the rolling-summary section of an assembled system
+    """Replace (or insert) the rolling-summary section of an assembled system
     prompt, for a fold that happens mid-turn. The replacement is a callable so
     backslashes in the summary (Windows paths, regexes) stay literal; a string
     replacement is parsed as a template and raises "bad escape"."""
@@ -424,6 +432,10 @@ def _splice_rolling_summary(system_content: str, new_summary: str) -> str:
         )
     if _SUMMARY_SECTION_RE.search(system_content):
         return _SUMMARY_SECTION_RE.sub(lambda _m: section, system_content)
+    if section:
+        tail = _SUMMARY_TAIL_RE.search(system_content)
+        if tail:
+            return system_content[:tail.start()] + section + system_content[tail.start():]
     return system_content + section
 
 

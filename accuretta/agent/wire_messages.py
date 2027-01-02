@@ -94,14 +94,15 @@ def _sanitize_messages_for_openai(msgs: list[dict],
     untouched); rolling-summary mode passes false so evidence stays live until a
     fold. The stub path is the fallback when compaction is off."""
     thinking_mode = _prior_thinking_mode()
-    # Reasoning goes out in its own field when the template reads one, so the
-    # model sees each earlier turn exactly as it generated it, and the prompt
-    # extends the cached sequence token for token. Native mode (Nanbeige) keeps
-    # its verbatim inline form, which its template expects.
+    # Reasoning goes out in its own field whenever the model's template reads
+    # `reasoning_content` (including `native_prior_thinking` models such as
+    # Qwen4 and Agnes 3.1 whose templates wrap `reasoning_content` in <think>
+    # tags themselves and would otherwise emit doubled <think></think><think>).
+    # Templates that do not read `reasoning_content` (such as inline-<think>
+    # Nanbeige templates) keep `<think>...</think>` verbatim inside `content`.
     try:
-        reasoning_field = (thinking_mode != "native"
-                           and _template_reads_reasoning_content(
-                               str(get_settings().get("model_path") or "")))
+        reasoning_field = _template_reads_reasoning_content(
+            str(get_settings().get("model_path") or ""))
     except Exception:
         reasoning_field = False
     out = []
