@@ -1,8 +1,8 @@
 diff --git a/src/models/models.h b/src/models/models.h
-index b1468af..8eb11c8 100644
+index 60c9065..1459709 100644
 --- a/src/models/models.h
 +++ b/src/models/models.h
-@@ -3229,9 +3229,13 @@ struct llama_model_qwen4exp : public llama_model_base {
+@@ -3296,9 +3296,13 @@ struct llama_model_qwen4exp : public llama_model_base {
  
      void load_arch_hparams(llama_model_loader & ml) override;
      void load_arch_tensors(llama_model_loader & ml) override;
@@ -17,7 +17,7 @@ index b1468af..8eb11c8 100644
      virtual bool has_lm_head() const { return true; }
  
 diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
-index 021a6fe..c22f85a 100644
+index 8471746..657f54c 100644
 --- a/src/models/qwen4exp.cpp
 +++ b/src/models/qwen4exp.cpp
 @@ -5,6 +5,7 @@
@@ -27,8 +27,8 @@ index 021a6fe..c22f85a 100644
 +#include <cstdlib>
  #include <cstring>
  
- // bad metadata must be catchable: GGML_ASSERT aborts the whole process
-@@ -333,8 +334,146 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+ // BF16 activations: the hc residual, the hc mixers and the blocks run in the activation type
+@@ -354,8 +355,146 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
          layer.ffn_down_shexp     = create_tensor(tn(LLM_TENSOR_FFN_DOWN_SHEXP,     "weight", il), { n_ff_shexp, n_embd }, flags);
      };
  
@@ -176,7 +176,7 @@ index 021a6fe..c22f85a 100644
      }
  
      // the MTP block: one full-attention QSA layer fed by [enorm(e) ; hnorm(h)_s] -> eh_proj per hc stream
-@@ -352,6 +491,20 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+@@ -373,6 +512,20 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
      }
  }
  
